@@ -13,11 +13,14 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::sync::Arc;
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::sync::Semaphore;
 use url::Url;
 
-const CHATGPT: &str = "https://chatgpt.com/oauth/client.json";
 const ACCESS_LIFETIME: i64 = 3600;
 const REFRESH_LIFETIME: i64 = 30 * 24 * 3600;
 
@@ -27,7 +30,7 @@ pub struct Issuer {
     client: Client,
     origin: String,
     resource: String,
-    metadata_url: String,
+    metadata_url: Option<String>,
     owner_hash: Arc<str>,
     password_checks: Arc<Semaphore>,
 }
@@ -41,6 +44,64 @@ fn secret() -> Result<String> {
     Ok(URL_SAFE_NO_PAD.encode(bytes))
 }
 
+// Allow public unicast destinations only. Exclude transition ranges that can
+// embed another address (including private IPv4) behind an IPv6 literal.
+fn public_address(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(a == 0
+                || a >= 224
+                || ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || ip.is_documentation()
+                || (a == 100 && (64..128).contains(&b))
+                || (a == 192 && ((b == 0 && c == 0) || (b == 88 && c == 99)))
+                || (a == 198 && (b == 18 || b == 19)))
+        }
+        IpAddr::V6(ip) => {
+            let [a, b, ..] = ip.segments();
+            (0x2000..0x4000).contains(&a)
+                && a != 0x2002
+                && !(a == 0x2001 && (b < 0x200 || b == 0xdb8))
+                && !(a == 0x3fff && b < 0x1000)
+        }
+    }
+}
+
+async fn public_metadata_client(id: &str) -> Result<Client> {
+    let url = endpoint(id)?;
+    ensure!(
+        url.scheme() == "https" && url.path() != "/",
+        "expected an HTTPS client metadata document URL"
+    );
+    let host = url.host_str().unwrap().trim_matches(['[', ']']);
+    let port = url.port_or_known_default().unwrap();
+    let timeout = Duration::from_secs(8);
+    let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
+        Ok(ip) => vec![SocketAddr::new(ip, port)],
+        Err(_) => {
+            let fqdn = format!("{}.", host.trim_end_matches('.'));
+            tokio::time::timeout(timeout, tokio::net::lookup_host((fqdn.as_str(), port)))
+                .await??
+                .collect()
+        }
+    };
+    ensure!(
+        !addrs.is_empty() && addrs.iter().all(|addr| public_address(addr.ip())),
+        "client metadata must be publicly reachable"
+    );
+    // Pin the checked DNS answers for the actual HTTPS request while keeping TLS
+    // hostname verification. A redirect or a proxy would defeat that check.
+    Ok(Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .resolve_to_addrs(host, &addrs)
+        .timeout(timeout)
+        .build()?)
+}
+
 impl Issuer {
     pub fn new(
         repo: Arc<Repository>,
@@ -50,13 +111,14 @@ impl Issuer {
         metadata_url: Option<String>,
         owner_password_hash: String,
     ) -> Result<Self> {
-        let metadata_url = metadata_url.unwrap_or_else(|| CHATGPT.to_owned());
-        let url = endpoint(&metadata_url)?;
-        ensure!(url.path() != "/", "client metadata URL requires a path");
-        ensure!(
-            url.scheme() == "https" || origin.starts_with("http://"),
-            "public server requires HTTPS client metadata"
-        );
+        if let Some(configured) = &metadata_url {
+            let url = endpoint(configured)?;
+            ensure!(url.path() != "/", "client metadata URL requires a path");
+            ensure!(
+                url.scheme() == "https" || origin.starts_with("http://"),
+                "public server requires HTTPS client metadata"
+            );
+        }
         crate::password::validate(&owner_password_hash)?;
         Ok(Self {
             repo,
@@ -92,7 +154,7 @@ impl Issuer {
                 "SELECT EXISTS(SELECT 1 FROM oauth_tokens t
                  JOIN oauth_grants g ON g.id=t.grant_id
                  WHERE t.hash=? AND t.kind='access' AND t.expires>unixepoch()
-                   AND g.resource=? AND g.client=?)",
+                   AND g.resource=?2 AND (?3 IS NULL OR g.client=?3))",
                 params![hash(&token), resource, client],
                 |row| row.get(0),
             )?;
@@ -134,7 +196,10 @@ struct ClientDocument {
 impl Issuer {
     async fn valid_request(&self, q: &Request) -> Result<()> {
         ensure!(
-            q.client_id == self.metadata_url && q.resource == self.resource,
+            self.metadata_url
+                .as_ref()
+                .is_none_or(|id| id == &q.client_id)
+                && q.resource == self.resource,
             "unknown client or resource"
         );
         ensure!(
@@ -150,13 +215,11 @@ impl Issuer {
             "unknown scope"
         );
         endpoint(&q.redirect_uri)?;
-        // Only fetch the operator-selected client document. Never follow redirects.
-        let mut response = self
-            .client
-            .get(&self.metadata_url)
-            .send()
-            .await?
-            .error_for_status()?;
+        let client = match &self.metadata_url {
+            Some(_) => self.client.clone(),
+            None => public_metadata_client(&q.client_id).await?,
+        };
+        let mut response = client.get(&q.client_id).send().await?.error_for_status()?;
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await? {
             ensure!(
@@ -217,7 +280,7 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
 </form></main></body></html>"#,
-        escape(&s.metadata_url)
+        escape(&q.client_id)
     );
     (
         [
@@ -401,7 +464,10 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
     ))
 }
 async fn token(State(s): State<Issuer>, Form(form): Form<Exchange>) -> Response {
-    if form.client_id != s.metadata_url {
+    if s.metadata_url
+        .as_ref()
+        .is_some_and(|id| id != &form.client_id)
+    {
         return bad("invalid_client");
     }
     if !matches!(
@@ -436,7 +502,10 @@ struct Revocation {
     token: String,
 }
 async fn revoke(State(s): State<Issuer>, Form(form): Form<Revocation>) -> Response {
-    if form.client_id != s.metadata_url {
+    if s.metadata_url
+        .as_ref()
+        .is_some_and(|id| id != &form.client_id)
+    {
         return bad("invalid_client");
     }
     let resource = s.resource.clone();
@@ -453,5 +522,30 @@ async fn revoke(State(s): State<Issuer>, Form(form): Form<Revocation>) -> Respon
     match removed {
         Ok(()) => StatusCode::OK.into_response(),
         Err(_) => unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn public_metadata_destinations() {
+        for addr in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "100.64.0.1",
+            "169.254.1.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "64:ff9b::a00:1",
+            "fc00::1",
+            "fe80::1",
+            "2002::1",
+        ] {
+            assert!(!public_address(addr.parse().unwrap()), "{addr}");
+        }
+        for addr in ["1.1.1.1", "2606:4700:4700::1111"] {
+            assert!(public_address(addr.parse().unwrap()), "{addr}");
+        }
     }
 }

@@ -12,4 +12,4 @@ Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Oth
 
 ## Authorization
 
-Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization uses trusted client metadata, owner approval, S256 PKCE, and hashed opaque credentials. Store the salted Argon2id owner password hash under `[oauth]` in the same TOML configuration. Existing deployments may use an external issuer with token introspection. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization accepts public HTTPS client ID metadata documents, validates client identity and callback, and requires explicit owner approval, S256 PKCE, and hashed opaque credentials. Store the salted Argon2id owner password hash under `[oauth]` in the same TOML configuration. Existing deployments may use an external issuer with token introspection. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).

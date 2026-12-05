@@ -233,6 +233,29 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     assert_eq!(refresh(original_refresh).send().await?.status(), 503);
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     drop(locked);
+    // Existing grants survive switching from pinned to open CIMD. A second
+    // client cannot refresh another client's token, even in open mode.
+    let open_config = enabled_config
+        .lines()
+        .filter(|l| !l.starts_with("client_metadata_url="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(&config, open_config)?;
+    let open = start(&config)?;
+    assert_eq!(http.get(request.clone()).send().await?.status(), 400); // HTTP loopback metadata
+    assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 200);
+    let wrong = http
+        .post(token)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", "https://other.example/client.json"),
+            ("refresh_token", original_refresh),
+        ])
+        .send()
+        .await?;
+    assert_eq!(wrong.status(), 400);
+    assert_eq!(wrong.json::<Value>().await?["error"], "invalid_grant");
+    drop(open);
     fs::write(&config, enabled_config)?;
     fs::create_dir(data.join("appeared-later"))?;
     let _second = start(&config)?;
