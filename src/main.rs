@@ -21,13 +21,13 @@ struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
     /// Override the XDG configuration file.
-    #[arg(long)]
+    #[arg(long, global = true)]
     config: Option<PathBuf>,
 }
 
 #[derive(clap::Subcommand)]
 enum Command {
-    /// Prompt for an owner password and print its TOML configuration entry.
+    /// Prompt for an owner password and save its hash in the configuration file.
     Password,
 }
 
@@ -42,9 +42,6 @@ struct Config {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    if let Some(Command::Password) = cli.command {
-        return password::prompt();
-    }
     let home = || {
         env::var_os("HOME")
             .map(PathBuf::from)
@@ -64,6 +61,9 @@ async fn main() -> Result<()> {
             base.join("mimepad/config.toml")
         }
     };
+    if let Some(Command::Password) = cli.command {
+        return password::prompt(&config_file);
+    }
     let config: Config = match fs::read_to_string(&config_file) {
         Ok(source) => {
             toml::from_str(&source).with_context(|| format!("parse {}", config_file.display()))?

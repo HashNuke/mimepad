@@ -14,7 +14,7 @@ listen = "127.0.0.1:8467"
 resource = "https://notes.example.com/mcp"
 ```
 
-Run `mimepad password` (from source, `cargo run --locked -- password`). Enter a strong owner password twice at the hidden prompts and paste the printed `owner_password_hash = "..."` line under `[oauth]` in this same config file. Enter the original password on Mimepad’s approval page. Restart Mimepad after replacing the hash.
+Run `mimepad password` (from source, `cargo run --locked -- password`). Enter a strong owner password twice at the hidden prompts to save its hash directly under `[oauth]` in the config file. To use a custom path, run `mimepad password --config /path/to/config.toml`. Enter the original password on Mimepad’s approval page. Restart Mimepad after replacing the hash.
 
 The default listener is `127.0.0.1:8467`; set `listen` to override it. Start the server with `cargo run --locked`. For a system-wide config, run `mimepad --config /etc/mimepad/config.toml`. With built-in OAuth, omitting `owner_password_hash` locks client authorization, token issuance and MCP access, including access with previously issued tokens. Restart the service after changing the config.
 

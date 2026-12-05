@@ -1,5 +1,6 @@
-use anyhow::{Result, anyhow, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
+use std::{fs, io::Write, path::Path};
 
 pub fn hash(password: &str) -> Result<String> {
     let mut random = [0; 16];
@@ -29,11 +30,90 @@ pub fn matches(encoded: &str, password: &str) -> bool {
     })
 }
 
-pub fn prompt() -> Result<()> {
+pub fn prompt(path: &Path) -> Result<()> {
     let password = rpassword::prompt_password("New owner password: ")?;
     ensure!(!password.is_empty(), "enter a password");
     let confirm = rpassword::prompt_password("Confirm owner password: ")?;
     ensure!(password == confirm, "passwords differ");
-    println!("owner_password_hash = \"{}\"", hash(&password)?);
+    save(path, &hash(&password)?)
+        .with_context(|| format!("save owner password in {}", path.display()))?;
+    eprintln!(
+        "Password saved in {}. Restart Mimepad to apply it.",
+        path.display()
+    );
     Ok(())
+}
+
+fn save(path: &Path, hash: &str) -> Result<()> {
+    use toml_edit::{DocumentMut, Item, Table, value};
+
+    let path = if path.exists() || path.is_symlink() {
+        path.canonicalize()?
+    } else {
+        std::path::absolute(path)?
+    };
+    let parent = path
+        .parent()
+        .context("config path needs a parent directory")?;
+    fs::create_dir_all(parent)?;
+    let directory = fs::File::open(parent)?;
+    directory.lock()?;
+    let source = match fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e.into()),
+    };
+    let mut doc = source
+        .parse::<DocumentMut>()
+        .map_err(|_| anyhow!("invalid TOML configuration"))?;
+    let oauth = doc
+        .entry("oauth")
+        .or_insert(Item::Table(Table::new()))
+        .as_table_like_mut()
+        .context("expected an oauth table")?;
+    ensure!(
+        !["issuer", "introspection_url", "client_id"]
+            .iter()
+            .any(|key| oauth.contains_key(key)),
+        "owner passwords apply only to built-in OAuth"
+    );
+    let mut entry = value(hash);
+    if let Some(old) = oauth.get("owner_password_hash").and_then(Item::as_value) {
+        *entry.as_value_mut().unwrap().decor_mut() = old.decor().clone();
+    }
+    oauth.insert("owner_password_hash", entry);
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    temp.write_all(doc.to_string().as_bytes())?;
+    temp.as_file().sync_all()?;
+    temp.persist(&path)?;
+    directory.sync_all()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn save_replaces_only_the_hash_and_keeps_config_private() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&root)?;
+        let dir = tempfile::tempdir_in(root)?;
+        let path = dir.path().join("config.toml");
+        let initial =
+            "# network\nlisten = '127.0.0.1:8467'\n[oauth]\nresource = 'https://example.org/mcp'\n";
+        fs::write(&path, initial)?;
+        save(&path, "first")?;
+        save(&path, "second")?;
+        assert_eq!(
+            fs::read_to_string(&path)?,
+            format!("{initial}owner_password_hash = \"second\"\n")
+        );
+        assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+        fs::write(&path, "[invalid")?;
+        assert!(save(&path, "third").is_err());
+        assert_eq!(fs::read_to_string(&path)?, "[invalid");
+        Ok(())
+    }
 }
