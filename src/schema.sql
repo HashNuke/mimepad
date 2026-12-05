@@ -1,5 +1,5 @@
 PRAGMA application_id=1296649537;
-PRAGMA user_version=3;
+PRAGMA user_version=4;
 
 CREATE TABLE folders (
     name TEXT PRIMARY KEY NOT NULL
@@ -7,6 +7,7 @@ CREATE TABLE folders (
 CREATE TABLE notes (
     folder TEXT NOT NULL REFERENCES folders(name),
     path TEXT NOT NULL,
+    title TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at INTEGER NOT NULL DEFAULT (CAST(round(unixepoch('subsec') * 1000) AS INTEGER)),
     updated_at INTEGER NOT NULL DEFAULT (CAST(round(unixepoch('subsec') * 1000) AS INTEGER)),

@@ -32,6 +32,8 @@ struct Prefix {
 struct Create {
     folder: Option<String>,
     note_path: String,
+    /// Display title. Defaults to the last component of notePath, including its extension.
+    title: Option<String>,
     content: String,
 }
 #[derive(Deserialize, JsonSchema)]
@@ -144,13 +146,14 @@ impl NotesServer {
             repo.create(
                 p.folder.as_deref().unwrap_or("general"),
                 &p.note_path,
+                p.title.as_deref(),
                 &p.content,
             )
         })
         .await
     }
     #[tool(
-        description = "Read a note as numbered lines. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
+        description = "Read a note title and numbered content lines. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -169,7 +172,7 @@ impl NotesServer {
         .await
     }
     #[tool(
-        description = "Search note text using rg syntax: [OPTIONS] PATTERN [PATH...]. Supports -F, -i, -g, -A, -B and -C. Defaults to one context line on each side. Omit folder to search all folders.",
+        description = "Search titles and content. Every result includes the title. Title hits have kind=title and a null lineNumber. Search using rg syntax: [OPTIONS] PATTERN [PATH...]. Supports -F, -i, -g, -A, -B and -C. Defaults to one context line on each side. Omit folder to search all folders.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

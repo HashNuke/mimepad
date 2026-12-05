@@ -73,7 +73,7 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
     let mut found = vec![false; paths.len()];
     let mut hits = Vec::new();
     let mut query = db.prepare(
-        "SELECT folder,path,content FROM notes WHERE ?1 IS NULL OR folder=?1 ORDER BY folder,path",
+        "SELECT folder,path,content,title FROM notes WHERE ?1 IS NULL OR folder=?1 ORDER BY folder,path",
     )?;
     let mut rows = query.query([folder_filter])?;
     while let Some(row) = rows.next()? {
@@ -95,6 +95,10 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
             continue;
         }
 
+        let title: String = row.get(3)?;
+        if regex.is_match(&title) {
+            hits.push(json!({"folder":folder,"notePath":path,"title":title,"kind":"title","lineNumber":null,"text":title}));
+        }
         let source: String = row.get(2)?;
         if source.contains('\0') {
             continue;
@@ -116,7 +120,7 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
                 } else {
                     "context"
                 };
-                hits.push(json!({"folder":folder,"notePath":path,"lineNumber":index+1,"text":text,"kind":kind}));
+                hits.push(json!({"folder":folder,"notePath":path,"title":title,"lineNumber":index+1,"text":text,"kind":kind}));
             }
             next = end;
         }

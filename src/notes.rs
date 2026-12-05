@@ -31,11 +31,11 @@ fn check_id(folder: &str, path: &str) -> Result<()> {
     validate_path(path)
 }
 
-fn load(db: &Connection, folder: &str, path: &str) -> Result<(String, i64, i64)> {
+fn load(db: &Connection, folder: &str, path: &str) -> Result<(String, String, i64, i64)> {
     db.query_row(
-        "SELECT content, created_at, updated_at FROM notes WHERE folder=? AND path=?",
+        "SELECT content, title, created_at, updated_at FROM notes WHERE folder=? AND path=?",
         params![folder, path],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )
     .optional()?
     .context("note does not exist")
@@ -74,7 +74,7 @@ impl Repository {
             tx.execute_batch(include_str!("schema.sql"))?;
         } else {
             ensure!(
-                version == 3 && app == 1296649537,
+                version == 4 && app == 1296649537,
                 "unrecognized Mimepad database version"
             );
         }
@@ -114,7 +114,7 @@ impl Repository {
     pub fn read(&self, folder: &str, path: &str, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
         check_id(folder, path)?;
-        let (source, created_at, updated_at) = load(&self.connect()?, folder, path)?;
+        let (source, title, created_at, updated_at) = load(&self.connect()?, folder, path)?;
         let mut content = String::new();
         let mut end = None;
         let mut total = 0;
@@ -127,17 +127,24 @@ impl Repository {
             }
         }
         Ok(
-            json!({"folder":folder,"notePath":path,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
+            json!({"folder":folder,"notePath":path,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
             "startLine":end.map(|_| offset),"endLine":end}),
         )
     }
 
-    pub fn create(&self, folder: &str, path: &str, content: &str) -> Result<Value> {
+    pub fn create(
+        &self,
+        folder: &str,
+        path: &str,
+        title: Option<&str>,
+        content: &str,
+    ) -> Result<Value> {
         check_id(folder, path)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT OR IGNORE INTO folders(name) VALUES(?)", [folder])?;
-        let n=tx.execute("INSERT INTO notes(folder,path,content) VALUES(?,?,?) ON CONFLICT(folder,path) DO NOTHING", params![folder,path,content])?;
+        let title = title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path));
+        let n = tx.execute("INSERT INTO notes(folder,path,title,content) VALUES(?,?,?,?) ON CONFLICT(folder,path) DO NOTHING", params![folder,path,title,content])?;
         ensure!(n == 1, "already_exists: {path}");
         tx.commit()?;
         Ok(json!({"folder":folder,"notePath":path}))
@@ -148,7 +155,7 @@ impl Repository {
         check_id(folder, path)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (source, _, _) = load(&tx, folder, path)?;
+        let (source, _, _, _) = load(&tx, folder, path)?;
         let updated = crate::patch::apply(&source, &hunks)?;
         tx.execute(
             "UPDATE notes SET content=?1,
@@ -189,7 +196,7 @@ mod tests {
         fs::create_dir_all(&scratch)?;
         let dir = tempfile::tempdir_in(scratch)?;
         let repo = Repository::open(dir.path())?;
-        repo.create("work", "a", "first")?;
+        repo.create("work", "a", None, "first")?;
         let read = || repo.read("work", "a", 1, 1);
         let created = read()?;
         assert_eq!(created["content"], "1\tfirst\n");

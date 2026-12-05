@@ -1,6 +1,6 @@
 # Mimepad
 
-Mimepad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite stores each note’s text, folder, and logical path. Folders are flat. A note path such as `ideas/one.md` is an identifier within a single folder.
+Mimepad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite stores each note’s title, text, folder, and logical path. Folders are flat. A note path such as `ideas/one.md` is an identifier within a single folder.
 
 ## Run with built-in OAuth
 
@@ -47,9 +47,9 @@ Existing setups can continue delegating consent and token issuance to their prov
 | `create_folder` | Supply `folder` to create an empty top-level folder. Returns `{"folder":"work"}` for a new folder named `work`, or `already_exists` for a duplicate. |
 | `list_folders` | List folder names in sorted order. |
 | `search_folders` | `folderPrefix` filters names by a case-sensitive prefix. |
-| `create_note` | Supply `notePath`, `content`, and optionally `folder` (defaults to `general`). Creates the folder if needed and returns the resolved identifiers. An existing path returns `already_exists`. |
-| `grep_notes` | Supply `args` as an array of rg-style tokens and optionally `folder`. Supports regex, `-F`, `-i`, `-g`, `-A`, `-B`, `-C`, and relative paths. Results distinguish matches from context and include folder, note path, line number, and text. Default context is one line on either side. |
-| `read_note` | Supply `folder`, `notePath`, and optionally a positive 1-based `offset` and positive `limit`. Each returned line starts with its original number and one tab. Omitting both reads the entire note. Every read includes `createdAt` and `updatedAt` as Unix timestamps in milliseconds. |
+| `create_note` | Supply `notePath`, `content`, and optionally `title` and `folder` (defaults to `general`). The title defaults to the filename, including its extension. Creates the folder if needed and returns the resolved identifiers. An existing path returns `already_exists`. |
+| `grep_notes` | Supply `args` as an array of rg-style tokens and optionally `folder`. Supports regex, `-F`, `-i`, `-g`, `-A`, `-B`, `-C`, and relative paths. The pattern searches both title and content. Each row includes the title, folder, and note path. Content matches and context carry the original line number and text. A matching title emits its own row with `kind: "title"`, the title as text, and a null line number. Default context is one line on either side. |
+| `read_note` | Supply `folder`, `notePath`, and optionally a positive 1-based `offset` and positive `limit`. Each returned line starts with its original number and one tab. Omitting both reads the entire note. Every read includes the title, `createdAt` and `updatedAt` as Unix timestamps in milliseconds. |
 | `edit_note` | Supply `folder` and a Codex-style `patch` updating one existing file. Use the original line text after the display tab as patch context. All hunks apply together. Missing or ambiguous context identifies the failed hunk. |
 
 For example, search with `{"folder":"work","args":["-iF","-g","*.md","draft the agenda"]}`. If the hit is line 42 in `meetings.md`, read three lines with `{"folder":"work","notePath":"meetings.md","offset":41,"limit":3}`. To mark the task done, pass `work` as the folder and this text as the patch:

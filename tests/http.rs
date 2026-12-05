@@ -166,7 +166,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     call(
         &client,
         "create_note",
-        json!({"folder":"work","notePath":"meetings.md","content":source}),
+        json!({"folder":"work","notePath":"meetings.md","title":"Friday planning","content":source}),
     )
     .await?;
     call(
@@ -244,6 +244,19 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert_eq!(hits[2]["lineNumber"], 42);
     assert_eq!(hits[2]["text"], "- Draft the agenda");
     let grep = |args: Value| json!({"folder":"work","args":args});
+    assert_eq!(hits[2]["title"], "Friday planning");
+    assert_eq!(hits[0]["title"], "list.md");
+    assert_eq!(past["title"], "Friday planning");
+    let title_only = call(&client, "grep_notes", grep(json!(["-iF", "PLANNING"]))).await?;
+    assert_eq!(
+        title_only["lines"],
+        json!([{"folder":"work","notePath":"meetings.md","title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
+    );
+    let both = call(&client, "grep_notes", grep(json!(["-C0", "Friday"]))).await?;
+    assert_eq!(both["lines"].as_array().unwrap().len(), 2);
+    assert_eq!(both["lines"][0]["kind"], "title");
+    assert_eq!(both["lines"][1]["lineNumber"], 40);
+    assert_eq!(both["lines"][1]["text"], "## Friday");
     let overlapping = call(&client, "grep_notes", grep(json!(["Draft|Review"]))).await?;
     assert_eq!(overlapping["lines"].as_array().unwrap().len(), 4);
     assert_eq!(overlapping["lines"][2]["kind"], "match");
