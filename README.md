@@ -32,6 +32,8 @@ Both note timestamps start at creation. Content changes update `updated_at`.
 2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. Mimepad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
 3. On your Mimepad domain, enter your owner password and select **Allow access** to grant read and write access to this instance. Start a chat, select Mimepad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
+For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and add it to the tunnel client's `mcp.oauth_trusted_origins`. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
 Approval codes expire after five minutes. Access tokens last one hour. Refresh tokens rotate on use and expire after 30 days. SQLite stores only hashes of the codes and tokens. A client can revoke its grant at `/oauth/revoke`. To replace ChatGPT with another trusted public client, set `oauth.client_metadata_url` to its exact HTTPS client metadata URL.
 
 ### Existing external OAuth providers

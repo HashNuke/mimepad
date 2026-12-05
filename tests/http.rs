@@ -128,6 +128,12 @@ async fn authenticated_note_workflow() -> Result<()> {
             status
         );
     }
+    let tunnel_config =
+        StreamableHttpClientTransportConfig::with_uri(url.clone()).auth_header("valid");
+    let tunnel = ClientConfig::default()
+        .serve(StreamableHttpClientTransport::from_config(tunnel_config))
+        .await?;
+    assert_eq!(tunnel.list_all_tools().await?.len(), 7);
     let config = StreamableHttpClientTransportConfig::with_uri(url)
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());

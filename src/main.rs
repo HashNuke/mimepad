@@ -81,13 +81,23 @@ async fn main() -> Result<()> {
     };
     let repo = Arc::new(notes::Repository::open(&repository_path)?);
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
+    let listener = tokio::net::TcpListener::bind(
+        config
+            .listen
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8467))),
+    )
+    .await?;
+    let local_address = listener.local_addr()?;
+    let mut allowed_hosts =
+        vec![resource[url::Position::BeforeHost..url::Position::AfterPort].to_owned()];
+    if local_address.ip().is_loopback() {
+        allowed_hosts.push(local_address.to_string());
+    }
     let server = StreamableHttpService::new(
         move || Ok(tools::NotesServer::new(repo.clone())),
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
-            .with_allowed_hosts([
-                resource[url::Position::BeforeHost..url::Position::AfterPort].to_owned(),
-            ])
+            .with_allowed_hosts(allowed_hosts)
             .with_allowed_origins([resource.origin().ascii_serialization()])
             .with_legacy_session_mode(false)
             .with_json_response(true),
@@ -103,13 +113,7 @@ async fn main() -> Result<()> {
         )
         .route("/.well-known/oauth-protected-resource", metadata);
     let app = app.merge(issuer_routes);
-    let listener = tokio::net::TcpListener::bind(
-        config
-            .listen
-            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8467))),
-    )
-    .await?;
-    eprintln!("Mimepad listening on {}", listener.local_addr()?);
+    eprintln!("Mimepad listening on {}", local_address);
     axum::serve(listener, app).await?;
     Ok(())
 }
