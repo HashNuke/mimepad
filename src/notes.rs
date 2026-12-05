@@ -1,14 +1,8 @@
 use anyhow::{Context, Result, ensure};
-use cap_fs_ext::{DirExt, FollowSymlinks, OpenOptionsFollowExt};
-use cap_std::{
-    ambient_authority,
-    fs::{Dir, OpenOptions},
-};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::Read,
     os::unix::fs::OpenOptionsExt as _,
     path::{Path, PathBuf},
     time::Duration,
@@ -47,58 +41,6 @@ fn load(db: &Connection, folder: &str, path: &str) -> Result<(String, i64, i64)>
     .context("note does not exist")
 }
 
-// Import visible legacy folder trees once, within the schema transaction.
-fn import(db: &Connection, root: &Path) -> Result<()> {
-    let dir = Dir::open_ambient_dir(root, ambient_authority())?;
-    for entry in dir.entries()? {
-        let entry = entry?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if !name.starts_with('.') && entry.file_type()?.is_dir() {
-            db.execute("INSERT INTO folders(name) VALUES (?)", [&name])?;
-        }
-    }
-    for entry in ignore::WalkBuilder::new(root)
-        .parents(false)
-        .follow_links(false)
-        .build()
-    {
-        let entry = entry?;
-        if !entry.file_type().is_some_and(|t| t.is_file()) {
-            continue;
-        }
-        let relative = entry.path().strip_prefix(root)?;
-        let Some((folder, path)) = relative.to_str().and_then(|s| s.split_once('/')) else {
-            continue;
-        };
-        if check_id(folder, path).is_err() {
-            continue;
-        }
-        let mut parent = dir.open_dir_nofollow(folder)?;
-        let mut parts = path.split('/');
-        let leaf = parts.next_back().unwrap();
-        for part in parts {
-            parent = parent.open_dir_nofollow(part)?;
-        }
-        let mut file = parent.open_with(
-            leaf,
-            OpenOptions::new().read(true).follow(FollowSymlinks::No),
-        )?;
-        let mut bytes = Vec::new();
-        file.read_to_end(&mut bytes)?;
-        if !bytes.contains(&0)
-            && let Ok(text) = std::str::from_utf8(&bytes)
-        {
-            db.execute(
-                "INSERT INTO notes(folder,path,content) VALUES(?,?,?)",
-                params![folder, path, text],
-            )?;
-        }
-    }
-    Ok(())
-}
-
 impl Repository {
     pub fn open(root: &Path) -> Result<Self> {
         fs::create_dir_all(root)?;
@@ -130,22 +72,11 @@ impl Repository {
                 "database already contains an unrecognized schema"
             );
             tx.execute_batch(include_str!("schema.sql"))?;
-            import(&tx, &root)?;
-            tx.execute_batch("PRAGMA application_id=1296649537; PRAGMA user_version=3;")?;
         } else {
             ensure!(
-                (1..=3).contains(&version) && app == 1296649537,
+                version == 3 && app == 1296649537,
                 "unrecognized Mimepad database version"
             );
-            if version == 1 {
-                tx.execute_batch(include_str!("migrate_v1_to_v2.sql"))?;
-            }
-            if version <= 2 {
-                tx.execute_batch(
-                    "ALTER TABLE notes RENAME COLUMN edited_at TO updated_at;
-                                  PRAGMA user_version=3;",
-                )?;
-            }
         }
         tx.commit()?;
         Ok(repo)
@@ -235,31 +166,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn migrate_and_track_note_timestamps() -> Result<()> {
+    fn reject_older_format_without_changing_database() -> Result<()> {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
         fs::create_dir_all(&scratch)?;
         let dir = tempfile::tempdir_in(scratch)?;
-        let old = Connection::open(dir.path().join("mimepad.sqlite3"))?;
-        old.execute_batch(
-            "CREATE TABLE folders(name TEXT PRIMARY KEY NOT NULL) WITHOUT ROWID;
-            CREATE TABLE notes(folder TEXT NOT NULL REFERENCES folders(name), path TEXT NOT NULL,
-            content TEXT NOT NULL, PRIMARY KEY(folder,path)) WITHOUT ROWID;
-            INSERT INTO folders VALUES('work');
-            INSERT INTO notes VALUES('work','a','first');
-            PRAGMA application_id=1296649537; PRAGMA user_version=1;",
+        let path = dir.path().join("mimepad.sqlite3");
+        let db = Connection::open(&path)?;
+        db.execute_batch(
+            "PRAGMA application_id=1296649537; PRAGMA user_version=2;
+                          CREATE TABLE original(value TEXT); INSERT INTO original VALUES('saved');",
         )?;
+        drop(db);
+        let before = fs::read(&path)?;
+        assert!(Repository::open(dir.path()).is_err());
+        assert_eq!(fs::read(path)?, before);
+        Ok(())
+    }
+
+    #[test]
+    fn track_note_timestamps() -> Result<()> {
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&scratch)?;
+        let dir = tempfile::tempdir_in(scratch)?;
         let repo = Repository::open(dir.path())?;
+        repo.create("work", "a", "first")?;
         let read = || repo.read("work", "a", 1, 1);
-        let migrated = read()?;
-        assert_eq!(migrated["content"], "1\tfirst\n");
-        assert!(migrated["createdAt"].as_i64().unwrap() > 0);
-        assert_eq!(migrated["createdAt"], migrated["updatedAt"]);
-        assert_eq!(
-            old.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-            3
-        );
+        let created = read()?;
+        assert_eq!(created["content"], "1\tfirst\n");
+        assert!(created["createdAt"].as_i64().unwrap() > 0);
+        assert_eq!(created["createdAt"], created["updatedAt"]);
         // Give the fixture a known past time without relying on clock resolution or sleeps.
-        old.execute("UPDATE notes SET created_at=1000, updated_at=1000", [])?;
+        repo.connect()?
+            .execute("UPDATE notes SET created_at=1000, updated_at=1000", [])?;
         let patch = |before: &str, after: &str| {
             format!("*** Begin Patch\n*** Update File: a\n@@\n-{before}\n+{after}\n*** End Patch")
         };

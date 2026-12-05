@@ -1,3 +1,6 @@
+PRAGMA application_id=1296649537;
+PRAGMA user_version=3;
+
 CREATE TABLE folders (
     name TEXT PRIMARY KEY NOT NULL
 ) WITHOUT ROWID;

@@ -15,10 +15,8 @@ toml = "0.9"
 url = "2"
 clap = { version = "4", features = ["derive"] }
 schemars = "1"
-cap-std = "4"
 ignore = "0.4"
 regex = "1"
-cap-fs-ext = "4"
 rusqlite = { version = "0.37", features = ["bundled"] }
 base64 = "0.22"
 sha2 = "0.10"

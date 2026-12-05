@@ -1,5 +1,5 @@
 use crate::{auth::endpoint, notes::Repository};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use axum::{
     Form, Json, Router,
     extract::{DefaultBodyLimit, Query, State},
@@ -48,7 +48,7 @@ impl Issuer {
         origin: String,
         resource: String,
         metadata_url: Option<String>,
-        owner_password_hash: Option<String>,
+        owner_password_hash: String,
     ) -> Result<Self> {
         let metadata_url = metadata_url.unwrap_or_else(|| CHATGPT.to_owned());
         let url = endpoint(&metadata_url)?;
@@ -57,28 +57,14 @@ impl Issuer {
             url.scheme() == "https" || origin.starts_with("http://"),
             "public server requires HTTPS client metadata"
         );
-        let owner_hash = match owner_password_hash {
-            Some(encoded) => {
-                crate::password::validate(&encoded)?;
-                encoded
-            }
-            None => {
-                let owner = std::env::var("MIMEPAD_OWNER_SECRET")
-                    .context("configure [oauth].owner_password_hash using mimepad password")?;
-                ensure!(
-                    owner.len() >= 32,
-                    "owner secret must contain at least 32 characters"
-                );
-                crate::password::hash(&owner)?
-            }
-        };
+        crate::password::validate(&owner_password_hash)?;
         Ok(Self {
             repo,
             client,
             origin,
             resource,
             metadata_url,
-            owner_hash: owner_hash.into(),
+            owner_hash: owner_password_hash.into(),
             password_checks: Arc::new(Semaphore::new(2)),
         })
     }

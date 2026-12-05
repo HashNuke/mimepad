@@ -8,7 +8,7 @@ Create `$XDG_CONFIG_HOME/mimepad/config.toml` or use the default `~/.config/mime
 
 ```toml
 repository_path = "/absolute/path/to/mimepad-data"
-listen = "127.0.0.1:8080"
+listen = "127.0.0.1:8467"
 
 [oauth]
 resource = "https://notes.example.com/mcp"
@@ -16,15 +16,15 @@ resource = "https://notes.example.com/mcp"
 
 Run `mimepad password` (from source, `cargo run --locked -- password`). Enter a strong owner password twice at the hidden prompts and paste the printed `owner_password_hash = "..."` line under `[oauth]` in this same config file. Enter the original password on Mimepad’s approval page. Restart Mimepad after replacing the hash.
 
-Start the server with `cargo run --locked`. For a system-wide config, run `mimepad --config /etc/mimepad/config.toml`. Existing installations can continue using `MIMEPAD_OWNER_SECRET` when the hash entry is absent.
+The default listener is `127.0.0.1:8467`; set `listen` to override it. Start the server with `cargo run --locked`. For a system-wide config, run `mimepad --config /etc/mimepad/config.toml`. With built-in OAuth, omitting `owner_password_hash` locks client authorization, token issuance and MCP access, including access with previously issued tokens. Restart the service after changing the config.
 
-### Storage and upgrading
+### Storage
 
-On first startup Mimepad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. The default directory is `$HOME/notes`. A new database imports visible top-level directories as folders and eligible UTF-8 files within them as notes. Import skips hidden paths, symlinks, binary files and ignored files. Files at the root have no folder and are skipped. The schema and import commit in one transaction. Restarts reuse the database. Existing source files are preserved, and all subsequent note edits go to SQLite.
+On first startup Mimepad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. The default directory is `$HOME/notes`. New databases start empty using `src/schema.sql`. On restart, Mimepad opens its existing database. An incompatible database causes startup to fail.
 
 Keep the data directory private. The database contains both notes and OAuth grants. Use SQLite’s backup facility for a live backup, or stop Mimepad before copying the database.
 
-Schema version 3 tracks creation and content edits inside Mimepad. Both timestamps start at creation or first import. For existing version 1 notes, both start at migration time because the original dates were never recorded.
+Both note timestamps start at creation. Content changes update `updated_at`.
 
 ### Connect ChatGPT
 
@@ -63,4 +63,4 @@ For example, search with `{"folder":"work","args":["-iF","-g","*.md","draft the 
 
 ## Test
 
-Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise legacy import, all seven tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.
+Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise empty database initialization, all seven tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.

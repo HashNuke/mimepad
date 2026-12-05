@@ -106,7 +106,7 @@ async fn main() -> Result<()> {
     let listener = tokio::net::TcpListener::bind(
         config
             .listen
-            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8080))),
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8467))),
     )
     .await?;
     eprintln!("Mimepad listening on {}", listener.local_addr()?);

@@ -35,6 +35,7 @@ pub struct Guard {
 }
 #[derive(Clone)]
 enum Backend {
+    Locked,
     Builtin(crate::issuer::Issuer),
     External {
         client: Client,
@@ -106,15 +107,23 @@ impl Guard {
                 }
                 (None, None, None) => {
                     let issuer = resource.origin().ascii_serialization();
-                    let local = crate::issuer::Issuer::new(
-                        repo,
-                        client,
-                        issuer.clone(),
-                        config.resource.clone(),
-                        config.client_metadata_url,
-                        config.owner_password_hash,
-                    )?;
-                    (issuer, Backend::Builtin(local.clone()), local.routes())
+                    if let Some(hash) = config.owner_password_hash {
+                        let local = crate::issuer::Issuer::new(
+                            repo,
+                            client,
+                            issuer.clone(),
+                            config.resource.clone(),
+                            config.client_metadata_url,
+                            hash,
+                        )?;
+                        (issuer, Backend::Builtin(local.clone()), local.routes())
+                    } else {
+                        let locked = axum::routing::any(async || StatusCode::SERVICE_UNAVAILABLE);
+                        let routes = Router::new()
+                            .route("/.well-known/oauth-authorization-server", locked.clone())
+                            .route("/oauth/{*path}", locked);
+                        (issuer, Backend::Locked, routes)
+                    }
                 }
                 _ => anyhow::bail!(
                     "external OAuth requires issuer, introspection_url and client_id together"
@@ -177,6 +186,7 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
         return guard.challenge(StatusCode::UNAUTHORIZED, "");
     };
     let (client, url, id, secret) = match &guard.backend {
+        Backend::Locked => return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
         Backend::Builtin(local) => {
             return match local.accepts(token.to_owned()).await {
                 Ok(true) => next.run(req).await,

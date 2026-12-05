@@ -47,24 +47,12 @@ async fn authenticated_note_workflow() -> Result<()> {
         .tempdir_in(scratch)?;
     let checkout = isolated.path().join("notes");
     fs::create_dir_all(checkout.join("work"))?;
-    fs::create_dir_all(checkout.join("weekend"))?;
-    assert!(
-        Command::new("git")
-            .args(["init", "-q"])
-            .arg(&checkout)
-            .status()?
-            .success()
-    );
     let source = format!(
         "{}## Friday\n\n- Draft the agenda\n- Review open issues\n\tindented\n",
         "filler\n".repeat(39)
     );
     let note = checkout.join("work/meetings.md");
     fs::write(&note, &source)?;
-    fs::write(checkout.join("weekend/list.md"), "- Draft the agenda\n")?;
-
-    fs::write(checkout.join(".gitignore"), "private-draft.md\n")?;
-    fs::write(checkout.join("work/private-draft.md"), "ignored draft")?;
     // A local introspection fixture keeps tokens and notes within the test environment.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let issuer = format!("http://{}", listener.local_addr()?);
@@ -165,6 +153,22 @@ async fn authenticated_note_workflow() -> Result<()> {
             "search_folders"
         ]
     );
+    assert_eq!(
+        call(&client, "list_folders", json!({})).await?["folders"],
+        json!([])
+    );
+    call(
+        &client,
+        "create_note",
+        json!({"folder":"work","notePath":"meetings.md","content":source}),
+    )
+    .await?;
+    call(
+        &client,
+        "create_note",
+        json!({"folder":"weekend","notePath":"list.md","content":"- Draft the agenda\n"}),
+    )
+    .await?;
     let folder = json!({"folder": "workshop"});
     assert_eq!(
         call(&client, "create_folder", folder.clone()).await?,
@@ -314,10 +318,6 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert_ne!(
         saved.contains("first writer"),
         saved.contains("second writer")
-    );
-    assert_eq!(
-        call(&client, "grep_notes", grep(json!(["ignored draft"]))).await?["lines"],
-        json!([])
     );
     let outside = isolated.path().join("outside");
     fs::create_dir(&outside)?;
