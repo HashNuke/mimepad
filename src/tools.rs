@@ -31,16 +31,14 @@ struct Prefix {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
     folder: Option<String>,
-    note_path: String,
-    /// Display title. Defaults to the last component of notePath, including its extension.
+    /// Display title. Defaults to Untitled.
     title: Option<String>,
     content: String,
 }
 #[derive(Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 struct Read {
-    folder: String,
-    note_path: String,
+    note_id: i64,
     /// First line to return, starting at 1.
     offset: Option<usize>,
     /// Maximum number of lines, default through EOF.
@@ -55,7 +53,7 @@ struct Grep {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct Edit {
-    folder: String,
+    note_id: i64,
     patch: String,
 }
 
@@ -131,7 +129,7 @@ impl NotesServer {
             .await
     }
     #[tool(
-        description = "Create a UTF-8 note at a folder-relative path. Folder defaults to general. An existing note returns already_exists.",
+        description = "Create a note and return its numeric note_id. Folder defaults to general. Titles may repeat.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -145,7 +143,6 @@ impl NotesServer {
         self.run(move |repo| {
             repo.create(
                 p.folder.as_deref().unwrap_or("general"),
-                &p.note_path,
                 p.title.as_deref(),
                 &p.content,
             )
@@ -163,8 +160,7 @@ impl NotesServer {
     async fn read_note(&self, Parameters(p): Parameters<Read>) -> Result<CallToolResult, String> {
         self.run(move |repo| {
             repo.read(
-                &p.folder,
-                &p.note_path,
+                p.note_id,
                 p.offset.unwrap_or(1),
                 p.limit.unwrap_or(usize::MAX),
             )
@@ -172,7 +168,7 @@ impl NotesServer {
         .await
     }
     #[tool(
-        description = "Search titles and content. Every result includes the title. Title hits have kind=title and a null lineNumber. Search using rg syntax: [OPTIONS] PATTERN [PATH...]. Supports -F, -i, -g, -A, -B and -C. Defaults to one context line on each side. Omit folder to search all folders.",
+        description = "Search titles and content. Every result includes the title. Title hits have kind=title and a null lineNumber. Search using rg syntax: [OPTIONS] PATTERN [NOTE_ID...]. Supports -F, -i, -g (title glob), -A, -B and -C. Defaults to one context line on each side. Omit folder to search all folders.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -184,7 +180,7 @@ impl NotesServer {
             .await
     }
     #[tool(
-        description = "Apply a Codex-style *** Begin Patch / *** Update File: path / @@ / *** End Patch update to one note. Prefix context with space, removals with -, additions with +. Omit display line numbers. Each hunk must identify one passage.",
+        description = "Apply a Codex-style *** Begin Patch / @@ / *** End Patch update to the supplied note_id. Omit the file header. Prefix context with space, removals with -, additions with +. Omit display line numbers. Each hunk must identify one passage.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -192,6 +188,6 @@ impl NotesServer {
         )
     )]
     async fn edit_note(&self, Parameters(p): Parameters<Edit>) -> Result<CallToolResult, String> {
-        self.run(move |repo| repo.edit(&p.folder, &p.patch)).await
+        self.run(move |repo| repo.edit(p.note_id, &p.patch)).await
     }
 }

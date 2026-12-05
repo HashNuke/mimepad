@@ -34,10 +34,6 @@ async fn call(client: &Peer<RoleClient>, name: &'static str, args: Value) -> Res
     Ok(result.structured_content.expect("structured tool result"))
 }
 
-fn patch(body: &str) -> Value {
-    json!({"folder":"work","patch":format!("*** Begin Patch\n*** Update File: meetings.md\n{body}\n*** End Patch")})
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn authenticated_note_workflow() -> Result<()> {
     let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
@@ -163,16 +159,16 @@ async fn authenticated_note_workflow() -> Result<()> {
         call(&client, "list_folders", json!({})).await?["folders"],
         json!([])
     );
-    call(
+    let meeting = call(
         &client,
         "create_note",
-        json!({"folder":"work","notePath":"meetings.md","title":"Friday planning","content":source}),
+        json!({"folder":"work","title":"Friday planning","content":source}),
     )
     .await?;
     call(
         &client,
         "create_note",
-        json!({"folder":"weekend","notePath":"list.md","content":"- Draft the agenda\n"}),
+        json!({"folder":"weekend","title":"list.md","content":"- Draft the agenda\n"}),
     )
     .await?;
     let folder = json!({"folder": "workshop"});
@@ -200,24 +196,18 @@ async fn authenticated_note_workflow() -> Result<()> {
         call(&client, "search_folders", json!({"folderPrefix":"wo"})).await?["folders"],
         json!(["work", "workshop"])
     );
-    let create = json!({"notePath":"ideas/one.md","content":"one\n\n\ttwo\n"});
+    let create = json!({"title":"Ideas","content":"one\n\n\ttwo\n"});
     let created = call(&client, "create_note", create.clone()).await?;
+    assert_eq!(created["folder"], "general");
+    let duplicate = call(&client, "create_note", create).await?;
+    assert_ne!(created["note_id"], duplicate["note_id"]);
     assert_eq!(
-        created,
-        json!({"folder":"general","notePath":"ideas/one.md"})
-    );
-    assert!(
-        call(&client, "create_note", create)
-            .await
-            .unwrap_err()
-            .to_string()
-            .contains("already_exists")
-    );
-    assert_eq!(
-        call(&client, "read_note", created).await?["content"],
+        call(&client, "read_note", json!({"note_id":created["note_id"]})).await?["content"],
         "1\tone\n2\t\n3\t\ttwo\n"
     );
-    let read = |offset, limit| json!({"folder":"work","notePath":"meetings.md","offset":offset,"limit":limit});
+    let id = meeting["note_id"].as_i64().unwrap();
+    let read = |offset, limit| json!({"note_id":id,"offset":offset,"limit":limit});
+    let patch = |body: &str| json!({"note_id":id,"patch":format!("*** Begin Patch\n{body}\n*** End Patch")});
     assert_eq!(
         call(&client, "read_note", read(42, 1)).await?["content"],
         "42\t- Draft the agenda\n"
@@ -234,7 +224,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let hits = call(
         &client,
         "grep_notes",
-        json!({"args":["-iF","-g","*.md","DRAFT THE AGENDA"]}),
+        json!({"args":["-iF","DRAFT THE AGENDA"]}),
     )
     .await?;
     let hits = hits["lines"].as_array().unwrap();
@@ -243,6 +233,22 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert_eq!(hits[1]["kind"], "context");
     assert_eq!(hits[2]["lineNumber"], 42);
     assert_eq!(hits[2]["text"], "- Draft the agenda");
+    for row in &hits[1..] {
+        assert_eq!(row["note_id"], meeting["note_id"]);
+    }
+    let retrieved = call(
+        &client,
+        "read_note",
+        json!({"note_id":hits[2]["note_id"],"offset":42,"limit":1}),
+    )
+    .await?;
+    assert_eq!(retrieved["title"], "Friday planning");
+    assert_eq!(retrieved["content"], "42\t- Draft the agenda\n");
+    assert!(
+        call(&client, "read_note", json!({"note_id":999999}))
+            .await
+            .is_err()
+    );
     let grep = |args: Value| json!({"folder":"work","args":args});
     assert_eq!(hits[2]["title"], "Friday planning");
     assert_eq!(hits[0]["title"], "list.md");
@@ -250,7 +256,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let title_only = call(&client, "grep_notes", grep(json!(["-iF", "PLANNING"]))).await?;
     assert_eq!(
         title_only["lines"],
-        json!([{"folder":"work","notePath":"meetings.md","title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
+        json!([{"folder":"work","note_id":id,"title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
     );
     let both = call(&client, "grep_notes", grep(json!(["-C0", "Friday"]))).await?;
     assert_eq!(both["lines"].as_array().unwrap().len(), 2);
@@ -263,7 +269,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     for (args, len) in [
         (json!(["-A2", "Draft"]), 3),
         (json!(["-B1", "Draft"]), 2),
-        (json!(["-C0", "Draft", "meetings.md"]), 1),
+        (json!(["-C0", "Draft", id.to_string()]), 1),
         (json!(["-g", "*.txt", "Draft"]), 0),
         (json!(["-F", "Dra.t"]), 0),
     ] {
@@ -281,15 +287,13 @@ async fn authenticated_note_workflow() -> Result<()> {
     );
     let db = rusqlite::Connection::open(checkout.join("mimepad.sqlite3"))?;
     db.execute(
-        "UPDATE notes SET content=? WHERE folder='work' AND path='meetings.md'",
-        [format!("new line\n{source}")],
+        "UPDATE notes SET content=? WHERE id=?2",
+        rusqlite::params![format!("new line\n{source}"), id],
     )?;
     let stored = || {
-        db.query_row(
-            "SELECT content FROM notes WHERE folder='work' AND path='meetings.md'",
-            [],
-            |r| r.get::<_, String>(0),
-        )
+        db.query_row("SELECT content FROM notes WHERE id=?1", [id], |r| {
+            r.get::<_, String>(0)
+        })
     };
 
     let update = patch(

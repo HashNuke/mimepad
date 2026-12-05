@@ -12,33 +12,12 @@ pub struct Repository {
     path: PathBuf,
 }
 
-pub fn validate_path(path: &str) -> Result<()> {
+pub fn validate_folder(name: &str) -> Result<()> {
     ensure!(
-        path.split('/')
-            .all(|part| !part.is_empty() && !part.starts_with('.') && !part.contains('\0')),
-        "expected a visible relative path without dot components"
+        !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\0']),
+        "expected a visible folder name without slash or NUL"
     );
     Ok(())
-}
-
-pub fn validate_folder(name: &str) -> Result<()> {
-    validate_path(name)?;
-    ensure!(!name.contains('/'), "folder must be a single name");
-    Ok(())
-}
-fn check_id(folder: &str, path: &str) -> Result<()> {
-    validate_folder(folder)?;
-    validate_path(path)
-}
-
-fn load(db: &Connection, folder: &str, path: &str) -> Result<(String, String, i64, i64)> {
-    db.query_row(
-        "SELECT content, title, created_at, updated_at FROM notes WHERE folder=? AND path=?",
-        params![folder, path],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    )
-    .optional()?
-    .context("note does not exist")
 }
 
 impl Repository {
@@ -74,7 +53,7 @@ impl Repository {
             tx.execute_batch(include_str!("schema.sql"))?;
         } else {
             ensure!(
-                version == 4 && app == 1296649537,
+                version == 5 && app == 1296649537,
                 "unrecognized Mimepad database version"
             );
         }
@@ -111,10 +90,25 @@ impl Repository {
             .collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn read(&self, folder: &str, path: &str, offset: usize, limit: usize) -> Result<Value> {
+    pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
-        check_id(folder, path)?;
-        let (source, title, created_at, updated_at) = load(&self.connect()?, folder, path)?;
+        let (folder, source, title, created_at, updated_at) = self
+            .connect()?
+            .query_row(
+                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=?",
+                [note_id],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, i64>(3)?,
+                        r.get::<_, i64>(4)?,
+                    ))
+                },
+            )
+            .optional()?
+            .context("note does not exist")?;
         let mut content = String::new();
         let mut end = None;
         let mut total = 0;
@@ -127,44 +121,44 @@ impl Repository {
             }
         }
         Ok(
-            json!({"folder":folder,"notePath":path,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
+            json!({"folder":folder,"note_id":note_id,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
             "startLine":end.map(|_| offset),"endLine":end}),
         )
     }
 
-    pub fn create(
-        &self,
-        folder: &str,
-        path: &str,
-        title: Option<&str>,
-        content: &str,
-    ) -> Result<Value> {
-        check_id(folder, path)?;
+    pub fn create(&self, folder: &str, title: Option<&str>, content: &str) -> Result<Value> {
+        validate_folder(folder)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("INSERT OR IGNORE INTO folders(name) VALUES(?)", [folder])?;
-        let title = title.unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path));
-        let n = tx.execute("INSERT INTO notes(folder,path,title,content) VALUES(?,?,?,?) ON CONFLICT(folder,path) DO NOTHING", params![folder,path,title,content])?;
-        ensure!(n == 1, "already_exists: {path}");
+        let note_id: i64 = tx.query_row(
+            "INSERT INTO notes(folder,title,content) VALUES(?,?,?) RETURNING id",
+            params![folder, title.unwrap_or("Untitled"), content],
+            |r| r.get(0),
+        )?;
         tx.commit()?;
-        Ok(json!({"folder":folder,"notePath":path}))
+        Ok(json!({"folder":folder,"note_id":note_id}))
     }
 
-    pub fn edit(&self, folder: &str, patch: &str) -> Result<Value> {
-        let (path, hunks) = crate::patch::parse(patch)?;
-        check_id(folder, path)?;
+    pub fn edit(&self, note_id: i64, patch: &str) -> Result<Value> {
+        let hunks = crate::patch::parse(patch)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let (source, _, _, _) = load(&tx, folder, path)?;
+        let source: String = tx
+            .query_row("SELECT content FROM notes WHERE id=?", [note_id], |r| {
+                r.get(0)
+            })
+            .optional()?
+            .context("note does not exist")?;
         let updated = crate::patch::apply(&source, &hunks)?;
         tx.execute(
             "UPDATE notes SET content=?1,
              updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
-             WHERE folder=?2 AND path=?3 AND content<>?1",
-            params![updated, folder, path],
+             WHERE id=?2 AND content<>?1",
+            params![updated, note_id],
         )?;
         tx.commit()?;
-        Ok(json!({"folder":folder,"notePath":path,"hunksApplied":hunks.len()}))
+        Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
     }
 }
 
@@ -196,8 +190,10 @@ mod tests {
         fs::create_dir_all(&scratch)?;
         let dir = tempfile::tempdir_in(scratch)?;
         let repo = Repository::open(dir.path())?;
-        repo.create("work", "a", None, "first")?;
-        let read = || repo.read("work", "a", 1, 1);
+        let id = repo.create("work", None, "first")?["note_id"]
+            .as_i64()
+            .unwrap();
+        let read = || repo.read(id, 1, 1);
         let created = read()?;
         assert_eq!(created["content"], "1\tfirst\n");
         assert!(created["createdAt"].as_i64().unwrap() > 0);
@@ -206,18 +202,15 @@ mod tests {
         repo.connect()?
             .execute("UPDATE notes SET created_at=1000, updated_at=1000", [])?;
         let patch = |before: &str, after: &str| {
-            format!("*** Begin Patch\n*** Update File: a\n@@\n-{before}\n+{after}\n*** End Patch")
+            format!("*** Begin Patch\n@@\n-{before}\n+{after}\n*** End Patch")
         };
-        repo.edit("work", &patch("first", "second"))?;
+        repo.edit(id, &patch("first", "second"))?;
         let edited = read()?;
         assert_eq!(edited["createdAt"], 1000);
         assert!(edited["updatedAt"].as_i64().unwrap() > 1000);
-        repo.edit("work", &patch("second", "second"))?;
-        assert!(repo.edit("work", &patch("missing", "third")).is_err());
-        assert_eq!(
-            Repository::open(dir.path())?.read("work", "a", 1, 1)?,
-            edited
-        );
+        repo.edit(id, &patch("second", "second"))?;
+        assert!(repo.edit(id, &patch("missing", "third")).is_err());
+        assert_eq!(Repository::open(dir.path())?.read(id, 1, 1)?, edited);
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 # Mimepad
 
-Mimepad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite stores each note’s title, text, folder, and logical path. Folders are flat. A note path such as `ideas/one.md` is an identifier within a single folder.
+Mimepad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite assigns each note a unique integer ID and stores its title, text, and folder. Folders are flat.
 
 ## Run with built-in OAuth
 
@@ -47,16 +47,15 @@ Existing setups can continue delegating consent and token issuance to their prov
 | `create_folder` | Supply `folder` to create an empty top-level folder. Returns `{"folder":"work"}` for a new folder named `work`, or `already_exists` for a duplicate. |
 | `list_folders` | List folder names in sorted order. |
 | `search_folders` | `folderPrefix` filters names by a case-sensitive prefix. |
-| `create_note` | Supply `notePath`, `content`, and optionally `title` and `folder` (defaults to `general`). The title defaults to the filename, including its extension. Creates the folder if needed and returns the resolved identifiers. An existing path returns `already_exists`. |
-| `grep_notes` | Supply `args` as an array of rg-style tokens and optionally `folder`. Supports regex, `-F`, `-i`, `-g`, `-A`, `-B`, `-C`, and relative paths. The pattern searches both title and content. Each row includes the title, folder, and note path. Content matches and context carry the original line number and text. A matching title emits its own row with `kind: "title"`, the title as text, and a null line number. Default context is one line on either side. |
-| `read_note` | Supply `folder`, `notePath`, and optionally a positive 1-based `offset` and positive `limit`. Each returned line starts with its original number and one tab. Omitting both reads the entire note. Every read includes the title, `createdAt` and `updatedAt` as Unix timestamps in milliseconds. |
-| `edit_note` | Supply `folder` and a Codex-style `patch` updating one existing file. Use the original line text after the display tab as patch context. All hunks apply together. Missing or ambiguous context identifies the failed hunk. |
+| `create_note` | Supply `content`, an optional `title` (defaults to `Untitled`), and an optional `folder` (defaults to `general`). Creates the folder if needed and returns the numeric `note_id` and folder. Duplicate titles are allowed. |
+| `grep_notes` | Supply `args` as rg-style tokens and optionally `folder`. Use regex, `-F`, `-i`, title globs with `-g`, and context with `-A`, `-B`, or `-C`. Optional numeric IDs after the pattern restrict the search. Every title, content, and context row includes the note’s `note_id`, title, and folder. Content rows have their original line number and text. A title hit has `kind: "title"` and a null line number. Default context is one line on either side. |
+| `read_note` | Supply `note_id` and optionally a positive 1-based `offset` and positive `limit`. Every returned content line starts with its original number and one tab. Reads include the title, folder, and creation and update timestamps. |
+| `edit_note` | Supply `note_id` and a Codex-style `patch` with the hunks between Begin Patch and End Patch. Use the original line text after the display tab as patch context. All hunks apply together. Missing or ambiguous context identifies the failed hunk. |
 
-For example, search with `{"folder":"work","args":["-iF","-g","*.md","draft the agenda"]}`. If the hit is line 42 in `meetings.md`, read three lines with `{"folder":"work","notePath":"meetings.md","offset":41,"limit":3}`. To mark the task done, pass `work` as the folder and this text as the patch:
+For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. If the result has `"note_id":17` and line number 42, read three lines with `{"note_id":17,"offset":41,"limit":3}`. To mark the task done, pass the same ID to `edit_note` with this patch:
 
 ```diff
 *** Begin Patch
-*** Update File: meetings.md
 @@
 -- Draft the agenda
 +- [x] Draft the agenda

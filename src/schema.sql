@@ -1,18 +1,18 @@
 PRAGMA application_id=1296649537;
-PRAGMA user_version=4;
+PRAGMA user_version=5;
 
 CREATE TABLE folders (
     name TEXT PRIMARY KEY NOT NULL
 ) WITHOUT ROWID;
 CREATE TABLE notes (
+    id INTEGER PRIMARY KEY,
     folder TEXT NOT NULL REFERENCES folders(name),
-    path TEXT NOT NULL,
     title TEXT NOT NULL,
     content TEXT NOT NULL,
     created_at INTEGER NOT NULL DEFAULT (CAST(round(unixepoch('subsec') * 1000) AS INTEGER)),
-    updated_at INTEGER NOT NULL DEFAULT (CAST(round(unixepoch('subsec') * 1000) AS INTEGER)),
-    PRIMARY KEY (folder, path)
-) WITHOUT ROWID;
+    updated_at INTEGER NOT NULL DEFAULT (CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
+);
+CREATE INDEX notes_by_folder ON notes(folder);
 
 CREATE TABLE oauth_grants (
     id INTEGER PRIMARY KEY,

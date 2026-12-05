@@ -1,4 +1,4 @@
-use crate::notes::{Repository, validate_folder, validate_path};
+use crate::notes::{Repository, validate_folder};
 use anyhow::{Result, ensure};
 use clap::Parser;
 use ignore::overrides::OverrideBuilder;
@@ -26,7 +26,7 @@ struct Search {
     #[arg(short = 'C', long)]
     context: Option<usize>,
     pattern: String,
-    paths: Vec<String>,
+    note_ids: Vec<i64>,
 }
 
 pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -> Result<Value> {
@@ -60,44 +60,22 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
     let default = usize::from(opts.after_context.is_none() && opts.before_context.is_none());
     let before = opts.before_context.or(opts.context).unwrap_or(default);
     let after = opts.after_context.or(opts.context).unwrap_or(default);
-    let paths: Vec<_> = opts
-        .paths
-        .iter()
-        .map(|p| p.strip_prefix("./").unwrap_or(p))
-        .collect();
-    for path in &paths {
-        if *path != "." {
-            validate_path(path)?;
-        }
-    }
-    let mut found = vec![false; paths.len()];
     let mut hits = Vec::new();
     let mut query = db.prepare(
-        "SELECT folder,path,content,title FROM notes WHERE ?1 IS NULL OR folder=?1 ORDER BY folder,path",
+        "SELECT folder,id,content,title FROM notes WHERE ?1 IS NULL OR folder=?1 ORDER BY folder,id",
     )?;
     let mut rows = query.query([folder_filter])?;
     while let Some(row) = rows.next()? {
         let folder: String = row.get(0)?;
-        let path: String = row.get(1)?;
-        let relative = if folder_filter.is_some() {
-            path.clone()
-        } else {
-            format!("{folder}/{path}")
-        };
-        let mut selected = paths.is_empty();
-        for (i, p) in paths.iter().enumerate() {
-            if *p == "." || Path::new(&relative).starts_with(p) {
-                found[i] = true;
-                selected = true;
-            }
-        }
-        if !selected || overrides.matched(base.join(relative), false).is_ignore() {
+        let note_id: i64 = row.get(1)?;
+        let title: String = row.get(3)?;
+        if (!opts.note_ids.is_empty() && !opts.note_ids.contains(&note_id))
+            || overrides.matched(base.join(&title), false).is_ignore()
+        {
             continue;
         }
-
-        let title: String = row.get(3)?;
         if regex.is_match(&title) {
-            hits.push(json!({"folder":folder,"notePath":path,"title":title,"kind":"title","lineNumber":null,"text":title}));
+            hits.push(json!({"folder":folder,"note_id":note_id,"title":title,"kind":"title","lineNumber":null,"text":title}));
         }
         let source: String = row.get(2)?;
         if source.contains('\0') {
@@ -120,20 +98,9 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
                 } else {
                     "context"
                 };
-                hits.push(json!({"folder":folder,"notePath":path,"title":title,"lineNumber":index+1,"text":text,"kind":kind}));
+                hits.push(json!({"folder":folder,"note_id":note_id,"title":title,"lineNumber":index+1,"text":text,"kind":kind}));
             }
             next = end;
-        }
-    }
-    for (i, path) in paths.iter().enumerate() {
-        if !found[i] && *path != "." {
-            let empty_folder = folder_filter.is_none()
-                && db.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM folders WHERE name=?)",
-                    [path],
-                    |r| r.get::<_, bool>(0),
-                )?;
-            ensure!(empty_folder, "search path does not exist: {path}");
         }
     }
     Ok(json!({"lines":hits}))

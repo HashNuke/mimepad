@@ -9,16 +9,12 @@ pub struct Hunk<'a> {
     changed: bool,
 }
 
-pub fn parse(patch: &str) -> Result<(&str, Vec<Hunk<'_>>)> {
+pub fn parse(patch: &str) -> Result<Vec<Hunk<'_>>> {
     let mut lines = patch.lines();
     ensure!(
         lines.next() == Some("*** Begin Patch") && lines.next_back() == Some("*** End Patch"),
         "expected a complete Codex patch"
     );
-    let path = lines
-        .next()
-        .and_then(|l| l.strip_prefix("*** Update File: "))
-        .ok_or_else(|| anyhow::anyhow!("expected one Update File header"))?;
     let mut hunks: Vec<Hunk> = Vec::new();
     for line in lines {
         if line == "@@" || line.starts_with("@@ ") {
@@ -52,7 +48,7 @@ pub fn parse(patch: &str) -> Result<(&str, Vec<Hunk<'_>>)> {
         !hunks.is_empty() && hunks.iter().all(|h| h.changed),
         "each patch hunk must edit content"
     );
-    Ok((path, hunks))
+    Ok(hunks)
 }
 
 pub fn apply(source: &str, hunks: &[Hunk<'_>]) -> Result<String> {

@@ -191,7 +191,16 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .status(),
         401
     );
-    let create=mcp(access,"tools/call",json!({"name":"create_note","arguments":{"folder":"drafts","notePath":"a/b.md","content":"persisted"}})).send().await?.error_for_status()?.json::<Value>().await?;
+    let create = mcp(
+        access,
+        "tools/call",
+        json!({"name":"create_note","arguments":{"folder":"drafts","content":"persisted"}}),
+    )
+    .send()
+    .await?
+    .error_for_status()?
+    .json::<Value>()
+    .await?;
     assert_eq!(create["result"]["structuredContent"]["folder"], "drafts");
     let db = Connection::open(data.join("mimepad.sqlite3"))?;
     for (raw, kind) in [(access, "access"), (original_refresh, "refresh")] {
@@ -230,7 +239,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let read = mcp(
         access,
         "tools/call",
-        json!({"name":"read_note","arguments":{"folder":"drafts","notePath":"a/b.md"}}),
+        json!({"name":"read_note","arguments":{"note_id":create["result"]["structuredContent"]["note_id"]}}),
     )
     .send()
     .await?
