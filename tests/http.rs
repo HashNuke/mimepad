@@ -1,0 +1,364 @@
+use anyhow::{Result, bail};
+use axum::{Form, Json, Router, http::HeaderMap, routing::post};
+use rmcp::{
+    Peer, RoleClient, ServiceExt,
+    model::{CallToolRequestParams, ClientConfig},
+    transport::{
+        StreamableHttpClientTransport, streamable_http_client::StreamableHttpClientTransportConfig,
+    },
+};
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fs,
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+
+struct Server(Child);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+async fn call(client: &Peer<RoleClient>, name: &'static str, args: Value) -> Result<Value> {
+    let result = client
+        .call_tool(CallToolRequestParams::new(name).with_arguments(serde_json::from_value(args)?))
+        .await?;
+    if result.is_error == Some(true) {
+        bail!("{name}: {}", serde_json::to_string(&result.content)?);
+    }
+    Ok(result.structured_content.expect("structured tool result"))
+}
+
+fn patch(body: &str) -> Value {
+    json!({"folder":"work","patch":format!("*** Begin Patch\n*** Update File: meetings.md\n{body}\n*** End Patch")})
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn authenticated_note_workflow() -> Result<()> {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let isolated = tempfile::Builder::new()
+        .prefix("notes-test-")
+        .tempdir_in(scratch)?;
+    let checkout = isolated.path().join("notes");
+    fs::create_dir_all(checkout.join("work"))?;
+    fs::create_dir_all(checkout.join("weekend"))?;
+    assert!(
+        Command::new("git")
+            .args(["init", "-q"])
+            .arg(&checkout)
+            .status()?
+            .success()
+    );
+    let source = format!(
+        "{}## Friday\n\n- Draft the agenda\n- Review open issues\n\tindented\n",
+        "filler\n".repeat(39)
+    );
+    let note = checkout.join("work/meetings.md");
+    fs::write(&note, &source)?;
+    fs::write(checkout.join("weekend/list.md"), "- Draft the agenda\n")?;
+
+    fs::write(checkout.join(".gitignore"), "private-draft.md\n")?;
+    fs::write(checkout.join("work/private-draft.md"), "ignored draft")?;
+    // A local introspection fixture keeps tokens and notes within the test environment.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let issuer = format!("http://{}", listener.local_addr()?);
+    let public_resource = "https://mimepad.example/mcp";
+    let provider = Router::new().route(
+        "/introspect",
+        post(
+            async move |headers: HeaderMap, Form(fields): Form<HashMap<String, String>>| {
+                assert_eq!(headers["authorization"], "Basic dGVzdDpzZWNyZXQ=");
+                let claims = match fields["token"].as_str() {
+                    "valid" => json!({"active":true,"aud":[public_resource],"scope":"notes"}),
+                    "expired" => {
+                        json!({"active":true,"aud":public_resource,"scope":"notes","exp":1})
+                    }
+                    "other" => json!({"active":true,"aud":"other","scope":"notes"}),
+                    "limited" => json!({"active":true,"aud":public_resource,"scope":"other"}),
+                    _ => json!({"active":false}),
+                };
+                Json(claims)
+            },
+        ),
+    );
+    tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
+    let config_dir = isolated.path().join("config/mimepad");
+    fs::create_dir_all(&config_dir)?;
+    fs::write(
+        config_dir.join("config.toml"),
+        format!(
+            "repository_path = {:?}\nlisten = '127.0.0.1:0'\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
+            checkout
+        ),
+    )?;
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_mimepad"))
+            .env("XDG_CONFIG_HOME", config_dir.parent().unwrap())
+            .env("MIMEPAD_INTROSPECTION_SECRET", "secret")
+            .stderr(Stdio::piped())
+            .spawn()?,
+    );
+    let mut output = String::new();
+    BufReader::new(server.0.stderr.take().unwrap()).read_line(&mut output)?;
+    let addr = output
+        .trim()
+        .strip_prefix("Mimepad listening on ")
+        .expect(&output);
+    let url = format!("http://{addr}/mcp");
+    let http = reqwest::Client::new();
+    let challenge = http.post(&url).send().await?;
+    assert_eq!(challenge.status(), 401);
+    assert!(
+        challenge.headers()["www-authenticate"]
+            .to_str()?
+            .contains("/.well-known/oauth-protected-resource/mcp")
+    );
+    let metadata: Value = http
+        .get(format!(
+            "http://{addr}/.well-known/oauth-protected-resource/mcp"
+        ))
+        .send()
+        .await?
+        .json()
+        .await?;
+    assert_eq!(metadata["resource"], public_resource);
+    assert_eq!(metadata["authorization_servers"], json!([issuer]));
+    for (token, status) in [
+        ("expired", 401),
+        ("other", 401),
+        ("inactive", 401),
+        ("limited", 403),
+    ] {
+        assert_eq!(
+            http.post(&url).bearer_auth(token).send().await?.status(),
+            status
+        );
+    }
+    let config = StreamableHttpClientTransportConfig::with_uri(url)
+        .auth_header("valid")
+        .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
+    let client = ClientConfig::default()
+        .serve(StreamableHttpClientTransport::from_config(config))
+        .await?;
+    let mut tools: Vec<_> = client
+        .list_all_tools()
+        .await?
+        .into_iter()
+        .map(|t| t.name.to_string())
+        .collect();
+    tools.sort();
+    assert_eq!(
+        tools,
+        [
+            "create_folder",
+            "create_note",
+            "edit_note",
+            "grep_notes",
+            "list_folders",
+            "read_note",
+            "search_folders"
+        ]
+    );
+    let folder = json!({"folder": "workshop"});
+    assert_eq!(
+        call(&client, "create_folder", folder.clone()).await?,
+        folder
+    );
+    assert!(
+        call(&client, "create_folder", folder)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("already_exists")
+    );
+    assert!(
+        call(&client, "create_folder", json!({"folder": "work/nested"}))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        call(&client, "list_folders", json!({})).await?["folders"],
+        json!(["weekend", "work", "workshop"])
+    );
+    assert_eq!(
+        call(&client, "search_folders", json!({"folderPrefix":"wo"})).await?["folders"],
+        json!(["work", "workshop"])
+    );
+    let create = json!({"notePath":"ideas/one.md","content":"one\n\n\ttwo\n"});
+    let created = call(&client, "create_note", create.clone()).await?;
+    assert_eq!(
+        created,
+        json!({"folder":"general","notePath":"ideas/one.md"})
+    );
+    assert!(
+        call(&client, "create_note", create)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("already_exists")
+    );
+    assert_eq!(
+        call(&client, "read_note", created).await?["content"],
+        "1\tone\n2\t\n3\t\ttwo\n"
+    );
+    let read = |offset, limit| json!({"folder":"work","notePath":"meetings.md","offset":offset,"limit":limit});
+    assert_eq!(
+        call(&client, "read_note", read(42, 1)).await?["content"],
+        "42\t- Draft the agenda\n"
+    );
+    assert_eq!(
+        call(&client, "read_note", read(44, 100)).await?["content"],
+        "44\t\tindented\n"
+    );
+    let past = call(&client, "read_note", read(45, 1)).await?;
+    assert_eq!(past["content"], "");
+    assert_eq!(past["totalLines"], 44);
+    assert!(past["startLine"].is_null());
+    assert!(call(&client, "read_note", read(0, 1)).await.is_err());
+    let hits = call(
+        &client,
+        "grep_notes",
+        json!({"args":["-iF","-g","*.md","DRAFT THE AGENDA"]}),
+    )
+    .await?;
+    let hits = hits["lines"].as_array().unwrap();
+    assert_eq!(hits.len(), 4);
+    assert_eq!(hits[0]["folder"], "weekend");
+    assert_eq!(hits[1]["kind"], "context");
+    assert_eq!(hits[2]["lineNumber"], 42);
+    assert_eq!(hits[2]["text"], "- Draft the agenda");
+    let grep = |args: Value| json!({"folder":"work","args":args});
+    let overlapping = call(&client, "grep_notes", grep(json!(["Draft|Review"]))).await?;
+    assert_eq!(overlapping["lines"].as_array().unwrap().len(), 4);
+    assert_eq!(overlapping["lines"][2]["kind"], "match");
+    for (args, len) in [
+        (json!(["-A2", "Draft"]), 3),
+        (json!(["-B1", "Draft"]), 2),
+        (json!(["-C0", "Draft", "meetings.md"]), 1),
+        (json!(["-g", "*.txt", "Draft"]), 0),
+        (json!(["-F", "Dra.t"]), 0),
+    ] {
+        assert_eq!(
+            call(&client, "grep_notes", grep(args)).await?["lines"]
+                .as_array()
+                .unwrap()
+                .len(),
+            len
+        );
+    }
+    assert_eq!(
+        call(&client, "read_note", read(40, 4)).await?["content"],
+        "40\t## Friday\n41\t\n42\t- Draft the agenda\n43\t- Review open issues\n"
+    );
+    let db = rusqlite::Connection::open(checkout.join("mimepad.sqlite3"))?;
+    db.execute(
+        "UPDATE notes SET content=? WHERE folder='work' AND path='meetings.md'",
+        [format!("new line\n{source}")],
+    )?;
+    let stored = || {
+        db.query_row(
+            "SELECT content FROM notes WHERE folder='work' AND path='meetings.md'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+    };
+
+    let update = patch(
+        "@@\n ## Friday\n-\n@@\n - Draft the agenda\n-- Review open issues\n+- Review outstanding issues\n+- Send the agenda",
+    );
+    call(&client, "edit_note", update).await?;
+    assert_eq!(
+        call(&client, "read_note", read(43, 2)).await?["content"],
+        "43\t- Review outstanding issues\n44\t- Send the agenda\n"
+    );
+    let saved = stored()?;
+    for (body, message) in [
+        (
+            "@@\n-new line\n+changed\n@@\n-not here",
+            "match string missing",
+        ),
+        (
+            "@@\n-filler\n+changed",
+            "Match string has multiple instances",
+        ),
+    ] {
+        assert!(
+            call(&client, "edit_note", patch(body))
+                .await
+                .unwrap_err()
+                .to_string()
+                .contains(message)
+        );
+        assert_eq!(stored()?, saved);
+    }
+    call(
+        &client,
+        "edit_note",
+        patch("@@\n new line\n-filler\n+unique"),
+    )
+    .await?;
+    assert!(stored()?.starts_with("new line\nunique\nfiller\n"));
+    // Competing edits of the same original passage must never silently overwrite one another.
+    let (a, b) = tokio::join!(
+        call(&client, "edit_note", patch("@@\n-unique\n+first writer")),
+        call(&client, "edit_note", patch("@@\n-unique\n+second writer"))
+    );
+    assert_ne!(a.is_ok(), b.is_ok());
+    let saved = stored()?;
+    assert_ne!(
+        saved.contains("first writer"),
+        saved.contains("second writer")
+    );
+    assert_eq!(
+        call(&client, "grep_notes", grep(json!(["ignored draft"]))).await?["lines"],
+        json!([])
+    );
+    let outside = isolated.path().join("outside");
+    fs::create_dir(&outside)?;
+    fs::write(outside.join("secret.md"), "outside-only")?;
+    std::os::unix::fs::symlink(&outside, checkout.join("work/link"))?;
+    for path in ["../weekend/list.md", "/absolute", ".git/config"] {
+        assert!(
+            call(
+                &client,
+                "read_note",
+                json!({"folder":"work","notePath":path})
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            call(
+                &client,
+                "create_note",
+                json!({"folder":"work","notePath":path,"content":"bad"})
+            )
+            .await
+            .is_err()
+        );
+        assert!(call(&client,"edit_note",json!({"folder":"work","patch":format!("*** Begin Patch\n*** Update File: {path}\n@@\n+bad\n*** End Patch")})).await.is_err());
+        assert!(
+            call(&client, "grep_notes", grep(json!(["secret", path])))
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(
+        call(&client, "grep_notes", grep(json!(["outside-only"]))).await?["lines"],
+        json!([])
+    );
+    assert_eq!(
+        fs::read_to_string(outside.join("secret.md"))?,
+        "outside-only"
+    );
+    assert_eq!(fs::read_to_string(&note)?, source);
+    assert!(!checkout.join("general/ideas/one.md").exists());
+    client.cancel().await?;
+    Ok(())
+}

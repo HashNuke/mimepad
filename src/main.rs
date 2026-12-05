@@ -1,0 +1,115 @@
+mod auth;
+mod issuer;
+mod notes;
+mod password;
+mod patch;
+mod search;
+mod tools;
+
+use anyhow::{Context, Result};
+use axum::{Router, middleware, routing::get};
+use clap::Parser;
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+};
+use serde::Deserialize;
+use std::{env, fs, net::SocketAddr, path::PathBuf, sync::Arc};
+
+#[derive(Parser)]
+#[command(version, about = "Serve a SQLite notes database over MCP")]
+struct Cli {
+    #[command(subcommand)]
+    command: Option<Command>,
+    /// Override the XDG configuration file.
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+
+#[derive(clap::Subcommand)]
+enum Command {
+    /// Prompt for an owner password and print its TOML configuration entry.
+    Password,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct Config {
+    repository_path: Option<PathBuf>,
+    listen: Option<SocketAddr>,
+    oauth: Option<auth::OAuth>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    if let Some(Command::Password) = cli.command {
+        return password::prompt();
+    }
+    let home = || {
+        env::var_os("HOME")
+            .map(PathBuf::from)
+            .context("set HOME or configure explicit paths")
+    };
+    let explicit = cli.config.is_some();
+    let config_file = match cli.config {
+        Some(path) => path,
+        None => {
+            let base = match env::var_os("XDG_CONFIG_HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+            {
+                Some(path) => path,
+                None => home()?.join(".config"),
+            };
+            base.join("mimepad/config.toml")
+        }
+    };
+    let config: Config = match fs::read_to_string(&config_file) {
+        Ok(source) => {
+            toml::from_str(&source).with_context(|| format!("parse {}", config_file.display()))?
+        }
+        Err(e) if !explicit && e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+        Err(e) => return Err(e).with_context(|| format!("read {}", config_file.display())),
+    };
+    let oauth = config
+        .oauth
+        .context("configure [oauth] before serving notes")?;
+    let resource = url::Url::parse(&oauth.resource)?;
+    let repository_path = match config.repository_path {
+        Some(path) => path,
+        None => home()?.join("notes"),
+    };
+    let repo = Arc::new(notes::Repository::open(&repository_path)?);
+    let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
+    let server = StreamableHttpService::new(
+        move || Ok(tools::NotesServer::new(repo.clone())),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default()
+            .with_allowed_hosts([
+                resource[url::Position::BeforeHost..url::Position::AfterPort].to_owned(),
+            ])
+            .with_allowed_origins([resource.origin().ascii_serialization()])
+            .with_legacy_session_mode(false)
+            .with_json_response(true),
+    );
+    let guard_metadata = guard.clone();
+    let metadata = get(async move || guard_metadata.metadata());
+    let app = Router::new()
+        .route_service("/mcp", server)
+        .route_layer(middleware::from_fn_with_state(guard, auth::authorize))
+        .route(
+            "/.well-known/oauth-protected-resource/mcp",
+            metadata.clone(),
+        )
+        .route("/.well-known/oauth-protected-resource", metadata);
+    let app = app.merge(issuer_routes);
+    let listener = tokio::net::TcpListener::bind(
+        config
+            .listen
+            .unwrap_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8080))),
+    )
+    .await?;
+    eprintln!("Mimepad listening on {}", listener.local_addr()?);
+    axum::serve(listener, app).await?;
+    Ok(())
+}

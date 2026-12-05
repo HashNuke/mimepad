@@ -1,0 +1,471 @@
+use crate::{auth::endpoint, notes::Repository};
+use anyhow::{Context, Result, ensure};
+use axum::{
+    Form, Json, Router,
+    extract::{DefaultBodyLimit, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{get, post},
+};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::Client;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::sync::Arc;
+use tokio::sync::Semaphore;
+use url::Url;
+
+const CHATGPT: &str = "https://chatgpt.com/oauth/client.json";
+const ACCESS_LIFETIME: i64 = 3600;
+const REFRESH_LIFETIME: i64 = 30 * 24 * 3600;
+
+#[derive(Clone)]
+pub struct Issuer {
+    repo: Arc<Repository>,
+    client: Client,
+    origin: String,
+    resource: String,
+    metadata_url: String,
+    owner_hash: Arc<str>,
+    password_checks: Arc<Semaphore>,
+}
+
+fn hash(value: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(value.as_bytes()))
+}
+fn secret() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| anyhow::anyhow!("random generator: {e}"))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+impl Issuer {
+    pub fn new(
+        repo: Arc<Repository>,
+        client: Client,
+        origin: String,
+        resource: String,
+        metadata_url: Option<String>,
+        owner_password_hash: Option<String>,
+    ) -> Result<Self> {
+        let metadata_url = metadata_url.unwrap_or_else(|| CHATGPT.to_owned());
+        let url = endpoint(&metadata_url)?;
+        ensure!(url.path() != "/", "client metadata URL requires a path");
+        ensure!(
+            url.scheme() == "https" || origin.starts_with("http://"),
+            "public server requires HTTPS client metadata"
+        );
+        let owner_hash = match owner_password_hash {
+            Some(encoded) => {
+                crate::password::validate(&encoded)?;
+                encoded
+            }
+            None => {
+                let owner = std::env::var("MIMEPAD_OWNER_SECRET")
+                    .context("configure [oauth].owner_password_hash using mimepad password")?;
+                ensure!(
+                    owner.len() >= 32,
+                    "owner secret must contain at least 32 characters"
+                );
+                crate::password::hash(&owner)?
+            }
+        };
+        Ok(Self {
+            repo,
+            client,
+            origin,
+            resource,
+            metadata_url,
+            owner_hash: owner_hash.into(),
+            password_checks: Arc::new(Semaphore::new(2)),
+        })
+    }
+    pub fn routes(self) -> Router {
+        Router::new()
+            .route("/.well-known/oauth-authorization-server", get(discovery))
+            .route("/oauth/authorize", get(authorize).post(consent))
+            .route("/oauth/token", post(token))
+            .route("/oauth/revoke", post(revoke))
+            .layer(DefaultBodyLimit::max(32 * 1024))
+            .with_state(self)
+    }
+    async fn database<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let repo = self.repo.clone();
+        tokio::task::spawn_blocking(move || f(&mut repo.connect()?)).await?
+    }
+    pub async fn accepts(&self, token: String) -> Result<bool> {
+        let resource = self.resource.clone();
+        let client = self.metadata_url.clone();
+        self.database(move |db| {
+            let valid = db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM oauth_tokens t
+                 JOIN oauth_grants g ON g.id=t.grant_id
+                 WHERE t.hash=? AND t.kind='access' AND t.expires>unixepoch()
+                   AND g.resource=? AND g.client=?)",
+                params![hash(&token), resource, client],
+                |row| row.get(0),
+            )?;
+            Ok(valid)
+        })
+        .await
+    }
+}
+
+async fn discovery(State(s): State<Issuer>) -> Json<Value> {
+    Json(
+        json!({"issuer":s.origin,"authorization_endpoint":format!("{}/oauth/authorize",s.origin),
+        "token_endpoint":format!("{}/oauth/token",s.origin),"revocation_endpoint":format!("{}/oauth/revoke",s.origin),
+        "token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"],
+        "client_id_metadata_document_supported":true,"authorization_response_iss_parameter_supported":true,
+        "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
+        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes"]}),
+    )
+}
+
+#[derive(Deserialize)]
+struct Request {
+    client_id: String,
+    redirect_uri: String,
+    resource: String,
+    response_type: String,
+    code_challenge_method: String,
+    code_challenge: String,
+    scope: Option<String>,
+    state: Option<String>,
+}
+#[derive(Deserialize)]
+struct ClientDocument {
+    client_id: String,
+    redirect_uris: Vec<String>,
+    token_endpoint_auth_method: Option<String>,
+    token_endpoint_auth_methods_supported: Option<Vec<String>>,
+}
+impl Issuer {
+    async fn valid_request(&self, q: &Request) -> Result<()> {
+        ensure!(
+            q.client_id == self.metadata_url && q.resource == self.resource,
+            "unknown client or resource"
+        );
+        ensure!(
+            q.response_type == "code"
+                && q.code_challenge_method == "S256"
+                && URL_SAFE_NO_PAD
+                    .decode(&q.code_challenge)
+                    .is_ok_and(|v| v.len() == 32),
+            "expected code flow with S256"
+        );
+        ensure!(
+            q.scope.as_deref().unwrap_or("notes") == "notes",
+            "unknown scope"
+        );
+        endpoint(&q.redirect_uri)?;
+        // Only fetch the operator-selected client document. Never follow redirects.
+        let mut response = self
+            .client
+            .get(&self.metadata_url)
+            .send()
+            .await?
+            .error_for_status()?;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            ensure!(
+                bytes.len() + chunk.len() <= 65536,
+                "client document too large"
+            );
+            bytes.extend_from_slice(&chunk);
+        }
+        let doc: ClientDocument = serde_json::from_slice(&bytes)?;
+        ensure!(
+            doc.client_id == q.client_id && doc.redirect_uris.contains(&q.redirect_uri),
+            "unregistered redirect URI"
+        );
+        let public = match doc.token_endpoint_auth_methods_supported {
+            Some(methods) => methods.iter().any(|m| m == "none"),
+            None => doc.token_endpoint_auth_method.as_deref() == Some("none"),
+        };
+        ensure!(public, "public client authentication unavailable");
+        Ok(())
+    }
+}
+
+fn failure(status: StatusCode, code: &str) -> Response {
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"error":code})),
+    )
+        .into_response()
+}
+fn bad(code: &str) -> Response {
+    failure(StatusCode::BAD_REQUEST, code)
+}
+fn unavailable() -> Response {
+    failure(StatusCode::SERVICE_UNAVAILABLE, "temporarily_unavailable")
+}
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
+}
+async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Response {
+    if s.valid_request(&q).await.is_err() {
+        return bad("invalid_request");
+    }
+    // Submit to this same URL, retaining the validated OAuth query. Check it again on POST.
+    let html = format!(
+        r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Authorize Mimepad</title></head>
+<body><main><h1>Allow access to your notes?</h1>
+<p>The client at <strong>{}</strong> is requesting permission to read and edit all notes in Mimepad.</p>
+<form method="post">
+<label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
+<p><button name="decision" value="allow">Allow access</button>
+<button name="decision" value="deny">Deny</button></p>
+</form></main></body></html>"#,
+        escape(&s.metadata_url)
+    );
+    (
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "same-origin"),
+            (
+                header::CONTENT_SECURITY_POLICY,
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+            ),
+        ],
+        Html(html),
+    )
+        .into_response()
+}
+#[derive(Deserialize)]
+struct Decision {
+    decision: String,
+    owner_secret: Option<String>,
+}
+async fn consent(
+    State(s): State<Issuer>,
+    headers: HeaderMap,
+    Query(q): Query<Request>,
+    Form(form): Form<Decision>,
+) -> Response {
+    if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(s.origin.as_str()) {
+        return failure(StatusCode::FORBIDDEN, "access_denied");
+    }
+    if s.valid_request(&q).await.is_err() {
+        return bad("invalid_request");
+    }
+    let mut redirect = Url::parse(&q.redirect_uri).expect("validated redirect");
+    redirect.query_pairs_mut().append_pair("iss", &s.origin);
+    if let Some(state) = &q.state {
+        redirect.query_pairs_mut().append_pair("state", state);
+    }
+    match form.decision.as_str() {
+        "deny" => {
+            redirect
+                .query_pairs_mut()
+                .append_pair("error", "access_denied");
+        }
+        "allow" => {
+            let Ok(permit) = s.password_checks.clone().try_acquire_owned() else {
+                return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
+            };
+            let encoded = s.owner_hash.clone();
+            let verified = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                crate::password::matches(&encoded, &form.owner_secret.unwrap_or_default())
+            })
+            .await;
+            match verified {
+                Ok(true) => (),
+                Ok(false) => return failure(StatusCode::FORBIDDEN, "access_denied"),
+                Err(_) => return unavailable(),
+            }
+            let code=s.database(move |db|{
+                let code=secret()?;
+                let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                tx.execute("DELETE FROM oauth_grants WHERE code_exp<=unixepoch() AND NOT EXISTS(
+                        SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch()
+                    )", [])?;
+                tx.execute("INSERT INTO oauth_grants(client,resource,redirect,challenge,code_hash,code_exp)
+                    VALUES(?,?,?,?,?,unixepoch()+300)",
+                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code)])?;
+                tx.commit()?;
+                Ok(code)
+            }).await;
+            let Ok(code) = code else { return unavailable() };
+            redirect.query_pairs_mut().append_pair("code", &code);
+        }
+        _ => return bad("invalid_request"),
+    }
+    (
+        [
+            (header::CACHE_CONTROL, "no-store"),
+            (header::REFERRER_POLICY, "no-referrer"),
+        ],
+        Redirect::to(redirect.as_str()),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct Exchange {
+    grant_type: String,
+    client_id: String,
+    resource: Option<String>,
+    scope: Option<String>,
+    code: Option<String>,
+    redirect_uri: Option<String>,
+    code_verifier: Option<String>,
+    refresh_token: Option<String>,
+}
+
+fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Option<Value>> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let grant = if form.grant_type == "authorization_code" {
+        let (Some(code), Some(redirect), Some(verifier)) =
+            (form.code, form.redirect_uri, form.code_verifier)
+        else {
+            return Ok(None);
+        };
+        if !(43..=128).contains(&verifier.len())
+            || !verifier
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b))
+        {
+            return Ok(None);
+        }
+        let record: Option<(i64, bool)> = tx
+            .query_row(
+                "SELECT id,exchanged FROM oauth_grants
+             WHERE code_hash=? AND client=? AND resource=? AND redirect=?
+               AND challenge=? AND code_exp>unixepoch()",
+                params![
+                    hash(&code),
+                    form.client_id,
+                    resource,
+                    redirect,
+                    hash(&verifier)
+                ],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((id, used)) = record else {
+            return Ok(None);
+        };
+        if used {
+            tx.execute("DELETE FROM oauth_grants WHERE id=?", [id])?;
+            tx.commit()?;
+            return Ok(None);
+        }
+        tx.execute("UPDATE oauth_grants SET exchanged=1 WHERE id=?", [id])?;
+        id
+    } else {
+        let Some(token) = form.refresh_token else {
+            return Ok(None);
+        };
+        let digest = hash(&token);
+        let record: Option<(i64, bool)> = tx
+            .query_row(
+                "SELECT g.id,t.used FROM oauth_tokens t
+             JOIN oauth_grants g ON g.id=t.grant_id
+             WHERE t.hash=? AND t.kind='refresh' AND t.expires>unixepoch()
+               AND g.client=? AND g.resource=?",
+                params![digest, form.client_id, resource],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        let Some((id, used)) = record else {
+            return Ok(None);
+        };
+        if used {
+            tx.execute("DELETE FROM oauth_grants WHERE id=?", [id])?;
+            tx.commit()?;
+            return Ok(None);
+        }
+        tx.execute("UPDATE oauth_tokens SET used=1 WHERE hash=?", [digest])?;
+        id
+    };
+    tx.execute(
+        "DELETE FROM oauth_tokens WHERE grant_id=? AND expires<=unixepoch()",
+        [grant],
+    )?;
+    let access = secret()?;
+    let refresh = secret()?;
+    for (token, kind, ttl) in [
+        (&access, "access", ACCESS_LIFETIME),
+        (&refresh, "refresh", REFRESH_LIFETIME),
+    ] {
+        tx.execute(
+            "INSERT INTO oauth_tokens(hash,grant_id,kind,expires) VALUES(?,?,?,unixepoch()+?)",
+            params![hash(token), grant, kind, ttl],
+        )?;
+    }
+    tx.commit()?;
+    Ok(Some(
+        json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":"notes"}),
+    ))
+}
+async fn token(State(s): State<Issuer>, Form(form): Form<Exchange>) -> Response {
+    if form.client_id != s.metadata_url {
+        return bad("invalid_client");
+    }
+    if !matches!(
+        form.grant_type.as_str(),
+        "authorization_code" | "refresh_token"
+    ) {
+        return bad("unsupported_grant_type");
+    }
+    if form.resource.as_ref().is_some_and(|r| r != &s.resource) {
+        return bad("invalid_target");
+    }
+    if form.scope.as_deref().is_some_and(|scope| scope != "notes") {
+        return bad("invalid_scope");
+    }
+    let resource = s.resource.clone();
+    match s.database(move |db| exchange(db, form, &resource)).await {
+        Ok(Some(tokens)) => (
+            [
+                (header::CACHE_CONTROL, "no-store"),
+                (header::PRAGMA, "no-cache"),
+            ],
+            Json(tokens),
+        )
+            .into_response(),
+        Ok(None) => bad("invalid_grant"),
+        Err(_) => unavailable(),
+    }
+}
+#[derive(Deserialize)]
+struct Revocation {
+    client_id: String,
+    token: String,
+}
+async fn revoke(State(s): State<Issuer>, Form(form): Form<Revocation>) -> Response {
+    if form.client_id != s.metadata_url {
+        return bad("invalid_client");
+    }
+    let resource = s.resource.clone();
+    let removed = s
+        .database(move |db| {
+            db.execute(
+                "DELETE FROM oauth_grants WHERE client=? AND resource=?
+             AND id IN (SELECT grant_id FROM oauth_tokens WHERE hash=?)",
+                params![form.client_id, resource, hash(&form.token)],
+            )?;
+            Ok(())
+        })
+        .await;
+    match removed {
+        Ok(()) => StatusCode::OK.into_response(),
+        Err(_) => unavailable(),
+    }
+}

@@ -1,0 +1,239 @@
+use anyhow::{Context, Result, ensure};
+use axum::{
+    Json, Router,
+    extract::{Request, State},
+    http::{StatusCode, header},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use reqwest::Client;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    env,
+    net::IpAddr,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use url::Url;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OAuth {
+    pub resource: String,
+    issuer: Option<String>,
+    introspection_url: Option<String>,
+    client_id: Option<String>,
+    client_metadata_url: Option<String>,
+    owner_password_hash: Option<String>,
+}
+#[derive(Clone)]
+pub struct Guard {
+    resource: String,
+    issuer: String,
+    backend: Backend,
+    metadata_url: String,
+}
+#[derive(Clone)]
+enum Backend {
+    Builtin(crate::issuer::Issuer),
+    External {
+        client: Client,
+        secret: String,
+        url: String,
+        id: String,
+    },
+}
+const SCOPE: &str = "notes";
+
+pub(crate) fn endpoint(raw: &str) -> Result<Url> {
+    let url = Url::parse(raw)?;
+    let host = url.host_str().unwrap_or("").trim_matches(['[', ']']);
+    let loopback = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    ensure!(
+        url.scheme() == "https" || (loopback && url.scheme() == "http"),
+        "OAuth URLs require HTTPS (HTTP is allowed on loopback)"
+    );
+    ensure!(
+        url.password().is_none()
+            && url.username().is_empty()
+            && url.fragment().is_none()
+            && url.host().is_some(),
+        "invalid OAuth URL"
+    );
+    Ok(url)
+}
+
+impl Guard {
+    pub fn new(
+        config: OAuth,
+        repo: std::sync::Arc<crate::notes::Repository>,
+    ) -> Result<(Self, Router)> {
+        let resource = endpoint(&config.resource)?;
+        ensure!(
+            resource.path() == "/mcp" && resource.query().is_none(),
+            "resource URL must end in /mcp"
+        );
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(8))
+            .build()?;
+        let (issuer, backend, routes) =
+            match (config.issuer, config.introspection_url, config.client_id) {
+                (Some(issuer), Some(url), Some(id)) => {
+                    endpoint(&issuer)?;
+                    endpoint(&url)?;
+                    ensure!(
+                        config.client_metadata_url.is_none()
+                            && config.owner_password_hash.is_none(),
+                        "client_metadata_url and owner_password_hash belong to built-in OAuth"
+                    );
+                    let secret = env::var("MIMEPAD_INTROSPECTION_SECRET")
+                        .context("set MIMEPAD_INTROSPECTION_SECRET")?;
+                    ensure!(
+                        !secret.is_empty() && !id.is_empty(),
+                        "introspection requires client credentials"
+                    );
+                    (
+                        issuer,
+                        Backend::External {
+                            client,
+                            secret,
+                            url,
+                            id,
+                        },
+                        Router::new(),
+                    )
+                }
+                (None, None, None) => {
+                    let issuer = resource.origin().ascii_serialization();
+                    let local = crate::issuer::Issuer::new(
+                        repo,
+                        client,
+                        issuer.clone(),
+                        config.resource.clone(),
+                        config.client_metadata_url,
+                        config.owner_password_hash,
+                    )?;
+                    (issuer, Backend::Builtin(local.clone()), local.routes())
+                }
+                _ => anyhow::bail!(
+                    "external OAuth requires issuer, introspection_url and client_id together"
+                ),
+            };
+        Ok((
+            Self {
+                resource: config.resource,
+                issuer,
+                backend,
+                metadata_url: resource
+                    .join("/.well-known/oauth-protected-resource/mcp")?
+                    .to_string(),
+            },
+            routes,
+        ))
+    }
+    pub fn metadata(&self) -> Json<Value> {
+        Json(
+            json!({"resource":self.resource,"authorization_servers":[self.issuer],
+            "scopes_supported":[SCOPE],"bearer_methods_supported":["header"]}),
+        )
+    }
+
+    fn challenge(&self, status: StatusCode, error: &str) -> Response {
+        let mut challenge = format!(
+            "Bearer resource_metadata=\"{}\", scope=\"{SCOPE}\"",
+            self.metadata_url
+        );
+        if !error.is_empty() {
+            challenge.push_str(&format!(", error=\"{error}\""));
+        }
+        (status, [(header::WWW_AUTHENTICATE, challenge)]).into_response()
+    }
+}
+
+#[derive(Deserialize)]
+struct Token {
+    active: bool,
+    token_type: Option<String>,
+    aud: Option<Value>,
+    scope: Option<String>,
+    exp: Option<u64>,
+    nbf: Option<u64>,
+    iss: Option<String>,
+}
+
+pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> Response {
+    let bearer = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split_once(' '))
+        .filter(|(scheme, token)| {
+            scheme.eq_ignore_ascii_case("bearer")
+                && !token.is_empty()
+                && !token.contains(char::is_whitespace)
+        });
+    let Some((_, token)) = bearer else {
+        return guard.challenge(StatusCode::UNAUTHORIZED, "");
+    };
+    let (client, url, id, secret) = match &guard.backend {
+        Backend::Builtin(local) => {
+            return match local.accepts(token.to_owned()).await {
+                Ok(true) => next.run(req).await,
+                Ok(false) => guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
+                Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+            };
+        }
+        Backend::External {
+            client,
+            url,
+            id,
+            secret,
+        } => (client, url, id, secret),
+    };
+    let response = client
+        .post(url)
+        .basic_auth(id, Some(secret))
+        .form(&[("token", token), ("token_type_hint", "access_token")])
+        .send()
+        .await;
+    let Ok(response) = response else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    if !response.status().is_success() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let Ok(info) = response.json::<Token>().await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let resource = guard.resource.as_str();
+    let audience = match info.aud {
+        Some(Value::String(aud)) => aud == resource,
+        Some(Value::Array(aud)) => aud.iter().any(|a| a.as_str() == Some(resource)),
+        _ => false,
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    if info
+        .token_type
+        .is_some_and(|kind| !kind.eq_ignore_ascii_case("bearer"))
+        || !info.active
+        || !audience
+        || info.exp.is_some_and(|exp| exp <= now)
+        || info.nbf.is_some_and(|nbf| nbf > now)
+        || info.iss.is_some_and(|iss| iss != guard.issuer)
+    {
+        return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token");
+    }
+    if !info
+        .scope
+        .unwrap_or_default()
+        .split_ascii_whitespace()
+        .any(|s| s == SCOPE)
+    {
+        return guard.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
+    }
+    next.run(req).await
+}

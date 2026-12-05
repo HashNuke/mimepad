@@ -1,0 +1,267 @@
+use anyhow::{Context, Result, ensure};
+use axum::{Json, Router, routing::get};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use reqwest::{Client, StatusCode};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{BufRead, BufReader},
+    path::Path,
+    process::{Child, Command, Stdio},
+};
+use url::Url;
+
+const OWNER: &str = "a-generated-owner-secret-used-only-in-tests";
+struct Server(Child);
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+fn start(config: &Path) -> Result<Server> {
+    let mut server = Server(
+        Command::new(env!("CARGO_BIN_EXE_mimepad"))
+            .arg("--config")
+            .arg(config)
+            .env_remove("MIMEPAD_OWNER_SECRET")
+            .stderr(Stdio::piped())
+            .spawn()?,
+    );
+    let mut ready = String::new();
+    BufReader::new(server.0.stderr.take().unwrap()).read_line(&mut ready)?;
+    ensure!(ready.starts_with("Mimepad listening on"), "{ready}");
+    Ok(server)
+}
+fn digest(s: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(s.as_bytes()))
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn owner_consent_and_persistent_grants() -> Result<()> {
+    let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    fs::create_dir_all(&scratch)?;
+    let temp = tempfile::Builder::new()
+        .prefix("oauth-db-")
+        .tempdir_in(scratch)?;
+    let data = temp.path().join("uncreated");
+    let config = temp.path().join("config.toml");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let client_id = format!("http://{}/client.json", listener.local_addr()?);
+    let callback = "https://client.example/callback";
+    let doc = json!({"client_id":client_id,"redirect_uris":[callback],
+        "token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_methods_supported":["none","private_key_jwt"]});
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            Router::new().route("/client.json", get(async move || Json(doc))),
+        )
+        .await
+        .unwrap()
+    });
+    // Reserve a public origin for this fixture before starting the process.
+    let socket = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = socket.local_addr()?;
+    let origin = format!("http://{addr}");
+    let resource = format!("{origin}/mcp");
+    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+    let salt = SaltString::encode_b64(b"salt-for-test-only").unwrap();
+    let owner_hash = Argon2::default()
+        .hash_password(OWNER.as_bytes(), &salt)
+        .unwrap()
+        .to_string();
+    fs::write(
+        &config,
+        format!(
+            "listen='{addr}'\nrepository_path={data:?}\n[oauth]\nresource='{resource}'\nclient_metadata_url='{client_id}'\nowner_password_hash='{owner_hash}'\n"
+        ),
+    )?;
+    drop(socket);
+    let first = start(&config)?;
+    let http = Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let metadata: Value = http
+        .get(format!("{origin}/.well-known/oauth-authorization-server"))
+        .send()
+        .await?
+        .json()
+        .await?;
+    assert_eq!(metadata["issuer"], origin);
+    assert_eq!(metadata["client_id_metadata_document_supported"], true);
+    let auth = metadata["authorization_endpoint"].as_str().unwrap();
+    let token = metadata["token_endpoint"].as_str().unwrap();
+    let revoke = metadata["revocation_endpoint"].as_str().unwrap();
+    let verifier = "S".repeat(48);
+    let challenge = digest(&verifier);
+    let mut request = Url::parse(auth)?;
+    request.query_pairs_mut().extend_pairs([
+        ("client_id", client_id.as_str()),
+        ("redirect_uri", callback),
+        ("resource", &resource),
+        ("response_type", "code"),
+        ("code_challenge_method", "S256"),
+        ("code_challenge", &challenge),
+        ("scope", "notes"),
+        ("state", "from-client"),
+    ]);
+    let invalid = request.as_str().replace("client.example", "wrong.example");
+    assert_eq!(http.get(invalid).send().await?.status(), 400);
+    assert!(
+        http.get(request.clone())
+            .send()
+            .await?
+            .text()
+            .await?
+            .contains("Allow access")
+    );
+    let approve = |decision, owner| {
+        http.post(request.clone())
+            .header("origin", &origin)
+            .form(&[("decision", decision), ("owner_secret", owner)])
+    };
+    assert_eq!(approve("allow", "incorrect").send().await?.status(), 403);
+    assert_eq!(
+        http.post(request.clone())
+            .form(&[("decision", "allow"), ("owner_secret", OWNER)])
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    let denied = approve("deny", "").send().await?;
+    assert!(
+        denied.headers()["location"]
+            .to_str()?
+            .contains("error=access_denied")
+    );
+    let authorize = async || -> Result<String> {
+        let response = approve("allow", OWNER).send().await?;
+        assert_eq!(response.status(), 303);
+        let location = Url::parse(response.headers()["location"].to_str()?)?;
+        assert!(location.as_str().starts_with(callback));
+        let params: std::collections::HashMap<_, _> = location.query_pairs().collect();
+        assert_eq!(params["state"], "from-client");
+        assert_eq!(params["iss"], origin);
+        Ok(params["code"].to_string())
+    };
+    let redeem = |code: &str, verifier: &str| {
+        http.post(token).form(&[
+            ("client_id", &client_id),
+            ("grant_type", &"authorization_code".to_owned()),
+            ("code", &code.to_owned()),
+            ("code_verifier", &verifier.to_owned()),
+            ("redirect_uri", &callback.to_owned()),
+            ("resource", &resource),
+        ])
+    };
+    let refresh = |key: &str| {
+        http.post(token).form(&[
+            ("client_id", client_id.as_str()),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", key),
+        ])
+    };
+    let code = authorize().await?;
+    assert_eq!(redeem(&code, &"X".repeat(48)).send().await?.status(), 400);
+    let issued: Value = redeem(&code, &verifier)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let access = issued["access_token"].as_str().unwrap();
+    let original_refresh = issued["refresh_token"].as_str().unwrap();
+    let mcp = |key: &str, method: &str, params: Value| {
+        http.post(&resource)
+            .bearer_auth(key)
+            .header("accept", "application/json, text/event-stream")
+            .header("mcp-protocol-version", "2025-11-25")
+            .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
+    };
+    assert_eq!(
+        mcp(original_refresh, "ping", json!({}))
+            .send()
+            .await?
+            .status(),
+        401
+    );
+    let create=mcp(access,"tools/call",json!({"name":"create_note","arguments":{"folder":"drafts","notePath":"a/b.md","content":"persisted"}})).send().await?.error_for_status()?.json::<Value>().await?;
+    assert_eq!(create["result"]["structuredContent"]["folder"], "drafts");
+    let db = Connection::open(data.join("mimepad.sqlite3"))?;
+    for (raw, kind) in [(access, "access"), (original_refresh, "refresh")] {
+        let stored: String =
+            db.query_row("SELECT hash FROM oauth_tokens WHERE kind=?", [kind], |r| {
+                r.get(0)
+            })?;
+        assert_eq!(stored, digest(raw));
+    }
+    assert_eq!(
+        db.query_row("SELECT code_hash FROM oauth_grants", [], |r| r
+            .get::<_, String>(0))?,
+        digest(&code)
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM folders", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    drop(first);
+    fs::create_dir(data.join("appeared-later"))?;
+    let _second = start(&config)?;
+    let read = mcp(
+        access,
+        "tools/call",
+        json!({"name":"read_note","arguments":{"folder":"drafts","notePath":"a/b.md"}}),
+    )
+    .send()
+    .await?
+    .error_for_status()?
+    .json::<Value>()
+    .await?;
+    assert_eq!(
+        read["result"]["structuredContent"]["content"],
+        "1\tpersisted\n"
+    );
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM folders", [], |r| r.get::<_, i64>(0))?,
+        1
+    );
+    let rotated: Value = refresh(original_refresh)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    assert_ne!(issued["refresh_token"], rotated["refresh_token"]);
+    assert_eq!(refresh(original_refresh).send().await?.status(), 400);
+    assert_eq!(
+        mcp(rotated["access_token"].as_str().unwrap(), "ping", json!({}))
+            .send()
+            .await?
+            .status(),
+        401
+    );
+    let fresh = authorize().await?;
+    let issued: Value = redeem(&fresh, &verifier)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let access = issued["access_token"]
+        .as_str()
+        .context("missing access token")?;
+    assert_eq!(
+        http.post(revoke)
+            .form(&[("client_id", client_id.as_str()), ("token", access)])
+            .send()
+            .await?
+            .status(),
+        StatusCode::OK
+    );
+    assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
+    assert_eq!(redeem(&fresh, &verifier).send().await?.status(), 400);
+    Ok(())
+}
