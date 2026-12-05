@@ -216,6 +216,10 @@ async fn authenticated_note_workflow() -> Result<()> {
         call(&client, "read_note", read(44, 100)).await?["content"],
         "44\t\tindented\n"
     );
+    assert_eq!(
+        call(&client, "read_note", read(9, 2)).await?["content"],
+        "9\tfiller\n10\tfiller\n"
+    );
     let past = call(&client, "read_note", read(45, 1)).await?;
     assert_eq!(past["content"], "");
     assert_eq!(past["totalLines"], 44);
