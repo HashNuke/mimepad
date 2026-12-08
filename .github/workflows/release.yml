@@ -34,7 +34,7 @@ jobs:
           binary_dir="target/$TARGET/release"
           test "$("$binary_dir/mimepad" --version)" = "mimepad ${GITHUB_REF_NAME#v}"
           mkdir -p dist
-          tar -czf "dist/mimepad-$GITHUB_REF_NAME-$TARGET.tar.gz" -C "$binary_dir" mimepad
+          tar -czf "dist/mimepad-$GITHUB_REF_NAME-$TARGET.tar.gz" LICENSE NOTICE -C "$binary_dir" mimepad
       - uses: actions/upload-artifact@v7
         with:
           name: mimepad-${{ matrix.target }}

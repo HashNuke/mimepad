@@ -109,3 +109,7 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
 GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. A separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+
+## License
+
+Mimepad is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) for attribution.

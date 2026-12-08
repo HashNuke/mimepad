@@ -2,6 +2,7 @@
 name = "mimepad"
 version = "0.2.0"
 edition = "2024"
+license = "Apache-2.0"
 description = "An MCP server for Markdown notes and local coding-agent threads"
 repository = "https://github.com/HashNuke/mimepad"
 
