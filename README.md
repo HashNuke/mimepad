@@ -17,7 +17,7 @@ From a local checkout, use `cargo install --locked --path .`. Prebuilt archives 
 
 1. Run `mimepad init`. Press Enter at a prompt to accept its default. In noninteractive shells the command writes the defaults. Running it again preserves the existing file and prints its path.
 2. **Projects directory.** Choose the directory containing the checkouts your coding agents work on. The default is `~/projects`. For example, `project: "vxpipe"` selects the existing checkout at `~/projects/vxpipe`.
-3. **Data directory.** Choose where MimePad should store `mimepad.sqlite3`, which holds notes and OAuth grants. The default is `~/notes`. The server creates this directory on first startup.
+3. **Data directory.** Choose where MimePad should store `mimepad.sqlite3`, which holds notes and OAuth grants. The default for new installs is `~/.mimepad`. The server creates this directory on first startup.
 4. **MCP URL.** Accept `http://127.0.0.1:8467/mcp` for local use. For a remote client, enter the HTTPS address it will connect to, such as `https://notes.example.com/mcp`. The server listens on `127.0.0.1:8467` by default. Forward the public endpoint to that listener as described under **Connect ChatGPT**.
 5. Run `mimepad password` and enter an owner password twice. MimePad stores its hash under `[oauth]`. Use this password when approving a client.
 6. Run `mimepad` to start the server. Edit the config file printed by `init` to change any setting, then restart MimePad.
@@ -34,7 +34,7 @@ With a v0.2.0 release binary, create the config file by hand before running `mim
 
 ```toml
 projects_dir = "/home/alex/projects"
-repository_path = "/home/alex/notes"
+repository_path = "/home/alex/.mimepad"
 listen = "127.0.0.1:8467"
 
 [oauth]
@@ -43,7 +43,7 @@ resource = "http://127.0.0.1:8467/mcp"
 
 ### Storage
 
-On first startup MimePad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. The default directory is `$HOME/notes`. New databases start empty using `src/schema.sql`. On restart, MimePad opens its existing database. An incompatible database causes startup to fail.
+On first startup MimePad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. New installs default to `~/.mimepad/mimepad.sqlite3`. An explicit `repository_path` takes precedence. On upgrade, if the only default-location database is `~/notes/mimepad.sqlite3`, MimePad continues using it. New databases start empty using `src/schema.sql`. On restart, MimePad opens its existing database. An incompatible database causes startup to fail.
 
 Keep the data directory private. The database contains both notes and OAuth grants. Use SQLite’s backup facility for a live backup, or stop MimePad before copying the database.
 

@@ -24,7 +24,10 @@ fn init_writes_defaults_and_preserves_existing_config() -> Result<()> {
         .join("mimepad/config.toml");
         let doc = fs::read_to_string(&path)?.parse::<toml::Table>()?;
         assert_eq!(doc["projects_dir"].as_str(), home.join("projects").to_str());
-        assert_eq!(doc["repository_path"].as_str(), home.join("notes").to_str());
+        assert_eq!(
+            doc["repository_path"].as_str(),
+            home.join(".mimepad").to_str()
+        );
         assert_eq!(
             doc["oauth"]["resource"].as_str(),
             Some("http://127.0.0.1:8467/mcp")
@@ -33,5 +36,12 @@ fn init_writes_defaults_and_preserves_existing_config() -> Result<()> {
         assert!(init(xdg)?.status.success());
         assert_eq!(fs::read_to_string(path)?, "# existing settings\n");
     }
+    let legacy = home.join("notes");
+    fs::create_dir(&legacy)?;
+    fs::File::create(legacy.join("mimepad.sqlite3"))?;
+    let xdg = home.join("upgrade-config");
+    assert!(init(&xdg)?.status.success());
+    let doc = fs::read_to_string(xdg.join("mimepad/config.toml"))?.parse::<toml::Table>()?;
+    assert_eq!(doc["repository_path"].as_str(), legacy.to_str());
     Ok(())
 }

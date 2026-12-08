@@ -25,8 +25,7 @@ fn setting(label: &str, default: &str, interactive: bool) -> Result<String> {
     .to_owned())
 }
 
-fn directory(label: &str, home: &Path, folder: &str, interactive: bool) -> Result<String> {
-    let default = home.join(folder);
+fn directory(label: &str, home: &Path, default: &Path, interactive: bool) -> Result<String> {
     let answer = setting(
         label,
         default.to_str().context("home path must be UTF-8")?,
@@ -68,13 +67,13 @@ pub fn run(config: &Path) -> Result<()> {
     doc["projects_dir"] = value(directory(
         "1. Projects directory for agent threads",
         home,
-        "projects",
+        &home.join("projects"),
         interactive,
     )?);
     doc["repository_path"] = value(directory(
         "2. Data directory for notes and OAuth grants",
         home,
-        "notes",
+        &crate::notes::default_directory(home)?,
         interactive,
     )?);
     doc["listen"] = value("127.0.0.1:8467");

@@ -89,7 +89,7 @@ async fn main() -> Result<()> {
     let resource = url::Url::parse(&oauth.resource)?;
     let repository_path = match config.repository_path {
         Some(path) => path,
-        None => home()?.join("notes"),
+        None => notes::default_directory(&home()?)?,
     };
     let repo = Arc::new(notes::Repository::open(&repository_path)?);
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;

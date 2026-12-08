@@ -12,6 +12,17 @@ pub struct Repository {
     path: PathBuf,
 }
 
+pub fn default_directory(home: &Path) -> Result<PathBuf> {
+    let current = home.join(".mimepad");
+    let previous = home.join("notes");
+    if !current.join("mimepad.sqlite3").try_exists()?
+        && previous.join("mimepad.sqlite3").try_exists()?
+    {
+        return Ok(previous);
+    }
+    Ok(current)
+}
+
 pub fn validate_folder(name: &str) -> Result<()> {
     ensure!(
         !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\0']),
