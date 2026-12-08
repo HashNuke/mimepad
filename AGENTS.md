@@ -1,6 +1,6 @@
-# Mimepad
+# MimePad
 
-Mimepad is a Rust MCP server for notes. Store Markdown text in SQLite. The public tools use flat folders. Use the database-generated integer `notes.id` as the public `note_id` for creation results, search hits, reads, and edits.
+MimePad is a Rust MCP server for notes. Store Markdown text in SQLite. The public tools use flat folders. Use the database-generated integer `notes.id` as the public `note_id` for creation results, search hits, reads, and edits.
 
 ## Git workflow
 

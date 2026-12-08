@@ -127,7 +127,7 @@ fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathB
                 .all(|component| !matches!(component, "" | "." | "..")),
         "project must be a relative directory path with no empty, '.' or '..' components"
     );
-    let root = root.context("configure projects_dir in Mimepad to select a project")?;
+    let root = root.context("configure projects_dir in MimePad to select a project")?;
     ensure!(root.is_absolute(), "projects_dir must be an absolute path");
     let root = root.canonicalize().context("resolve projects_dir")?;
     let mut dir = root.clone();
@@ -169,7 +169,7 @@ fn permission_error(parts: &Parts, scope: &str) -> Result<Option<CallToolResult>
         return Ok(None);
     }
     let mut result = CallToolResult::error(vec![ContentBlock::text(format!(
-        "insufficient_scope: authorize Mimepad with {scope}"
+        "insufficient_scope: authorize MimePad with {scope}"
     ))]);
     let mut meta = MetaObject::new();
     let challenge = format!(

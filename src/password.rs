@@ -38,7 +38,7 @@ pub fn prompt(path: &Path) -> Result<()> {
     save(path, &hash(&password)?)
         .with_context(|| format!("save owner password in {}", path.display()))?;
     eprintln!(
-        "Password saved in {}. Restart Mimepad to apply it.",
+        "Password saved in {}. Restart MimePad to apply it.",
         path.display()
     );
     Ok(())

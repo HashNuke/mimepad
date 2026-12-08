@@ -20,7 +20,7 @@ pub struct Config {
 
 pub struct Codex {
     config: Config,
-    // Serialize the busy check and turn submission across Mimepad clients.
+    // Serialize the busy check and turn submission across MimePad clients.
     submit: Mutex<()>,
 }
 
@@ -63,7 +63,7 @@ impl Connection {
         if msg.get("method").is_some()
             && let Some(id) = msg.get("id")
         {
-            self.send(json!({"id":id,"error":{"code":-32601,"message":"Interactive request unsupported by Mimepad"}})).await?;
+            self.send(json!({"id":id,"error":{"code":-32601,"message":"Interactive request unsupported by MimePad"}})).await?;
         }
         Ok(())
     }

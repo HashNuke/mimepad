@@ -290,8 +290,8 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Authorize Mimepad</title></head>
-<body><main><h1>Allow access to Mimepad?</h1>
+<title>Authorize MimePad</title></head>
+<body><main><h1>Allow access to MimePad?</h1>
 <p>The client at <strong>{}</strong> is requesting access.</p>
 <form method="post">
 <fieldset><legend>Choose at least one permission</legend>

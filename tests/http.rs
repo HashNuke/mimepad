@@ -109,7 +109,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     BufReader::new(server.0.stderr.take().unwrap()).read_line(&mut output)?;
     let addr = output
         .trim()
-        .strip_prefix("Mimepad listening on ")
+        .strip_prefix("MimePad listening on ")
         .expect(&output);
     let url = format!("http://{addr}/mcp");
     let http = reqwest::Client::new();

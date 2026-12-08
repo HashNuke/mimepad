@@ -62,7 +62,7 @@ jobs:
           bin/release --notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
           (cd dist && sha256sum *.tar.gz > SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
-            --title "Mimepad $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
+            --title "MimePad $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
 
   crates:
     needs: build

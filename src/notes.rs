@@ -58,7 +58,7 @@ impl Repository {
         } else {
             ensure!(
                 version == 7 && app == 1296649537,
-                "unrecognized Mimepad database version"
+                "unrecognized MimePad database version"
             );
         }
         tx.commit()?;

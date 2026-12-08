@@ -38,5 +38,5 @@ if git("ls-remote", "origin", "refs/heads/main").split()[:1] != [git("rev-parse"
     raise SystemExit("Push the release commit to main before tagging")
 if git("ls-remote", "origin", f"refs/tags/{tag}"):
     raise SystemExit(f"{tag} already exists on origin")
-subprocess.run(["git", "tag", "-a", tag, "-m", f"Mimepad {tag}"], check=True)
+subprocess.run(["git", "tag", "-a", tag, "-m", f"MimePad {tag}"], check=True)
 print(f"Created {tag} locally. Publish with: git push origin refs/tags/{tag}")

@@ -35,7 +35,7 @@ fn start(config: &Path) -> Result<Server> {
     );
     let mut ready = String::new();
     BufReader::new(server.0.stderr.take().unwrap()).read_line(&mut ready)?;
-    ensure!(ready.starts_with("Mimepad listening on"), "{ready}");
+    ensure!(ready.starts_with("MimePad listening on"), "{ready}");
     Ok(server)
 }
 fn digest(s: &str) -> String {

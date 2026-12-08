@@ -1,5 +1,6 @@
 mod auth;
 mod codex;
+mod init;
 mod issuer;
 mod notes;
 mod opencode;
@@ -29,6 +30,8 @@ struct Cli {
 
 #[derive(clap::Subcommand)]
 enum Command {
+    /// Create a starter configuration and walk through the basic settings.
+    Init,
     /// Prompt for an owner password and save its hash in the configuration file.
     Password,
 }
@@ -68,8 +71,10 @@ async fn main() -> Result<()> {
             base.join("mimepad/config.toml")
         }
     };
-    if let Some(Command::Password) = cli.command {
-        return password::prompt(&config_file);
+    match cli.command {
+        Some(Command::Init) => return init::run(&config_file),
+        Some(Command::Password) => return password::prompt(&config_file),
+        None => {}
     }
     let config: Config = match fs::read_to_string(&config_file) {
         Ok(source) => {
@@ -129,7 +134,7 @@ async fn main() -> Result<()> {
         )
         .route("/.well-known/oauth-protected-resource", metadata);
     let app = app.merge(issuer_routes);
-    eprintln!("Mimepad listening on {}", local_address);
+    eprintln!("MimePad listening on {}", local_address);
     axum::serve(listener, app).await?;
     Ok(())
 }

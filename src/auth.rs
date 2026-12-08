@@ -71,16 +71,21 @@ pub(crate) fn endpoint(raw: &str) -> Result<Url> {
     Ok(url)
 }
 
+pub(crate) fn resource_url(raw: &str) -> Result<Url> {
+    let resource = endpoint(raw)?;
+    ensure!(
+        resource.path() == "/mcp" && resource.query().is_none(),
+        "resource URL must end in /mcp"
+    );
+    Ok(resource)
+}
+
 impl Guard {
     pub fn new(
         config: OAuth,
         repo: std::sync::Arc<crate::notes::Repository>,
     ) -> Result<(Self, Router)> {
-        let resource = endpoint(&config.resource)?;
-        ensure!(
-            resource.path() == "/mcp" && resource.query().is_none(),
-            "resource URL must end in /mcp"
-        );
+        let resource = resource_url(&config.resource)?;
         let client = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
