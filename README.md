@@ -1,26 +1,51 @@
 # MimePad
 
-MimePad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite assigns each note a unique integer ID and stores its title, text, and folder. Folders are flat.
+[![CI on main](https://github.com/HashNuke/mimepad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HashNuke/mimepad/actions/workflows/ci.yml?query=branch%3Amain)
+[![Latest release](https://img.shields.io/github/v/release/HashNuke/mimepad)](https://github.com/HashNuke/mimepad/releases/latest)
 
-## Install
+Keep project notes and hand work to your local coding agents from the same chat. MimePad is a self-hosted Model Context Protocol (MCP) server that gives your assistant two permissions. Enable either or both when you connect.
 
-To install MimePad from crates.io with a current Rust toolchain, run the following commands. Cargo installs the executable in `~/.cargo/bin` by default.
+- **Notes** lets your assistant save Markdown, search across titles and text, and edit the matching passage. Notes live in SQLite on your machine, ready for the next conversation.
+- **Agents** lets your assistant start a task in an existing checkout with Codex or OpenCode, read its progress, and send a follow-up. Steer the current turn or queue a message for when it finishes.
+
+For example, ask *“Find the note about flaky tests. Ask Codex to investigate it in my-app, then give me the thread ID so I can follow up.”*
+
+## Quick start
+
+**1. Install MimePad.** Download the archive for Linux x86-64 or macOS Apple Silicon, extract it, and put the `mimepad` executable on your PATH. Each release includes SHA-256 checksums. [Download the latest release](https://github.com/HashNuke/mimepad/releases/latest)
+
+With a Rust toolchain, you can also install the tagged release directly:
 
 ```sh
-cargo install --locked mimepad
-mimepad --help
+cargo install --locked --git https://github.com/HashNuke/mimepad.git --tag v0.3.0 mimepad
 ```
 
-From a local checkout, use `cargo install --locked --path .`. Prebuilt archives for Linux x86-64 and macOS Apple Silicon are also available. Download your archive and `SHA256SUMS`, verify the archive’s SHA-256 digest, extract it, and install the executable with `install -m 755 mimepad ~/.local/bin/mimepad` after creating `~/.local/bin` and adding it to your PATH. The v0.2.0 binaries predate the setup wizard. [GitHub Releases](https://github.com/HashNuke/mimepad/releases)
+**2. Configure and start the server.** Run these commands on the machine that holds your notes and project checkouts:
 
-## First-time setup
+```sh
+mimepad init
+mimepad password
+mimepad
+```
 
-1. Run `mimepad init`. Press Enter at a prompt to accept its default. In noninteractive shells the command writes the defaults. Running it again preserves the existing file and prints its path.
-2. **Projects directory.** Choose the directory containing the checkouts your coding agents work on. The default is `~/projects`. For example, `project: "vxpipe"` selects the existing checkout at `~/projects/vxpipe`.
-3. **Data directory.** Choose where MimePad should store `mimepad.sqlite3`, which holds notes and OAuth grants. The default for new installs is `~/.mimepad`. The server creates this directory on first startup.
-4. **MCP URL.** Accept `http://127.0.0.1:8467/mcp` for local use. For a remote client, enter the HTTPS address it will connect to, such as `https://notes.example.com/mcp`. The server listens on `127.0.0.1:8467` by default. Forward the public endpoint to that listener as described under **Connect ChatGPT**.
-5. Run `mimepad password` and enter an owner password twice. MimePad stores its hash under `[oauth]`. Use this password when approving a client.
-6. Run `mimepad` to start the server. Edit the config file printed by `init` to change any setting, then restart MimePad.
+The wizard asks for your projects directory (default `~/projects`), data directory (default `~/.mimepad`), and the MCP URL your client will use. Press Enter to accept a default. The password lets you approve clients and choose their permissions.
+
+**3. Connect and try it.** In an OAuth-capable MCP client on the same machine, add `http://127.0.0.1:8467/mcp` as a Streamable HTTP server. Approve **Notes**, then ask *“Save a note titled ‘First run’ in my work folder.”* Open a new conversation with MimePad connected and ask it to find that note.
+
+For ChatGPT or another remote client, use a reachable HTTPS URL ending in `/mcp` and enter that same URL during setup. To use **Agents**, start your local Codex App Server or OpenCode v2 service and choose an existing project. With the defaults, `my-app` refers to `~/projects/my-app`. [ChatGPT connection instructions](#connect-chatgpt)
+
+## Connect ChatGPT
+
+1. Set up an HTTPS reverse proxy that preserves the public Host header and forwards `/mcp`, `/.well-known/*`, and `/oauth/*` to MimePad. The configured resource URL must match the one entered in ChatGPT.
+2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. MimePad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
+3. On your MimePad domain, enter your owner password and choose **Notes**, **Agents**, or both before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+
+For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and set the tunnel client's `mcp.oauth_trusted_origins` and `harpoon.oauth_forward_origins` to lists containing that exact origin. The first permits metadata discovery. The second registers the OAuth targets that ChatGPT accesses through the tunnel. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
+## Reference
+
+<details>
+<summary>Configuration, storage, and OAuth</summary>
 
 On Linux and macOS the default config is `~/.config/mimepad/config.toml`, or `$XDG_CONFIG_HOME/mimepad/config.toml` when `XDG_CONFIG_HOME` is absolute. For a custom location, pass the same `--config` path to all three commands:
 
@@ -28,17 +53,6 @@ On Linux and macOS the default config is `~/.config/mimepad/config.toml`, or `$X
 mimepad --config ./mimepad.toml init
 mimepad --config ./mimepad.toml password
 mimepad --config ./mimepad.toml
-```
-
-With a v0.2.0 release binary, create the config file by hand before running `mimepad password`. Substitute your own absolute paths and MCP URL.
-
-```toml
-projects_dir = "/home/alex/projects"
-repository_path = "/home/alex/.mimepad"
-listen = "127.0.0.1:8467"
-
-[oauth]
-resource = "http://127.0.0.1:8467/mcp"
 ```
 
 ### Storage
@@ -49,21 +63,16 @@ Keep the data directory private. The database contains both notes and OAuth gran
 
 Both note timestamps start at creation. Content changes update `updated_at`.
 
-### Connect ChatGPT
-
-1. Set up an HTTPS reverse proxy that preserves the public Host header and forwards `/mcp`, `/.well-known/*`, and `/oauth/*` to MimePad. The configured resource URL must match the one entered in ChatGPT.
-2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. MimePad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
-3. On your MimePad domain, enter your owner password and select **Allow access** to grant read and write access to this instance. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
-
-For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and set the tunnel client's `mcp.oauth_trusted_origins` and `harpoon.oauth_forward_origins` to lists containing that exact origin. The first permits metadata discovery. The second registers the OAuth targets that ChatGPT accesses through the tunnel. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
-
 Approval codes expire after five minutes. Access tokens last one hour. Refresh tokens rotate on use and expire after 30 days. SQLite stores only hashes of the codes and tokens. A client can revoke its grant at `/oauth/revoke`. By default any public OAuth client can request approval using its HTTPS client metadata document as its client ID. MimePad verifies that the document identifies the client and lists the requested callback. The consent screen shows the exact client ID. Each grant belongs to the client you approve. Setting `oauth.client_metadata_url` explicitly restricts the server to that one client. Remove that optional setting to accept new clients without changing the config.
 
 ### Existing external OAuth providers
 
 Existing setups can continue delegating consent and token issuance to their provider. Add all three keys under `[oauth]`: `issuer`, `introspection_url`, and `client_id`. Set `MIMEPAD_INTROSPECTION_SECRET` in the server environment. The provider must return an active access token with the configured resource audience and at least one of the `notes` and `agents` scopes. MimePad validates these tokens by introspection on each request.
 
-## Tools
+</details>
+
+<details>
+<summary>Note and folder tools</summary>
 
 | Tool | Arguments and behavior |
 | --- | --- |
@@ -85,9 +94,10 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 *** End Patch
 ```
 
-## Coding-agent threads
+</details>
 
-MimePad can delegate work to an existing local Codex App Server or OpenCode v2 service. On the built-in consent page, select **Agents** to use thread tools, **Notes** to use note and folder tools, or both. At least one permission is required. The initial bearer challenge requests `notes agents`. The owner can select either or both permissions even when the client requests only Notes. The token response reports the approved scopes. Refreshing a token preserves the approved permissions.
+<details>
+<summary>Coding-agent setup and thread tools</summary>
 
 For Codex, run MimePad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the MimePad config if needed. Existing threads retain their Codex workspace.
 
@@ -115,11 +125,16 @@ Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `
 
 Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project path to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. On an active thread, `send_to_thread` steers by default. Pass `"queue":true` to deliver the message after current work finishes. Codex returns the active `turn_id` for steering and a `queue_id` for native queue admission. OpenCode returns its accepted message ID. Omit model and effort changes on active threads. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
 
-## Test
+</details>
+
+<details>
+<summary>Testing and releasing MimePad</summary>
+
+### Tests
 
 Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise empty database initialization, the note and coding-agent tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.
 
-## Releases
+### Releases
 
 Review changes on Fridays. Publish when there are user-facing changes and ship urgent fixes as needed. While MimePad is at 0.x, use a patch bump for compatible fixes and a minor bump for new tools or breaking changes. Reserve 1.0.0 for a stable public tool and configuration contract.
 
@@ -128,6 +143,8 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
 GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. A separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+
+</details>
 
 ## License
 
