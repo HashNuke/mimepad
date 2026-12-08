@@ -74,7 +74,7 @@ socket = "/absolute/path/to/app-server-control.sock"
 cwd = "/absolute/path/to/project"
 ```
 
-For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. OpenCode creation requires a project. Reads and follow-ups use the thread’s saved directory.
+For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. OpenCode creation requires a project. Reading history requires the project name to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
 
 ```toml
 projects_dir = "/home/malt/projects"
@@ -84,14 +84,14 @@ OpenCode uses its running local v2 service. Mimepad reads the service address an
 
 | MCP tool | Arguments and result |
 | --- | --- |
-| `list_threads` | Pass `agent` and an optional `cursor`. Returns thread summaries, including conversations started outside Mimepad, and `next_cursor` for the next page. |
-| `read_thread` | Pass `agent` and `thread_id`. Returns status and chronological turns with their items, including user messages and agent replies. |
+| `list_threads` | Pass `agent` and optionally `project` to filter by working directory. For subsequent pages pass `cursor` with the same filter. Returns thread summaries, including conversations started outside Mimepad, and `next_cursor` for the next page. |
+| `read_thread` | Pass `agent`, `thread_id`, and `project`. Returns status and chronological turns with their items, including user messages and agent replies. |
 | `create_thread` | Pass `agent`, a nonblank `message`, `project` (required for OpenCode, optional for Codex), and an optional `model`. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
 | `post_to_thread` | Pass `agent`, `thread_id`, a nonblank `message`, and an optional `model`. Starts a follow-up turn with the existing context. A model change persists for subsequent turns, including after reconnecting. |
 
 Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)
 
-Both backends acknowledge submission before generation finishes. Pass the returned `thread_id` and `agent` to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. A busy thread returns `thread_busy`. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
+Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project name to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. A busy thread returns `thread_busy`. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
 
 ## Test
 

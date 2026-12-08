@@ -200,8 +200,14 @@ impl OpenCode {
         })
     }
 
-    pub async fn list(&self, cursor: Option<String>) -> Result<Value> {
+    pub async fn list(&self, cursor: Option<String>, cwd: Option<&Path>) -> Result<Value> {
         let mut query = vec![("limit", "50")];
+        if let Some(dir) = cwd {
+            query.push((
+                "directory",
+                dir.to_str().context("project directory must be UTF-8")?,
+            ));
+        }
         if let Some(c) = &cursor {
             query.push(("cursor", c));
         }
@@ -218,13 +224,17 @@ impl OpenCode {
         Ok(json!({"threads":threads,"next_cursor":page["cursor"]["next"]}))
     }
 
-    pub async fn read(&self, id: &str) -> Result<Value> {
+    pub async fn read(&self, id: &str, cwd: &Path) -> Result<Value> {
         validate_id(id)?;
         let api = self.api()?;
         let session = api
             .request(Method::GET, &["session", id], &[], None)
             .await?;
         let mut result = summary(&session["data"])?;
+        ensure!(
+            result["cwd"].as_str().map(Path::new) == Some(cwd),
+            "thread does not belong to the requested project"
+        );
         let mut turns = Vec::new();
         let mut cursor: Option<String> = None;
         loop {

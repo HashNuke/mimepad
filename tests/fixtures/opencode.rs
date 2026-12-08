@@ -37,7 +37,7 @@ pub async fn exercise(
         assert_eq!(body["model"],json!({"providerID":"opencode-go","id":"fixture"}));
         Json(json!({"data":create_session}))
     }).get(async move |Query(q):Query<HashMap<String,String>>| {
-        assert_eq!(q["cursor"],"opaque");
+        if q.contains_key("cursor") { assert_eq!(q["cursor"],"opaque"); assert_eq!(q["directory"],list_session["location"]["directory"].as_str().unwrap()); } else { assert!(!q.contains_key("directory")); }
         Json(json!({"data":[list_session],"cursor":{"next":"next-page"}}))
     })).route("/api/session/ses_sample",get(async move ||Json(json!({"data":read_session}))))
     .route("/api/session/active",get(async ||Json(json!({"data":{}}))))
@@ -99,15 +99,37 @@ pub async fn exercise(
     let list = call(
         client,
         "list_threads",
-        json!({"agent":"opencode","cursor":"opaque"}),
+        json!({"agent":"opencode","cursor":"opaque","project":"sample"}),
     )
     .await?;
     assert_eq!(list["next_cursor"], "next-page");
     assert_eq!(list["threads"][0]["cwd"], project.to_str().unwrap());
+    call(client, "list_threads", json!({"agent":"opencode"})).await?;
+    assert!(
+        call(
+            client,
+            "read_thread",
+            json!({"agent":"opencode","thread_id":"ses_sample"})
+        )
+        .await
+        .is_err()
+    );
+    fs::create_dir(project.parent().unwrap().join("other"))?;
+    assert!(
+        call(
+            client,
+            "read_thread",
+            json!({"agent":"opencode","thread_id":"ses_sample","project":"other"})
+        )
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("does not belong")
+    );
     let read = call(
         client,
         "read_thread",
-        json!({"agent":"opencode","thread_id":"ses_sample"}),
+        json!({"agent":"opencode","thread_id":"ses_sample","project":"sample"}),
     )
     .await?;
     assert_eq!(read["turns"][0]["items"][1]["content"][0]["text"], "reply");

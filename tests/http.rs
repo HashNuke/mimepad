@@ -180,7 +180,7 @@ async fn authenticated_note_workflow() -> Result<()> {
         ("list_threads", json!({"agent":"codex"})),
         (
             "read_thread",
-            json!({"agent":"codex","thread_id":"existing"}),
+            json!({"agent":"codex","thread_id":"existing","project":"sample"}),
         ),
         (
             "post_to_thread",

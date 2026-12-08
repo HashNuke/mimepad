@@ -51,7 +51,7 @@ async fn serve(listener: UnixListener, scripts: Vec<Vec<Step>>) -> Result<()> {
 pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) -> Result<()> {
     let listener = UnixListener::bind(socket)?;
     let id = "existing";
-    let thread = json!({"id":id,"name":"External thread","status":{"type":"idle"}});
+    let thread = json!({"id":id,"cwd":project,"name":"External thread","status":{"type":"idle"}});
     let meta = json!({"thread":thread,"model":"model-a"});
     let model_list = (
         "model/list",
@@ -66,7 +66,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let scripts = vec![
         vec![(
             "thread/list",
-            json!({"cursor":"page-token"}),
+            json!({"cursor":"page-token","cwd":project}),
             json!({"data":[thread],"nextCursor":"more"}),
         )],
         vec![
@@ -82,6 +82,11 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
                 json!({"data":[second]}),
             ),
         ],
+        vec![(
+            "thread/read",
+            json!({"threadId":id}),
+            json!({"thread":{"id":id,"cwd":"/different"}}),
+        )],
         vec![model_list.clone()],
         vec![
             model_list.clone(),
@@ -152,15 +157,22 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let list = call(
         client,
         "list_threads",
-        json!({"agent":"codex","cursor":"page-token"}),
+        json!({"agent":"codex","cursor":"page-token","project":"sample"}),
     )
     .await?;
     assert_eq!(list["threads"][0]["thread_id"], id);
     assert_eq!(list["next_cursor"], "more");
-    let existing = json!({"agent":"codex","thread_id":id});
+    let existing = json!({"agent":"codex","thread_id":id,"project":"sample"});
     assert_eq!(
         call(client, "read_thread", existing.clone()).await?["turns"],
         json!([first, second])
+    );
+    assert!(
+        call(client, "read_thread", existing.clone())
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("does not belong")
     );
     for args in [
         json!({"agent":"codex"}),
@@ -212,7 +224,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
         call(
             client,
             "read_thread",
-            json!({"agent":"codex","thread_id":"unknown"})
+            json!({"agent":"codex","thread_id":"unknown","project":"sample"})
         )
         .await
         .unwrap_err()

@@ -6,9 +6,9 @@ An authorized MCP client can find an existing coding conversation on this machin
 
 | Tool | Arguments | Expected behavior |
 | --- | --- | --- |
-| `list_threads` | `agent`, optional `cursor` | Return a page of thread IDs and available summary metadata, plus the next cursor. Include threads created outside Mimepad that the backend makes available. |
-| `read_thread` | `agent`, `thread_id` | Return the conversation in chronological order, preserving message roles and turn boundaries. Reading must not start a model turn. |
-| `create_thread` | `agent`, `message`, optional `model` | Require a nonblank initial message before creating the thread. Send it as the first prompt and return the thread ID once the backend accepts the turn. Accept a backend model ID, apply it before the first prompt, and report the effective model when the backend exposes it. Omission selects the backend default. Return a clear error if the requested model cannot be used. |
+| `list_threads` | `agent`, optional `project` and `cursor` | Return a page of thread IDs and available summary metadata, plus the next cursor. Include threads created outside Mimepad that the backend makes available. |
+| `read_thread` | `agent`, `thread_id`, `project` | Verify the working directory and return the conversation in chronological order, preserving message roles and turn boundaries. Reading must not start a model turn. |
+| `create_thread` | `agent`, `message`, optional `project` and `model` | Require a nonblank initial message before creating the thread. Send it as the first prompt and return the thread ID once the backend accepts the turn. Accept a backend model ID, apply it before the first prompt, and report the effective model when the backend exposes it. Omission selects the backend default. Return a clear error if the requested model cannot be used. |
 | `post_to_thread` | `agent`, `thread_id`, `message`, optional `model` | Start a turn in that thread with its existing context. Return the thread ID and acknowledge acceptance so the caller can read the reply later. Report a busy thread explicitly if the backend cannot accept the message. |
 
 Use the `agent` and opaque `thread_id` together for every lookup. For example, call `create_thread` with `{"agent":"codex","message":"Summarize the test failures.","model":"<supported-model-id>"}`, then pass the returned ID to `post_to_thread` with a follow-up.

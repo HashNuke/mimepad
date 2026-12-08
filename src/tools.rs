@@ -70,6 +70,8 @@ struct Edit {
 #[serde(deny_unknown_fields)]
 struct ListThreads {
     agent: String,
+    /// Limit results to the working directory of this named project.
+    project: Option<String>,
     cursor: Option<String>,
 }
 
@@ -77,6 +79,8 @@ struct ListThreads {
 #[serde(deny_unknown_fields)]
 struct ReadThread {
     agent: String,
+    /// Project whose working directory owns this thread.
+    project: String,
     thread_id: String,
 }
 
@@ -193,9 +197,14 @@ impl NotesServer {
         Parameters(p): Parameters<ListThreads>,
     ) -> Result<CallToolResult, String> {
         thread_result(parts, &p.agent, |agent| async move {
+            let cwd = p
+                .project
+                .as_deref()
+                .map(|name| project_directory(self.projects_dir.as_deref(), name))
+                .transpose()?;
             match agent {
-                Agent::Codex => self.codex.list(p.cursor).await,
-                Agent::OpenCode => self.opencode.list(p.cursor).await,
+                Agent::Codex => self.codex.list(p.cursor, cwd.as_deref()).await,
+                Agent::OpenCode => self.opencode.list(p.cursor, cwd.as_deref()).await,
             }
         })
         .await
@@ -211,9 +220,10 @@ impl NotesServer {
         Parameters(p): Parameters<ReadThread>,
     ) -> Result<CallToolResult, String> {
         thread_result(parts, &p.agent, |agent| async move {
+            let cwd = project_directory(self.projects_dir.as_deref(), &p.project)?;
             match agent {
-                Agent::Codex => self.codex.read(&p.thread_id).await,
-                Agent::OpenCode => self.opencode.read(&p.thread_id).await,
+                Agent::Codex => self.codex.read(&p.thread_id, &cwd).await,
+                Agent::OpenCode => self.opencode.read(&p.thread_id, &cwd).await,
             }
         })
         .await
