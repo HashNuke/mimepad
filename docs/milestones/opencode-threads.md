@@ -15,7 +15,7 @@ The optional `model` is a string on creation and follow-up. A bare name selects 
 
 ## Project selection
 
-Set the top-level TOML key `projects_dir` to an absolute directory. Given `projects_dir = "/work/projects"` and `project: "website"`, both agents receive the resolved path to `/work/projects/website`. Reject missing projects, absolute names, traversal, and symlinks resolving outside the root before creating a thread. Codex callers may omit `project` to use the existing working-directory default.
+Set the top-level TOML key `projects_dir` to an absolute directory. Given `projects_dir = "/work/projects"` and `project: "website"`, both agents receive the resolved path to `/work/projects/website`. Reject missing projects, absolute names, traversal, and symlinks resolving outside the root before creating a thread. Both agents require an explicit project when creating a thread.
 
 ## Acceptance
 

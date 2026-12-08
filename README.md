@@ -66,15 +66,14 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 
 Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Existing grants and requests that omit scope have `notes` access only. With an external issuer, grant both scopes and return them in token introspection.
 
-For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. You may set either option below in the Mimepad config. When a Codex call omits `project`, `cwd` supplies its working directory. Existing threads retain their Codex workspace.
+For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the Mimepad config if needed. Existing threads retain their Codex workspace.
 
 ```toml
 [codex]
 socket = "/absolute/path/to/app-server-control.sock"
-cwd = "/absolute/path/to/project"
 ```
 
-For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. OpenCode creation requires a project. Reading history requires the project name to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
+For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. Both agents require a project for creation. Reading history requires the project name to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
 
 ```toml
 projects_dir = "/home/malt/projects"
@@ -86,7 +85,7 @@ OpenCode uses its running local v2 service. Mimepad reads the service address an
 | --- | --- |
 | `list_threads` | Pass `agent` and optionally `project` to filter by working directory. For subsequent pages pass `cursor` with the same filter. Returns thread summaries, including conversations started outside Mimepad, and `next_cursor` for the next page. |
 | `read_thread` | Pass `agent`, `thread_id`, and `project`. Returns status and chronological turns with their items, including user messages and agent replies. |
-| `create_thread` | Pass `agent`, a nonblank `message`, `project` (required for OpenCode, optional for Codex), and an optional `model`. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
+| `create_thread` | Pass `agent`, a nonblank `message`, `project`, and an optional `model`. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
 | `post_to_thread` | Pass `agent`, `thread_id`, a nonblank `message`, and an optional `model`. Starts a follow-up turn with the existing context. A model change persists for subsequent turns, including after reconnecting. |
 
 Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)

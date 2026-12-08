@@ -186,7 +186,10 @@ async fn authenticated_note_workflow() -> Result<()> {
             "post_to_thread",
             json!({"agent":"codex","thread_id":"existing","message":"follow"}),
         ),
-        ("create_thread", json!({"agent":"codex","message":"start"})),
+        (
+            "create_thread",
+            json!({"agent":"codex","project":"sample","message":"start"}),
+        ),
         (
             "create_thread",
             json!({"agent":"opencode","project":"sample","message":"start"}),
@@ -210,6 +213,24 @@ async fn authenticated_note_workflow() -> Result<()> {
             StreamableHttpClientTransportConfig::with_uri(url).auth_header("coding"),
         ))
         .await?;
+    let tools = coding.list_all_tools().await?;
+    let create = tools.iter().find(|t| t.name == "create_thread").unwrap();
+    assert!(
+        create.input_schema["required"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("project"))
+    );
+    for agent in ["codex", "opencode"] {
+        let err = call(
+            &coding,
+            "create_thread",
+            json!({"agent":agent,"message":"missing project"}),
+        )
+        .await
+        .unwrap_err();
+        assert!(err.to_string().contains("project"), "{err}");
+    }
     threads::exercise(&codex_socket, &coding, &project).await?;
     opencode::exercise(&service_file, &project, &coding).await?;
     let meeting = call(

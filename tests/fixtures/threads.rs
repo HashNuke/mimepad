@@ -175,10 +175,10 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
             .contains("does not belong")
     );
     for args in [
-        json!({"agent":"codex"}),
-        json!({"agent":"codex","message":"  "}),
-        json!({"agent":"claude","message":"hello"}),
-        json!({"agent":"codex","model":"unknown","message":"hello"}),
+        json!({"agent":"codex","project":"sample"}),
+        json!({"agent":"codex","project":"sample","message":"  "}),
+        json!({"agent":"claude","project":"sample","message":"hello"}),
+        json!({"agent":"codex","project":"sample","model":"unknown","message":"hello"}),
     ] {
         assert!(call(client, "create_thread", args).await.is_err());
     }
@@ -195,7 +195,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
         call(
             client,
             "create_thread",
-            json!({"agent":"codex","message":"default"})
+            json!({"agent":"codex","project":"sample","message":"default"})
         )
         .await?["model"],
         "model-a"

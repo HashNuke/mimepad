@@ -88,8 +88,8 @@ struct ReadThread {
 #[serde(deny_unknown_fields)]
 struct CreateThread {
     agent: String,
-    /// Existing project name under projects_dir. Required for OpenCode.
-    project: Option<String>,
+    /// Existing project name under projects_dir. Required for every coding agent.
+    project: String,
     message: String,
     /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
     model: Option<String>,
@@ -238,20 +238,12 @@ impl NotesServer {
         Parameters(p): Parameters<CreateThread>,
     ) -> Result<CallToolResult, String> {
         thread_result(parts, &p.agent, |agent| async move {
-            let cwd = p
-                .project
-                .as_deref()
-                .map(|name| project_directory(self.projects_dir.as_deref(), name))
-                .transpose()?;
+            let cwd = project_directory(self.projects_dir.as_deref(), &p.project)?;
             match agent {
-                Agent::Codex => {
-                    self.codex
-                        .start(None, cwd.as_deref(), p.message, p.model)
-                        .await
-                }
+                Agent::Codex => self.codex.start(None, Some(&cwd), p.message, p.model).await,
                 Agent::OpenCode => {
                     self.opencode
-                        .start(None, cwd.as_deref(), &p.message, p.model.as_deref())
+                        .start(None, Some(&cwd), &p.message, p.model.as_deref())
                         .await
                 }
             }

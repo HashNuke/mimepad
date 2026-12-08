@@ -13,7 +13,9 @@ use tokio_tungstenite::{WebSocketStream, client_async, tungstenite::Message};
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub socket: Option<PathBuf>,
-    pub cwd: Option<PathBuf>,
+    // Keep accepting the legacy TOML key when loading existing configurations.
+    #[serde(rename = "cwd")]
+    _legacy_cwd: Option<PathBuf>,
 }
 
 pub struct Codex {
@@ -269,7 +271,7 @@ impl Codex {
         } else {
             conn.call(
                 "thread/start",
-                json!({"model":model,"cwd":cwd.or(self.config.cwd.as_deref())}),
+                json!({"model":model,"cwd":cwd.context("Codex creation requires a project")?}),
             )
             .await?
         };
