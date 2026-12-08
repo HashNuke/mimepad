@@ -332,6 +332,10 @@ impl OpenCode {
         } else {
             json!({"location":{"directory":cwd.context("OpenCode creation requires a project")?}})
         };
+        if effort.is_some() && model.is_none() && !session["model"].is_null() {
+            let name = model_name(&session["model"]).context("invalid OpenCode session model")?;
+            model = Some(model_ref(&name)?);
+        }
         if effort.is_some() && model.is_none() {
             let dir = session["location"]["directory"]
                 .as_str()

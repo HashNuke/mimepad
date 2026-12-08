@@ -99,12 +99,14 @@ struct CreateThread {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-struct PostToThread {
+struct SendToThread {
     agent: String,
     thread_id: String,
     message: String,
     /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
     model: Option<String>,
+    /// Reasoning level for this follow-up, supported by the selected or current model.
+    reasoning_effort: Option<String>,
 }
 
 enum Agent {
@@ -133,13 +135,37 @@ fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathB
     Ok(dir)
 }
 
-fn coding_tool_meta() -> rmcp::model::MetaObject {
+fn tool_meta(scope: &str) -> rmcp::model::MetaObject {
     let mut meta = rmcp::model::MetaObject::new();
     meta.insert(
         "securitySchemes".into(),
-        json!([{"type":"oauth2","scopes":["notes","coding"]}]),
+        json!([{"type":"oauth2","scopes":[scope]}]),
     );
     meta
+}
+
+fn permission_error(parts: &Parts, scope: &str) -> Result<Option<CallToolResult>, String> {
+    use rmcp::model::{ContentBlock, MetaObject};
+    let access = parts
+        .extensions
+        .get::<crate::auth::ToolAccess>()
+        .ok_or("missing authorization")?;
+    if (scope == crate::auth::AGENTS && access.agents)
+        || (scope == crate::auth::NOTES && access.notes)
+    {
+        return Ok(None);
+    }
+    let mut result = CallToolResult::error(vec![ContentBlock::text(format!(
+        "insufficient_scope: authorize Mimepad with {scope}"
+    ))]);
+    let mut meta = MetaObject::new();
+    let challenge = format!(
+        r#"Bearer resource_metadata="{}", scope="{scope}", error="insufficient_scope""#,
+        access.metadata_url
+    );
+    meta.insert("mcp/www_authenticate".into(), json!([challenge]));
+    result.meta = Some(meta);
+    Ok(Some(result))
 }
 
 async fn thread_result<F: Future<Output = anyhow::Result<Value>>>(
@@ -147,20 +173,8 @@ async fn thread_result<F: Future<Output = anyhow::Result<Value>>>(
     agent: &str,
     action: impl FnOnce(Agent) -> F,
 ) -> Result<CallToolResult, String> {
-    use crate::auth::CodingAccess;
-    use rmcp::model::{ContentBlock, MetaObject};
-    match parts.extensions.get::<CodingAccess>() {
-        Some(CodingAccess::Granted) => (),
-        Some(CodingAccess::NeedsConsent(challenge)) => {
-            let mut result = CallToolResult::error(vec![ContentBlock::text(
-                "insufficient_scope: authorize Mimepad with notes coding",
-            )]);
-            let mut meta = MetaObject::new();
-            meta.insert("mcp/www_authenticate".into(), json!([challenge]));
-            result.meta = Some(meta);
-            return Ok(result);
-        }
-        None => return Err("missing coding authorization".into()),
+    if let Some(error) = permission_error(&parts, crate::auth::AGENTS)? {
+        return Ok(error);
     }
     let backend = match agent {
         "codex" => Agent::Codex,
@@ -199,7 +213,7 @@ impl NotesServer {
     }
 
     #[tool(
-        meta = coding_tool_meta(),
+        meta = tool_meta(crate::auth::AGENTS),
         description = "List local coding-agent threads. Use agent codex or opencode and optionally a cursor returned by the previous page.",
         annotations(read_only_hint = true)
     )]
@@ -223,7 +237,7 @@ impl NotesServer {
     }
 
     #[tool(
-        meta = coding_tool_meta(),
+        meta = tool_meta(crate::auth::AGENTS),
         description = "Read a coding-agent thread with its turns and items in chronological order.",
         annotations(read_only_hint = true)
     )]
@@ -243,7 +257,7 @@ impl NotesServer {
     }
 
     #[tool(
-        meta = coding_tool_meta(),
+        meta = tool_meta(crate::auth::AGENTS),
         description = "Start a coding-agent thread in a named project with an initial message and an optional model. Returns when the first turn is accepted."
     )]
     async fn create_thread(
@@ -288,19 +302,25 @@ impl NotesServer {
     }
 
     #[tool(
-        meta = coding_tool_meta(),
-        description = "Send a follow-up message to an idle coding-agent thread. An optional model changes the model for this and subsequent turns."
+        meta = tool_meta(crate::auth::AGENTS),
+        description = "Send a follow-up message to an idle coding-agent thread. Optionally change the model or reasoning effort for the next turn."
     )]
-    async fn post_to_thread(
+    async fn send_to_thread(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<PostToThread>,
+        Parameters(p): Parameters<SendToThread>,
     ) -> Result<CallToolResult, String> {
         thread_result(parts, &p.agent, |agent| async move {
             match agent {
                 Agent::Codex => {
                     self.codex
-                        .start(Some(p.thread_id), None, p.message, p.model, None)
+                        .start(
+                            Some(p.thread_id),
+                            None,
+                            p.message,
+                            p.model,
+                            p.reasoning_effort.as_deref(),
+                        )
                         .await
                 }
                 Agent::OpenCode => {
@@ -310,7 +330,7 @@ impl NotesServer {
                             None,
                             &p.message,
                             p.model.as_deref(),
-                            None,
+                            p.reasoning_effort.as_deref(),
                         )
                         .await
                 }
@@ -321,8 +341,12 @@ impl NotesServer {
 
     async fn run(
         &self,
+        parts: Parts,
         action: impl FnOnce(&Repository) -> anyhow::Result<Value> + Send + 'static,
     ) -> Result<CallToolResult, String> {
+        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
+            return Ok(error);
+        }
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || action(&repo))
             .await
@@ -332,6 +356,7 @@ impl NotesServer {
     }
 
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "Create an empty top-level folder. An existing name returns already_exists.",
         annotations(
             read_only_hint = false,
@@ -341,12 +366,15 @@ impl NotesServer {
     )]
     async fn create_folder(
         &self,
+        Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<CreateFolder>,
     ) -> Result<CallToolResult, String> {
-        self.run(move |repo| repo.create_folder(&p.folder)).await
+        self.run(parts, move |repo| repo.create_folder(&p.folder))
+            .await
     }
 
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "List top-level note folders.",
         annotations(
             read_only_hint = true,
@@ -354,11 +382,15 @@ impl NotesServer {
             open_world_hint = false
         )
     )]
-    async fn list_folders(&self) -> Result<CallToolResult, String> {
-        self.run(|repo| Ok(json!({"folders":repo.folders("")?})))
+    async fn list_folders(
+        &self,
+        Extension(parts): Extension<Parts>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, |repo| Ok(json!({"folders":repo.folders("")?})))
             .await
     }
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "List folders whose names begin with the supplied prefix.",
         annotations(
             read_only_hint = true,
@@ -368,12 +400,16 @@ impl NotesServer {
     )]
     async fn search_folders(
         &self,
+        Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<Prefix>,
     ) -> Result<CallToolResult, String> {
-        self.run(move |repo| Ok(json!({"folders":repo.folders(&p.folder_prefix)?})))
-            .await
+        self.run(parts, move |repo| {
+            Ok(json!({"folders":repo.folders(&p.folder_prefix)?}))
+        })
+        .await
     }
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "Create a note and return its numeric note_id. Folder defaults to general. Titles may repeat.",
         annotations(
             read_only_hint = false,
@@ -383,9 +419,10 @@ impl NotesServer {
     )]
     async fn create_note(
         &self,
+        Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<Create>,
     ) -> Result<CallToolResult, String> {
-        self.run(move |repo| {
+        self.run(parts, move |repo| {
             repo.create(
                 p.folder.as_deref().unwrap_or("general"),
                 p.title.as_deref(),
@@ -395,6 +432,7 @@ impl NotesServer {
         .await
     }
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "Read a note title and numbered content lines. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
         annotations(
             read_only_hint = true,
@@ -402,8 +440,12 @@ impl NotesServer {
             open_world_hint = false
         )
     )]
-    async fn read_note(&self, Parameters(p): Parameters<Read>) -> Result<CallToolResult, String> {
-        self.run(move |repo| {
+    async fn read_note(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<Read>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| {
             repo.read(
                 p.note_id,
                 p.offset.unwrap_or(1),
@@ -413,6 +455,7 @@ impl NotesServer {
         .await
     }
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "Search titles and content. Every result includes the title. Title hits have kind=title and a null lineNumber. Search using rg syntax: [OPTIONS] PATTERN [NOTE_ID...]. Supports -F, -i, -g (title glob), -A, -B and -C. Defaults to one context line on each side. Omit folder to search all folders.",
         annotations(
             read_only_hint = true,
@@ -420,11 +463,18 @@ impl NotesServer {
             open_world_hint = false
         )
     )]
-    async fn grep_notes(&self, Parameters(p): Parameters<Grep>) -> Result<CallToolResult, String> {
-        self.run(move |repo| crate::search::grep(repo, p.folder.as_deref(), p.args))
-            .await
+    async fn grep_notes(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<Grep>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| {
+            crate::search::grep(repo, p.folder.as_deref(), p.args)
+        })
+        .await
     }
     #[tool(
+        meta = tool_meta(crate::auth::NOTES),
         description = "Apply a Codex-style *** Begin Patch / @@ / *** End Patch update to the supplied note_id. Omit the file header. Prefix context with space, removals with -, additions with +. Omit display line numbers. Each hunk must identify one passage.",
         annotations(
             read_only_hint = false,
@@ -432,7 +482,12 @@ impl NotesServer {
             open_world_hint = false
         )
     )]
-    async fn edit_note(&self, Parameters(p): Parameters<Edit>) -> Result<CallToolResult, String> {
-        self.run(move |repo| repo.edit(p.note_id, &p.patch)).await
+    async fn edit_note(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<Edit>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| repo.edit(p.note_id, &p.patch))
+            .await
     }
 }

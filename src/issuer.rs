@@ -173,7 +173,7 @@ async fn discovery(State(s): State<Issuer>) -> Json<Value> {
         "token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"],
         "client_id_metadata_document_supported":true,"authorization_response_iss_parameter_supported":true,
         "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
-        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes",crate::auth::CODING]}),
+        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes",crate::auth::AGENTS]}),
     )
 }
 
@@ -263,13 +263,17 @@ fn escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 fn grant_scope(scope: Option<&str>) -> Option<&'static str> {
-    let scopes: Vec<_> = scope.unwrap_or("notes").split_ascii_whitespace().collect();
-    if scopes == ["notes"] {
-        Some("notes")
-    } else if scopes == ["notes", "coding"] || scopes == ["coding", "notes"] {
-        Some("notes coding")
-    } else {
-        None
+    let scopes: Vec<_> = scope
+        .unwrap_or("notes agents")
+        .split_ascii_whitespace()
+        .collect();
+    match scopes.as_slice() {
+        ["notes"] => Some("notes"),
+        ["agents"] => Some("agents"),
+        ["notes", "agents"] | ["agents", "notes"] | ["notes", "coding"] | ["coding", "notes"] => {
+            Some("notes agents")
+        }
+        _ => None,
     }
 }
 
@@ -277,6 +281,21 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
     if s.valid_request(&q).await.is_err() {
         return bad("invalid_request");
     }
+    consent_page(&q, StatusCode::OK, "")
+}
+
+fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
+    let offered = grant_scope(q.scope.as_deref()).expect("validated scope");
+    let checkbox = |scope, label| {
+        let disabled = if offered.split_whitespace().any(|s| s == scope) {
+            ""
+        } else {
+            " disabled"
+        };
+        format!(
+            r#"<p><label><input type="checkbox" name="{scope}" value="allow"{disabled}> {label}</label></p>"#
+        )
+    };
     // Submit to this same URL, retaining the validated OAuth query. Check it again on POST.
     let html = format!(
         r#"<!doctype html>
@@ -284,26 +303,22 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Authorize Mimepad</title></head>
 <body><main><h1>Allow access to Mimepad?</h1>
-<p>The client at <strong>{}</strong> is requesting permission to read and edit all notes in Mimepad. {}</p>
+<p>The client at <strong>{}</strong> is requesting access.</p>
 <form method="post">
-{}
+<fieldset><legend>Choose at least one permission</legend>
+{}{}
+</fieldset>{}
 <label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
 </form></main></body></html>"#,
         escape(&q.client_id),
-        if grant_scope(q.scope.as_deref()) == Some("notes coding") {
-            "It can also read existing Codex and OpenCode conversations and instruct the local coding agent to perform work."
-        } else {
-            ""
-        },
-        if q.scope.is_none() {
-            r#"<p><label><input type="checkbox" name="coding" value="allow"> Also allow reading Codex and OpenCode threads and sending tasks to the local coding agents.</label></p>"#
-        } else {
-            ""
-        }
+        checkbox("notes", "Notes"),
+        checkbox("agents", "Agents"),
+        message,
     );
     (
+        status,
         [
             (header::CACHE_CONTROL, "no-store"),
             (header::REFERRER_POLICY, "same-origin"),
@@ -320,7 +335,8 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 struct Decision {
     decision: String,
     owner_secret: Option<String>,
-    coding: Option<String>,
+    agents: Option<String>,
+    notes: Option<String>,
 }
 async fn consent(
     State(s): State<Issuer>,
@@ -346,6 +362,26 @@ async fn consent(
                 .append_pair("error", "access_denied");
         }
         "allow" => {
+            let scope = match (form.notes.as_deref(), form.agents.as_deref()) {
+                (Some("allow"), Some("allow")) => "notes agents",
+                (Some("allow"), None) => "notes",
+                (None, Some("allow")) => "agents",
+                (None, None) => {
+                    return consent_page(
+                        &q,
+                        StatusCode::BAD_REQUEST,
+                        r#"<p role="alert">Select at least one permission to authorize.</p>"#,
+                    );
+                }
+                _ => return bad("invalid_scope"),
+            };
+            let offered = grant_scope(q.scope.as_deref()).expect("validated scope");
+            if !scope
+                .split_whitespace()
+                .all(|s| offered.split_whitespace().any(|o| o == s))
+            {
+                return bad("invalid_scope");
+            }
             let Ok(permit) = s.password_checks.clone().try_acquire_owned() else {
                 return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
             };
@@ -360,11 +396,6 @@ async fn consent(
                 Ok(false) => return failure(StatusCode::FORBIDDEN, "access_denied"),
                 Err(_) => return unavailable(),
             }
-            let scope = if q.scope.is_none() && form.coding.as_deref() == Some("allow") {
-                Some("notes coding")
-            } else {
-                grant_scope(q.scope.as_deref())
-            };
             let code=s.database(move |db|{
                 let code=secret()?;
                 let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;

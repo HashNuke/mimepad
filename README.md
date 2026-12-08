@@ -38,7 +38,7 @@ Approval codes expire after five minutes. Access tokens last one hour. Refresh t
 
 ### Existing external OAuth providers
 
-Existing setups can continue delegating consent and token issuance to their provider. Add all three keys under `[oauth]`: `issuer`, `introspection_url`, and `client_id`. Set `MIMEPAD_INTROSPECTION_SECRET` in the server environment. The provider must return an active access token with the configured resource audience and the `notes` scope. Mimepad validates these tokens by introspection on each request.
+Existing setups can continue delegating consent and token issuance to their provider. Add all three keys under `[oauth]`: `issuer`, `introspection_url`, and `client_id`. Set `MIMEPAD_INTROSPECTION_SECRET` in the server environment. The provider must return an active access token with the configured resource audience and at least one of the `notes` and `agents` scopes. Mimepad validates these tokens by introspection on each request.
 
 ## Tools
 
@@ -64,7 +64,7 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 
 ## Coding-agent threads
 
-Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Reconnect a notes-only ChatGPT account to approve the coding grant. The initial bearer challenge requests `notes coding`. When a client omits the scope parameter, the owner can select coding access on the consent form. The unchecked default grants `notes`. An explicit notes-only request grants only notes access. With an external issuer, grant both scopes and return them in token introspection.
+Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. On the built-in consent page, select **Agents** to use thread tools, **Notes** to use note and folder tools, or both. At least one permission is required. The initial bearer challenge requests `notes agents`. Clients can request a subset, and the owner can grant any nonempty subset of the requested permissions. Refreshing a token preserves the approved permissions.
 
 For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the Mimepad config if needed. Existing threads retain their Codex workspace.
 
@@ -86,7 +86,7 @@ OpenCode uses its running local v2 service. Mimepad reads the service address an
 | `list_threads` | Pass `agent` and optionally `project` to filter by working directory. For subsequent pages pass `cursor` with the same filter. Returns thread summaries, including conversations started outside Mimepad, and `next_cursor` for the next page. |
 | `read_thread` | Pass `agent`, `thread_id`, and `project`. Returns status and chronological turns with their items, including user messages and agent replies. |
 | `create_thread` | Pass `agent`, a nonblank `message`, `project`, and optionally `model` and `reasoning_effort`. For example, `"reasoning_effort":"high"` selects a supported Codex reasoning level or OpenCode model variant. Omit it for the backend default. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
-| `post_to_thread` | Pass `agent`, `thread_id`, a nonblank `message`, and an optional `model`. Starts a follow-up turn with the existing context. A model change persists for subsequent turns, including after reconnecting. |
+| `send_to_thread` | Pass `agent`, `thread_id`, a nonblank `message`, and optionally `model` and `reasoning_effort`. Supply either or both to change settings for the next turn. An effort-only follow-up uses the thread’s current model. Starts a follow-up turn with the existing context. A model change persists for subsequent turns, including after reconnecting. |
 
 Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)
 

@@ -45,12 +45,13 @@ enum Backend {
     },
 }
 #[derive(Clone)]
-pub enum CodingAccess {
-    Granted,
-    NeedsConsent(String),
+pub struct ToolAccess {
+    pub notes: bool,
+    pub agents: bool,
+    pub metadata_url: String,
 }
-pub const CODING: &str = "coding";
-const SCOPE: &str = "notes";
+pub const AGENTS: &str = "agents";
+pub const NOTES: &str = "notes";
 
 pub(crate) fn endpoint(raw: &str) -> Result<Url> {
     let url = Url::parse(raw)?;
@@ -150,29 +151,29 @@ impl Guard {
     pub fn metadata(&self) -> Json<Value> {
         Json(
             json!({"resource":self.resource,"authorization_servers":[self.issuer],
-            "scopes_supported":[SCOPE,CODING],"bearer_methods_supported":["header"]}),
+            "scopes_supported":[NOTES,AGENTS],"bearer_methods_supported":["header"]}),
         )
     }
 
     async fn dispatch(&self, mut req: Request, next: Next, scope: &str) -> Response {
-        if !scope.split_ascii_whitespace().any(|s| s == SCOPE) {
+        let has = |permission| scope.split_ascii_whitespace().any(|s| s == permission);
+        let notes = has(NOTES);
+        // Older external issuers granted agent access with the combined scope.
+        let agents = has(AGENTS) || (notes && has("coding"));
+        if !notes && !agents {
             return self.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
         }
-        let access = if scope.split_ascii_whitespace().any(|s| s == CODING) {
-            CodingAccess::Granted
-        } else {
-            CodingAccess::NeedsConsent(format!(
-                "Bearer resource_metadata=\"{}\", scope=\"notes coding\", error=\"insufficient_scope\"",
-                self.metadata_url
-            ))
-        };
-        req.extensions_mut().insert(access);
+        req.extensions_mut().insert(ToolAccess {
+            notes,
+            agents,
+            metadata_url: self.metadata_url.clone(),
+        });
         next.run(req).await
     }
 
     fn challenge(&self, status: StatusCode, error: &str) -> Response {
         let mut challenge = format!(
-            "Bearer resource_metadata=\"{}\", scope=\"{SCOPE} {CODING}\"",
+            "Bearer resource_metadata=\"{}\", scope=\"{NOTES} {AGENTS}\"",
             self.metadata_url
         );
         if !error.is_empty() {

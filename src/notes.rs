@@ -52,10 +52,12 @@ impl Repository {
             );
             tx.execute_batch(include_str!("schema.sql"))?;
         } else if app == 1296649537 && version == 5 {
-            tx.execute_batch("ALTER TABLE oauth_grants ADD COLUMN scope TEXT NOT NULL DEFAULT 'notes'; PRAGMA user_version=6;")?;
+            tx.execute_batch("ALTER TABLE oauth_grants ADD COLUMN scope TEXT NOT NULL DEFAULT 'notes'; PRAGMA user_version=7;")?;
+        } else if app == 1296649537 && version == 6 {
+            tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                version == 6 && app == 1296649537,
+                version == 7 && app == 1296649537,
                 "unrecognized Mimepad database version"
             );
         }

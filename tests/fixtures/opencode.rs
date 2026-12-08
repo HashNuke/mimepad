@@ -24,13 +24,14 @@ pub async fn exercise(
     let session = json!({"id":"ses_sample","title":"Sample","location":{"directory":dir},"time":{"updated":8000},"model":{"providerID":"opencode-go","id":"fixture"}});
     let received = Arc::new(Mutex::new(Vec::new()));
     let list_session = session.clone();
-    let read_session = session.clone();
+    let mut read_session = session.clone();
+    read_session["model"] = json!({"providerID":"other","id":"acme/model"});
     let create_session = session.clone();
     let model_dir = dir.clone();
     let messages = received.clone();
     let router=Router::new().route("/api/model",get(async move |Query(q):Query<HashMap<String,String>>| {
         assert_eq!(q["location[directory]"],model_dir);
-        Json(json!({"data":[{"enabled":true,"providerID":"opencode-go","id":"fixture","variants":[{"id":"high"}]},{"enabled":true,"providerID":"other","id":"acme/model"}]}))
+        Json(json!({"data":[{"enabled":true,"providerID":"opencode-go","id":"fixture","variants":[{"id":"high"}]},{"enabled":true,"providerID":"other","id":"acme/model","variants":[{"id":"low"}]}]}))
     })).route("/api/model/default",get(async ||Json(json!({"data":{"id":"fixture","providerID":"opencode-go"}})))).route("/api/session",post(async move |headers:HeaderMap,Json(body):Json<Value>|{
         assert_eq!(headers["authorization"],"Basic b3BlbmNvZGU6ZGVtbw==");
         assert_eq!(body["location"]["directory"],dir);
@@ -42,7 +43,7 @@ pub async fn exercise(
     })).route("/api/session/ses_sample",get(async move ||Json(json!({"data":read_session}))))
     .route("/api/session/active",get(async ||Json(json!({"data":{}}))))
     .route("/api/session/ses_sample/model",post(async |Json(body):Json<Value>|{
-        assert_eq!(body["model"],json!({"providerID":"other","id":"acme/model"})); StatusCode::NO_CONTENT
+        assert_eq!(body["model"],json!({"providerID":"other","id":"acme/model","variant":"low"})); StatusCode::NO_CONTENT
     })).route("/api/session/ses_sample/prompt",post(async move |Json(body):Json<Value>|{
         messages.lock().unwrap().push(body["text"].as_str().unwrap().to_owned());
         Json(json!({"data":{"id":"msg_a"}}))
@@ -146,9 +147,14 @@ pub async fn exercise(
     )
     .await?;
     assert_eq!(read["turns"][0]["items"][1]["content"][0]["text"], "reply");
-    let posted=call(client,"post_to_thread",json!({"agent":"opencode","thread_id":"ses_sample","model":"other/acme/model","message":"second"})).await?;
+    let posted=call(client,"send_to_thread",json!({"agent":"opencode","thread_id":"ses_sample","model":"other/acme/model","reasoning_effort":"low","message":"second"})).await?;
     assert_eq!(posted["model"], "other/acme/model");
-    assert_eq!(*received.lock().unwrap(), ["default", "first", "second"]);
+    let effort_only = call(client, "send_to_thread", json!({"agent":"opencode","thread_id":"ses_sample","reasoning_effort":"low","message":"third"})).await?;
+    assert_eq!(effort_only["model"], "other/acme/model");
+    assert_eq!(
+        *received.lock().unwrap(),
+        ["default", "first", "second", "third"]
+    );
     task.abort();
     Ok(())
 }

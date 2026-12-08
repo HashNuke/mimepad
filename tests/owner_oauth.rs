@@ -121,9 +121,11 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .contains("Allow access")
     );
     let approve = |decision, owner| {
-        http.post(request.clone())
-            .header("origin", &origin)
-            .form(&[("decision", decision), ("owner_secret", owner)])
+        http.post(request.clone()).header("origin", &origin).form(&[
+            ("decision", decision),
+            ("owner_secret", owner),
+            ("notes", "allow"),
+        ])
     };
     assert_eq!(approve("allow", "incorrect").send().await?.status(), 403);
     assert_eq!(
@@ -298,7 +300,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             ("grant_type", "refresh_token"),
             ("client_id", client_id.as_str()),
             ("refresh_token", original_refresh),
-            ("scope", "notes coding"),
+            ("scope", "notes agents"),
         ])
         .send()
         .await?;
@@ -344,29 +346,36 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     unscoped
         .query_pairs_mut()
         .extend_pairs(request.query_pairs().filter(|(k, _)| k != "scope"));
-    assert!(
-        http.get(unscoped.clone())
-            .send()
-            .await?
-            .text()
-            .await?
-            .contains("name=\"coding\"")
-    );
-    for (url, checkbox, expected) in [
-        (unscoped.clone(), "", "notes"),
-        (unscoped, "allow", "notes coding"),
-        (request.clone(), "allow", "notes"),
+    let combined = Url::parse(
+        &request
+            .as_str()
+            .replace("scope=notes", "scope=notes+agents"),
+    )?;
+    let html = http.get(combined.clone()).send().await?.text().await?;
+    for label in ["Notes", "Agents"] {
+        assert!(html.contains(&format!("> {label}</label>")));
+    }
+    for (url, choices, expected) in [
+        (combined.clone(), vec![], None),
+        (request.clone(), vec!["agents"], None),
+        (combined.clone(), vec!["notes"], Some("notes")),
+        (combined.clone(), vec!["agents"], Some("agents")),
+        (unscoped.clone(), vec!["agents"], Some("agents")),
+        (unscoped, vec!["notes", "agents"], Some("notes agents")),
     ] {
+        let mut fields = vec![("decision", "allow"), ("owner_secret", OWNER)];
+        fields.extend(choices.into_iter().map(|name| (name, "allow")));
         let response = http
             .post(url)
             .header("origin", &origin)
-            .form(&[
-                ("decision", "allow"),
-                ("owner_secret", OWNER),
-                ("coding", checkbox),
-            ])
+            .form(&fields)
             .send()
             .await?;
+        let Some(expected) = expected else {
+            assert_eq!(response.status(), 400);
+            assert!(response.headers().get("location").is_none());
+            continue;
+        };
         let location = Url::parse(response.headers()["location"].to_str()?)?;
         let code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
         let tokens = redeem(&code, &verifier)
@@ -377,21 +386,15 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?;
         assert_eq!(tokens["scope"], expected);
     }
-    let coding_request = request
-        .as_str()
-        .replace("scope=notes", "scope=notes+coding");
-    assert!(
-        http.get(&coding_request)
-            .send()
-            .await?
-            .text()
-            .await?
-            .contains("instruct the local coding agent")
-    );
     let approved = http
-        .post(&coding_request)
+        .post(combined)
         .header("origin", &origin)
-        .form(&[("decision", "allow"), ("owner_secret", OWNER)])
+        .form(&[
+            ("decision", "allow"),
+            ("owner_secret", OWNER),
+            ("notes", "allow"),
+            ("agents", "allow"),
+        ])
         .send()
         .await?;
     let callback = Url::parse(approved.headers()["location"].to_str()?)?;
@@ -402,14 +405,14 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         .error_for_status()?
         .json::<Value>()
         .await?;
-    assert_eq!(both["scope"], "notes coding");
+    assert_eq!(both["scope"], "notes agents");
     let both = refresh(both["refresh_token"].as_str().unwrap())
         .send()
         .await?
         .error_for_status()?
         .json::<Value>()
         .await?;
-    assert_eq!(both["scope"], "notes coding");
+    assert_eq!(both["scope"], "notes agents");
     let supported = mcp(
         both["access_token"].as_str().unwrap(),
         "tools/call",

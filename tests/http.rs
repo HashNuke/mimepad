@@ -64,7 +64,7 @@ async fn authenticated_note_workflow() -> Result<()> {
                 assert_eq!(headers["authorization"], "Basic dGVzdDpzZWNyZXQ=");
                 let claims = match fields["token"].as_str() {
                     "coding" => {
-                        json!({"active":true,"aud":[public_resource],"scope":"notes coding"})
+                        json!({"active":true,"aud":[public_resource],"scope":"agents"})
                     }
                     "valid" => json!({"active":true,"aud":[public_resource],"scope":"notes"}),
                     "expired" => {
@@ -114,7 +114,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert!(
         challenge.headers()["www-authenticate"]
             .to_str()?
-            .contains("scope=\"notes coding\"")
+            .contains("scope=\"notes agents\"")
     );
     assert!(
         challenge.headers()["www-authenticate"]
@@ -171,10 +171,10 @@ async fn authenticated_note_workflow() -> Result<()> {
             "grep_notes",
             "list_folders",
             "list_threads",
-            "post_to_thread",
             "read_note",
             "read_thread",
-            "search_folders"
+            "search_folders",
+            "send_to_thread"
         ]
     );
     assert_eq!(
@@ -188,7 +188,7 @@ async fn authenticated_note_workflow() -> Result<()> {
             json!({"agent":"codex","thread_id":"existing","project":"sample"}),
         ),
         (
-            "post_to_thread",
+            "send_to_thread",
             json!({"agent":"codex","thread_id":"existing","message":"follow"}),
         ),
         (
@@ -210,7 +210,7 @@ async fn authenticated_note_workflow() -> Result<()> {
             denied.meta.unwrap()["mcp/www_authenticate"][0]
                 .as_str()
                 .unwrap()
-                .contains("scope=\"notes coding\"")
+                .contains("scope=\"agents\"")
         );
     }
     let coding = ClientConfig::default()
@@ -218,17 +218,27 @@ async fn authenticated_note_workflow() -> Result<()> {
             StreamableHttpClientTransportConfig::with_uri(url).auth_header("coding"),
         ))
         .await?;
+    let denied = coding
+        .call_tool(CallToolRequestParams::new("list_folders"))
+        .await?;
+    assert_eq!(denied.is_error, Some(true));
+    assert!(
+        denied.meta.unwrap()["mcp/www_authenticate"][0]
+            .as_str()
+            .unwrap()
+            .contains(r#"scope="notes""#)
+    );
     let tools = coding.list_all_tools().await?;
     for name in [
         "list_threads",
         "read_thread",
         "create_thread",
-        "post_to_thread",
+        "send_to_thread",
     ] {
         let tool = tools.iter().find(|t| t.name == name).unwrap();
         assert_eq!(
             tool.meta.as_ref().unwrap()["securitySchemes"],
-            json!([{"type":"oauth2","scopes":["notes","coding"]}])
+            json!([{"type":"oauth2","scopes":["agents"]}])
         );
     }
     let create = tools.iter().find(|t| t.name == "create_thread").unwrap();

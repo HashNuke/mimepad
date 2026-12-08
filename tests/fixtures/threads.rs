@@ -56,7 +56,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let model_list = (
         "model/list",
         json!({}),
-        json!({"data":[{"id":"id-a","model":"model-a","supportedReasoningEfforts":[{"reasoningEffort":"high"}]},{"model":"model-b"}]}),
+        json!({"data":[{"id":"id-a","model":"model-a","supportedReasoningEfforts":[{"reasoningEffort":"high"}]},{"model":"model-b","supportedReasoningEfforts":[{"reasoningEffort":"low"}]}]}),
     );
     let input = |text| json!([{"type":"text","text":text}]);
     let accepted = json!({"turn":{"id":"turn-1","status":"inProgress"}});
@@ -116,7 +116,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
             ("thread/resume", json!({"threadId":id}), meta.clone()),
             (
                 "turn/start",
-                json!({"threadId":id,"model":"model-b","input":input("follow")}),
+                json!({"threadId":id,"model":"model-b","effort":"low","input":input("follow")}),
                 accepted,
             ),
         ],
@@ -205,8 +205,8 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     assert_eq!(
         call(
             client,
-            "post_to_thread",
-            json!({"agent":"codex","thread_id":id,"model":"model-b","message":"follow"})
+            "send_to_thread",
+            json!({"agent":"codex","thread_id":id,"model":"model-b","reasoning_effort":"low","message":"follow"})
         )
         .await?["model"],
         "model-b"
@@ -214,7 +214,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     assert!(
         call(
             client,
-            "post_to_thread",
+            "send_to_thread",
             json!({"agent":"codex","thread_id":id,"message":"busy"})
         )
         .await
