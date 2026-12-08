@@ -2,6 +2,7 @@ mod auth;
 mod codex;
 mod issuer;
 mod notes;
+mod opencode;
 mod password;
 mod patch;
 mod search;
@@ -39,6 +40,9 @@ struct Config {
     listen: Option<SocketAddr>,
     #[serde(default)]
     codex: codex::Config,
+    #[serde(default)]
+    opencode: opencode::Config,
+    projects_dir: Option<PathBuf>,
     oauth: Option<auth::OAuth>,
 }
 
@@ -97,8 +101,16 @@ async fn main() -> Result<()> {
         allowed_hosts.push(local_address.to_string());
     }
     let codex = Arc::new(codex::Codex::new(config.codex));
+    let opencode = Arc::new(opencode::OpenCode::new(config.opencode)?);
     let server = StreamableHttpService::new(
-        move || Ok(tools::NotesServer::new(repo.clone(), codex.clone())),
+        move || {
+            Ok(tools::NotesServer::new(
+                repo.clone(),
+                codex.clone(),
+                opencode.clone(),
+                config.projects_dir.clone(),
+            ))
+        },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .with_allowed_hosts(allowed_hosts)

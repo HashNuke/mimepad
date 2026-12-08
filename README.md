@@ -64,9 +64,9 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 
 ## Coding-agent threads
 
-Mimepad can delegate work to an existing local Codex App Server. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Existing grants and requests that omit scope have `notes` access only. With an external issuer, grant both scopes and return them in token introspection.
+Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Existing grants and requests that omit scope have `notes` access only. With an external issuer, grant both scopes and return them in token introspection.
 
-Run Mimepad as a user with access to the daemon's Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. You may set either option below in the Mimepad config. `cwd` sets the working directory for newly created threads. Existing threads retain their Codex workspace.
+For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. You may set either option below in the Mimepad config. When a Codex call omits `project`, `cwd` supplies its working directory. Existing threads retain their Codex workspace.
 
 ```toml
 [codex]
@@ -74,16 +74,24 @@ socket = "/absolute/path/to/app-server-control.sock"
 cwd = "/absolute/path/to/project"
 ```
 
+For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. OpenCode creation requires a project. Reads and follow-ups use the thread’s saved directory.
+
+```toml
+projects_dir = "/home/malt/projects"
+```
+
+OpenCode uses its running local v2 service. Mimepad reads the service address and credentials from `$XDG_STATE_HOME/opencode/service.json` (default `$HOME/.local/state/opencode/service.json`). To use a different service file, set `service_file` under `[opencode]`. Run `opencode service status` as the service user to check availability.
+
 | MCP tool | Arguments and result |
 | --- | --- |
 | `list_threads` | Pass `agent` and an optional `cursor`. Returns thread summaries, including conversations started outside Mimepad, and `next_cursor` for the next page. |
-| `read_thread` | Pass `agent` and `thread_id`. Returns status and chronological Codex turns with their items, including user messages and agent replies. |
-| `create_thread` | Pass `agent`, a nonblank `message`, and an optional `model`. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
+| `read_thread` | Pass `agent` and `thread_id`. Returns status and chronological turns with their items, including user messages and agent replies. |
+| `create_thread` | Pass `agent`, a nonblank `message`, `project` (required for OpenCode, optional for Codex), and an optional `model`. Starts the first turn and returns `thread_id`, `turn_id`, status, and model on acceptance. Omitting `model` uses the daemon’s configured default. |
 | `post_to_thread` | Pass `agent`, `thread_id`, a nonblank `message`, and an optional `model`. Starts a follow-up turn with the existing context. A model change persists for subsequent turns, including after reconnecting. |
 
-Use `"agent":"codex"` on every call. For example, send `{"agent":"codex","message":"Summarize this repository’s tests."}` to `create_thread`, then use its `thread_id` with `read_thread` to check the outcome. A turn can still fail after acceptance. Codex stores the thread and its history.
+Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)
 
-An unsupported agent or model produces a tool error. A busy thread returns `thread_busy`. Unknown thread IDs, unavailable daemon methods, and socket connection errors are reported to the caller. For builds that cannot page live turns, Mimepad requests the full history. The integration uses the daemon’s existing permissions and reports interactive approval requests as unsupported. Claude Code and OpenCode have no backend in this release.
+Both backends acknowledge submission before generation finishes. Pass the returned `thread_id` and `agent` to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. A busy thread returns `thread_busy`. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
 
 ## Test
 

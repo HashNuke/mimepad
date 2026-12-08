@@ -292,7 +292,7 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 </form></main></body></html>"#,
         escape(&q.client_id),
         if grant_scope(q.scope.as_deref()) == Some("notes coding") {
-            "It can also read existing Codex conversations and instruct the local coding agent to perform work."
+            "It can also read existing Codex and OpenCode conversations and instruct the local coding agent to perform work."
         } else {
             ""
         }

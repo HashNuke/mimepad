@@ -234,6 +234,7 @@ impl Codex {
     pub async fn start(
         &self,
         thread: Option<String>,
+        cwd: Option<&Path>,
         message: String,
         model: Option<String>,
     ) -> Result<Value> {
@@ -261,8 +262,11 @@ impl Codex {
             conn.call("thread/resume", json!({"threadId":id,"excludeTurns":true}))
                 .await?
         } else {
-            conn.call("thread/start", json!({"model":model,"cwd":self.config.cwd}))
-                .await?
+            conn.call(
+                "thread/start",
+                json!({"model":model,"cwd":cwd.or(self.config.cwd.as_deref())}),
+            )
+            .await?
         };
         let id = session["thread"]["id"]
             .as_str()

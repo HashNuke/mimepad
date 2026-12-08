@@ -1,4 +1,5 @@
-use crate::{codex::Codex, notes::Repository};
+use crate::{codex::Codex, notes::Repository, opencode::OpenCode};
+use anyhow::{Context, ensure};
 use axum::http::request::Parts;
 use rmcp::handler::server::tool::Extension;
 use rmcp::{
@@ -10,13 +11,18 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 #[derive(Clone)]
 pub struct NotesServer {
     repo: Arc<Repository>,
     tool_router: ToolRouter<Self>,
     codex: Arc<Codex>,
+    opencode: Arc<OpenCode>,
+    projects_dir: Option<PathBuf>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -78,7 +84,10 @@ struct ReadThread {
 #[serde(deny_unknown_fields)]
 struct CreateThread {
     agent: String,
+    /// Existing project name under projects_dir. Required for OpenCode.
+    project: Option<String>,
     message: String,
+    /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
     model: Option<String>,
 }
 
@@ -88,13 +97,40 @@ struct PostToThread {
     agent: String,
     thread_id: String,
     message: String,
+    /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
     model: Option<String>,
 }
 
-async fn thread_result(
+enum Agent {
+    Codex,
+    OpenCode,
+}
+
+fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathBuf> {
+    ensure!(
+        !project.trim().is_empty()
+            && Path::new(project).file_name() == Some(project.as_ref())
+            && !project.contains('\\'),
+        "project must be a single directory name"
+    );
+    let root = root.context("configure projects_dir in Mimepad to select a project")?;
+    ensure!(root.is_absolute(), "projects_dir must be an absolute path");
+    let root = root.canonicalize().context("resolve projects_dir")?;
+    let dir = root
+        .join(project)
+        .canonicalize()
+        .with_context(|| format!("resolve project {project}"))?;
+    ensure!(
+        dir != root && dir.starts_with(&root) && dir.is_dir(),
+        "expected an existing project directory inside projects_dir"
+    );
+    Ok(dir)
+}
+
+async fn thread_result<F: Future<Output = anyhow::Result<Value>>>(
     parts: Parts,
     agent: &str,
-    action: impl Future<Output = anyhow::Result<Value>>,
+    action: impl FnOnce(Agent) -> F,
 ) -> Result<CallToolResult, String> {
     use crate::auth::CodingAccess;
     use rmcp::model::{ContentBlock, MetaObject};
@@ -111,10 +147,12 @@ async fn thread_result(
         }
         None => return Err("missing coding authorization".into()),
     }
-    if agent != "codex" {
-        return Err(format!("unsupported coding agent: {agent}"));
-    }
-    action
+    let backend = match agent {
+        "codex" => Agent::Codex,
+        "opencode" => Agent::OpenCode,
+        _ => return Err(format!("unsupported coding agent: {agent}")),
+    };
+    action(backend)
         .await
         .map(CallToolResult::structured)
         .map_err(|e| format!("{e:#}"))
@@ -130,16 +168,23 @@ impl ServerHandler for NotesServer {
 
 #[tool_router]
 impl NotesServer {
-    pub fn new(repo: Arc<Repository>, codex: Arc<Codex>) -> Self {
+    pub fn new(
+        repo: Arc<Repository>,
+        codex: Arc<Codex>,
+        opencode: Arc<OpenCode>,
+        projects_dir: Option<PathBuf>,
+    ) -> Self {
         Self {
             repo,
             codex,
+            opencode,
+            projects_dir,
             tool_router: Self::tool_router(),
         }
     }
 
     #[tool(
-        description = "List local coding-agent threads. Use agent codex and optionally a cursor returned by the previous page.",
+        description = "List local coding-agent threads. Use agent codex or opencode and optionally a cursor returned by the previous page.",
         annotations(read_only_hint = true)
     )]
     async fn list_threads(
@@ -147,7 +192,13 @@ impl NotesServer {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<ListThreads>,
     ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, self.codex.list(p.cursor)).await
+        thread_result(parts, &p.agent, |agent| async move {
+            match agent {
+                Agent::Codex => self.codex.list(p.cursor).await,
+                Agent::OpenCode => self.opencode.list(p.cursor).await,
+            }
+        })
+        .await
     }
 
     #[tool(
@@ -159,33 +210,67 @@ impl NotesServer {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<ReadThread>,
     ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, self.codex.read(&p.thread_id)).await
+        thread_result(parts, &p.agent, |agent| async move {
+            match agent {
+                Agent::Codex => self.codex.read(&p.thread_id).await,
+                Agent::OpenCode => self.opencode.read(&p.thread_id).await,
+            }
+        })
+        .await
     }
 
     #[tool(
-        description = "Start a local Codex thread with an initial message and an optional model. Returns when the first turn is accepted."
+        description = "Start a coding-agent thread in a named project with an initial message and an optional model. Returns when the first turn is accepted."
     )]
     async fn create_thread(
         &self,
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<CreateThread>,
     ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, self.codex.start(None, p.message, p.model)).await
+        thread_result(parts, &p.agent, |agent| async move {
+            let cwd = p
+                .project
+                .as_deref()
+                .map(|name| project_directory(self.projects_dir.as_deref(), name))
+                .transpose()?;
+            match agent {
+                Agent::Codex => {
+                    self.codex
+                        .start(None, cwd.as_deref(), p.message, p.model)
+                        .await
+                }
+                Agent::OpenCode => {
+                    self.opencode
+                        .start(None, cwd.as_deref(), &p.message, p.model.as_deref())
+                        .await
+                }
+            }
+        })
+        .await
     }
 
     #[tool(
-        description = "Send a follow-up message to an idle Codex thread. An optional model changes the model for this and subsequent turns."
+        description = "Send a follow-up message to an idle coding-agent thread. An optional model changes the model for this and subsequent turns."
     )]
     async fn post_to_thread(
         &self,
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<PostToThread>,
     ) -> Result<CallToolResult, String> {
-        thread_result(
-            parts,
-            &p.agent,
-            self.codex.start(Some(p.thread_id), p.message, p.model),
-        )
+        thread_result(parts, &p.agent, |agent| async move {
+            match agent {
+                Agent::Codex => {
+                    self.codex
+                        .start(Some(p.thread_id), None, p.message, p.model)
+                        .await
+                }
+                Agent::OpenCode => {
+                    self.opencode
+                        .start(Some(&p.thread_id), None, &p.message, p.model.as_deref())
+                        .await
+                }
+            }
+        })
         .await
     }
 

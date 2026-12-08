@@ -48,7 +48,7 @@ async fn serve(listener: UnixListener, scripts: Vec<Vec<Step>>) -> Result<()> {
     Ok(())
 }
 
-pub async fn exercise(socket: &Path, client: &Peer<RoleClient>) -> Result<()> {
+pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) -> Result<()> {
     let listener = UnixListener::bind(socket)?;
     let id = "existing";
     let thread = json!({"id":id,"name":"External thread","status":{"type":"idle"}});
@@ -85,7 +85,11 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>) -> Result<()> {
         vec![model_list.clone()],
         vec![
             model_list.clone(),
-            ("thread/start", json!({"model":"model-a"}), meta.clone()),
+            (
+                "thread/start",
+                json!({"model":"model-a","cwd":project}),
+                meta.clone(),
+            ),
             (
                 "turn/start",
                 json!({"threadId":id,"model":"model-a","input":input("initial")}),
@@ -169,7 +173,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>) -> Result<()> {
     let created = call(
         client,
         "create_thread",
-        json!({"agent":"codex","model":"id-a","message":"initial"}),
+        json!({"agent":"codex","model":"id-a","message":"initial","project":"sample"}),
     )
     .await?;
     assert_eq!(created["thread_id"], id);

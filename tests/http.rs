@@ -1,3 +1,5 @@
+#[path = "fixtures/opencode.rs"]
+mod opencode;
 #[path = "fixtures/threads.rs"]
 mod threads;
 use anyhow::{Result, bail};
@@ -79,11 +81,16 @@ async fn authenticated_note_workflow() -> Result<()> {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     let config_dir = isolated.path().join("config/mimepad");
     fs::create_dir_all(&config_dir)?;
+    let projects = isolated.path().join("projects");
+    let project = projects.join("sample");
+    fs::create_dir_all(&project)?;
+    std::os::unix::fs::symlink(&checkout, projects.join("outside"))?;
+    let service_file = isolated.path().join("service.json");
     let codex_socket = isolated.path().join("codex.sock");
     fs::write(
         config_dir.join("config.toml"),
         format!(
-            "repository_path = {:?}\nlisten = '127.0.0.1:0'\n[codex]\nsocket={codex_socket:?}\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
+            "repository_path = {:?}\nlisten = '127.0.0.1:0'\nprojects_dir={projects:?}\n[opencode]\nservice_file={service_file:?}\n[codex]\nsocket={codex_socket:?}\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
             checkout
         ),
     )?;
@@ -180,6 +187,10 @@ async fn authenticated_note_workflow() -> Result<()> {
             json!({"agent":"codex","thread_id":"existing","message":"follow"}),
         ),
         ("create_thread", json!({"agent":"codex","message":"start"})),
+        (
+            "create_thread",
+            json!({"agent":"opencode","project":"sample","message":"start"}),
+        ),
     ] {
         let denied = client
             .call_tool(
@@ -199,7 +210,8 @@ async fn authenticated_note_workflow() -> Result<()> {
             StreamableHttpClientTransportConfig::with_uri(url).auth_header("coding"),
         ))
         .await?;
-    threads::exercise(&codex_socket, &coding).await?;
+    threads::exercise(&codex_socket, &coding, &project).await?;
+    opencode::exercise(&service_file, &project, &coding).await?;
     let meeting = call(
         &client,
         "create_note",
