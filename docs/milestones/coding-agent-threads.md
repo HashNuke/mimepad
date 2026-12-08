@@ -1,0 +1,29 @@
+# Milestone: Manage coding-agent threads through Mimepad
+
+An authorized MCP client can find an existing coding conversation on this machine, read its history, and send a follow-up. It can also create a thread with a specific model. Deliver and verify the four tools against the running local Codex daemon first. Keep the tool contracts usable with ACP sessions so Claude Code and OpenCode can use the same interface.
+
+## Proposed MCP tools
+
+| Tool | Arguments | Expected behavior |
+| --- | --- | --- |
+| `list_threads` | `agent`, optional `cursor` | Return a page of thread IDs and available summary metadata, plus the next cursor. Include threads created outside Mimepad that the backend makes available. |
+| `read_thread` | `agent`, `thread_id` | Return the conversation in chronological order, preserving message roles and turn boundaries. Reading must not start a model turn. |
+| `create_thread` | `agent`, optional `model` | Create a thread and return its ID. Accept a backend model ID, apply it before the first prompt, and report the effective model when the backend exposes it. Omission selects the backend default. Return a clear error if the requested model cannot be used. |
+| `post_to_thread` | `agent`, `thread_id`, `message` | Start a turn in that thread with its existing context. Return the thread ID and acknowledge acceptance so the caller can read the reply later. Report a busy thread explicitly if the backend cannot accept the message. |
+
+Use the `agent` and opaque `thread_id` together for every lookup. For example, call `create_thread` with `{"agent":"codex","model":"<supported-model-id>"}`, then pass the returned ID to `post_to_thread` with the first instruction.
+
+## Implementation tasks
+
+- [ ] Verify which ACP adapter can list and reopen a known thread from the running local Codex daemon. Check capabilities during initialization. Map creation and posting to `session/new` and `session/prompt`, listing to `session/list`, and reading to history replay from `session/load`. If the adapter cannot address the existing daemon, use its native App Server connection for Codex. [ACP session setup](https://agentclientprotocol.com/protocol/v1/session-setup) · [ACP session listing](https://agentclientprotocol.com/protocol/v1/session-list) · [Codex App Server](https://developers.openai.com/codex/app-server/)
+- [ ] Register the four tools on the authenticated MCP endpoint. Update OAuth scope handling and owner-facing consent so clients with an existing notes-only grant need fresh authorization to delegate coding work.
+- [ ] Implement creation-time model selection. Exercise a supported model, an omitted model, and an unavailable model. Verify the model actually used on the first turn and ensure an explicit request cannot silently fall back.
+- [ ] **Investigate model changes on follow-up messages.** Create a thread with model A, post a message, then try sending a follow-up with model B in the same thread. Check the effective model, verify prior context is available, and send a third message with the model omitted to determine whether the override persists. Repeat after reconnecting and record the backend and adapter versions. If supported, specify the semantics of an optional `model` on `post_to_thread`, including how concurrent posts are handled if model selection is a separate session operation. The deliverable for this task is a finding and an API decision.
+- [ ] Document supported operations per backend, including errors for unavailable capabilities, unknown IDs, rejected models, and connection failures.
+
+## Acceptance
+
+- [ ] Through MCP, list and read a pre-existing Codex thread. Reconnect and use the same ID to retrieve its history.
+- [ ] Create a disposable thread with an explicit model, post two messages, and read back both exchanges in order. Verify the follow-up used the first exchange as context.
+- [ ] Exercise the public tools through the HTTP MCP endpoint using disposable fixtures under the project's gitignored `tmp/`. Cover default and rejected models, unsupported capabilities, and authorization with a notes-only grant.
+- [ ] Record the follow-up model experiment and its outcome in this document, including the behavior callers should expect when the model argument is omitted.
