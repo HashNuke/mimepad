@@ -64,7 +64,7 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 
 ## Coding-agent threads
 
-Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. On the built-in consent page, select **Agents** to use thread tools, **Notes** to use note and folder tools, or both. At least one permission is required. The initial bearer challenge requests `notes agents`. Clients can request a subset, and the owner can grant any nonempty subset of the requested permissions. Refreshing a token preserves the approved permissions.
+Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. On the built-in consent page, select **Agents** to use thread tools, **Notes** to use note and folder tools, or both. At least one permission is required. The initial bearer challenge requests `notes agents`. The owner can select either or both permissions even when the client requests only Notes. The token response reports the approved scopes. Refreshing a token preserves the approved permissions.
 
 For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the Mimepad config if needed. Existing threads retain their Codex workspace.
 
@@ -90,7 +90,7 @@ OpenCode uses its running local v2 service. Mimepad reads the service address an
 
 Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)
 
-Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project name to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. A busy thread returns `thread_busy`. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
+Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project name to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. On an active thread, `send_to_thread` steers by default. Pass `"queue":true` to deliver the message after current work finishes. Codex returns the active `turn_id` for steering and a `queue_id` for native queue admission. OpenCode returns its accepted message ID. Omit model and effort changes on active threads. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
 
 ## Test
 

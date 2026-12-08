@@ -100,6 +100,9 @@ struct CreateThread {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct SendToThread {
+    /// Wait for current work to finish before delivery. Defaults to steering an active turn.
+    #[serde(default)]
+    queue: bool,
     agent: String,
     thread_id: String,
     message: String,
@@ -282,6 +285,7 @@ impl NotesServer {
                             p.message,
                             p.model,
                             p.reasoning_effort.as_deref(),
+                            false,
                         )
                         .await
                 }
@@ -293,6 +297,7 @@ impl NotesServer {
                             &p.message,
                             p.model.as_deref(),
                             p.reasoning_effort.as_deref(),
+                            false,
                         )
                         .await
                 }
@@ -303,7 +308,7 @@ impl NotesServer {
 
     #[tool(
         meta = tool_meta(crate::auth::AGENTS),
-        description = "Send a follow-up message to an idle coding-agent thread. Optionally change the model or reasoning effort for the next turn."
+        description = "Send a follow-up. By default steer active work. Set queue to true to deliver after current work. Model and reasoning effort can be changed on idle threads."
     )]
     async fn send_to_thread(
         &self,
@@ -320,6 +325,7 @@ impl NotesServer {
                             p.message,
                             p.model,
                             p.reasoning_effort.as_deref(),
+                            p.queue,
                         )
                         .await
                 }
@@ -331,6 +337,7 @@ impl NotesServer {
                             &p.message,
                             p.model.as_deref(),
                             p.reasoning_effort.as_deref(),
+                            p.queue,
                         )
                         .await
                 }

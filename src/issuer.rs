@@ -285,17 +285,6 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 }
 
 fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
-    let offered = grant_scope(q.scope.as_deref()).expect("validated scope");
-    let checkbox = |scope, label| {
-        let disabled = if offered.split_whitespace().any(|s| s == scope) {
-            ""
-        } else {
-            " disabled"
-        };
-        format!(
-            r#"<p><label><input type="checkbox" name="{scope}" value="allow"{disabled}> {label}</label></p>"#
-        )
-    };
     // Submit to this same URL, retaining the validated OAuth query. Check it again on POST.
     let html = format!(
         r#"<!doctype html>
@@ -306,15 +295,14 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 <p>The client at <strong>{}</strong> is requesting access.</p>
 <form method="post">
 <fieldset><legend>Choose at least one permission</legend>
-{}{}
+<p><label><input type="checkbox" name="notes" value="allow"> Notes</label></p>
+<p><label><input type="checkbox" name="agents" value="allow"> Agents</label></p>
 </fieldset>{}
 <label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
 </form></main></body></html>"#,
         escape(&q.client_id),
-        checkbox("notes", "Notes"),
-        checkbox("agents", "Agents"),
         message,
     );
     (
@@ -375,13 +363,6 @@ async fn consent(
                 }
                 _ => return bad("invalid_scope"),
             };
-            let offered = grant_scope(q.scope.as_deref()).expect("validated scope");
-            if !scope
-                .split_whitespace()
-                .all(|s| offered.split_whitespace().any(|o| o == s))
-            {
-                return bad("invalid_scope");
-            }
             let Ok(permit) = s.password_checks.clone().try_acquire_owned() else {
                 return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
             };
@@ -510,7 +491,10 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
         [grant],
         |row| row.get(0),
     )?;
-    if form.scope.is_some() && grant_scope(form.scope.as_deref()) != Some(scope.as_str()) {
+    if form.grant_type == "refresh_token"
+        && form.scope.is_some()
+        && grant_scope(form.scope.as_deref()) != Some(scope.as_str())
+    {
         return Ok(None);
     }
     let access = secret()?;

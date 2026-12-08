@@ -304,6 +304,7 @@ impl OpenCode {
         message: &str,
         model: Option<&str>,
         effort: Option<&str>,
+        queue: bool,
     ) -> Result<Value> {
         ensure!(
             !message.trim().is_empty(),
@@ -317,17 +318,19 @@ impl OpenCode {
             let info = api
                 .request(Method::GET, &["session", id], &[], None)
                 .await?;
-            let active = api
-                .request(Method::GET, &["session", "active"], &[], None)
-                .await?;
-            ensure!(
-                active["data"]
-                    .as_object()
-                    .context("invalid OpenCode activity response")?
-                    .get(id)
-                    .is_none(),
-                "thread_busy: {id}"
-            );
+            if model.is_some() || effort.is_some() {
+                let active = api
+                    .request(Method::GET, &["session", "active"], &[], None)
+                    .await?;
+                ensure!(
+                    active["data"]
+                        .as_object()
+                        .context("invalid OpenCode activity response")?
+                        .get(id)
+                        .is_none(),
+                    "OpenCode changes model and reasoning effort session-wide. Omit those options while the thread is active or send them after it finishes."
+                );
+            }
             info["data"].clone()
         } else {
             json!({"location":{"directory":cwd.context("OpenCode creation requires a project")?}})
@@ -385,7 +388,7 @@ impl OpenCode {
                 Method::POST,
                 &["session", id, "prompt"],
                 &[],
-                Some(json!({"text":message})),
+                Some(json!({"text":message,"delivery":if queue { "queue" } else { "steer" }})),
             )
             .await
             .with_context(|| format!("submitting message for OpenCode thread {id}"))?;

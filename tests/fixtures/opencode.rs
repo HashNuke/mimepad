@@ -45,6 +45,7 @@ pub async fn exercise(
     .route("/api/session/ses_sample/model",post(async |Json(body):Json<Value>|{
         assert_eq!(body["model"],json!({"providerID":"other","id":"acme/model","variant":"low"})); StatusCode::NO_CONTENT
     })).route("/api/session/ses_sample/prompt",post(async move |Json(body):Json<Value>|{
+        assert_eq!(body["delivery"], if body["text"] == "later" { "queue" } else { "steer" });
         messages.lock().unwrap().push(body["text"].as_str().unwrap().to_owned());
         Json(json!({"data":{"id":"msg_a"}}))
     })).route("/api/session/ses_sample/message",get(async |Query(q):Query<HashMap<String,String>>|{
@@ -151,9 +152,15 @@ pub async fn exercise(
     assert_eq!(posted["model"], "other/acme/model");
     let effort_only = call(client, "send_to_thread", json!({"agent":"opencode","thread_id":"ses_sample","reasoning_effort":"low","message":"third"})).await?;
     assert_eq!(effort_only["model"], "other/acme/model");
+    call(
+        client,
+        "send_to_thread",
+        json!({"agent":"opencode","thread_id":"ses_sample","message":"later","queue":true}),
+    )
+    .await?;
     assert_eq!(
         *received.lock().unwrap(),
-        ["default", "first", "second", "third"]
+        ["default", "first", "second", "third", "later"]
     );
     task.abort();
     Ok(())

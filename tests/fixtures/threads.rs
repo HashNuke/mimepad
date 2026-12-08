@@ -14,7 +14,11 @@ async fn serve(listener: UnixListener, scripts: Vec<Vec<Step>>) -> Result<()> {
     for script in scripts {
         let (socket, _) = listener.accept().await?;
         let mut ws = accept_async(socket).await?;
-        let init = ("initialize", json!({}), json!({}));
+        let init = (
+            "initialize",
+            json!({"capabilities":{"experimentalApi":true}}),
+            json!({}),
+        );
         for (method, args, response) in std::iter::once(init).chain(script) {
             let frame = ws.next().await.context("connection closed early")??;
             let rpc: Value = serde_json::from_str(frame.to_text()?)?;
@@ -120,11 +124,35 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
                 accepted,
             ),
         ],
-        vec![(
-            "thread/read",
-            json!({"threadId":id}),
-            json!({"thread":{"id":id,"status":{"type":"active"}}}),
-        )],
+        vec![
+            (
+                "thread/read",
+                json!({"includeTurns":false}),
+                json!({"thread":{"id":id,"status":{"type":"active"}}}),
+            ),
+            (
+                "thread/read",
+                json!({"includeTurns":true}),
+                json!({"thread":{"turns":[{"id":"running","status":"inProgress"}]}}),
+            ),
+            (
+                "turn/steer",
+                json!({"threadId":id,"expectedTurnId":"running","input":input("busy")}),
+                json!({"turnId":"running"}),
+            ),
+        ],
+        vec![
+            (
+                "thread/read",
+                json!({"includeTurns":false}),
+                json!({"thread":{"id":id,"status":{"type":"active"}}}),
+            ),
+            (
+                "thread/queue/add",
+                json!({"threadId":id,"input":input("later")}),
+                json!({"queuedSubmission":{"id":"queued-id"}}),
+            ),
+        ],
         vec![(
             "thread/read",
             json!({"threadId":"unknown"}),
@@ -211,17 +239,22 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
         .await?["model"],
         "model-b"
     );
-    assert!(
-        call(
-            client,
-            "send_to_thread",
-            json!({"agent":"codex","thread_id":id,"message":"busy"})
-        )
-        .await
-        .unwrap_err()
-        .to_string()
-        .contains("thread_busy")
-    );
+    let steered = call(
+        client,
+        "send_to_thread",
+        json!({"agent":"codex","thread_id":id,"message":"busy"}),
+    )
+    .await?;
+    assert_eq!(steered["turn_id"], "running");
+    assert_eq!(steered["status"], "steered");
+    let queued = call(
+        client,
+        "send_to_thread",
+        json!({"agent":"codex","thread_id":id,"message":"later","queue":true}),
+    )
+    .await?;
+    assert_eq!(queued["queue_id"], "queued-id");
+    assert_eq!(queued["status"], "queued");
     assert!(
         call(
             client,

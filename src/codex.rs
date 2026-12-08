@@ -36,7 +36,7 @@ impl Connection {
             .with_context(|| format!("connect to Codex daemon at {}", path.display()))?;
         let (ws, _) = client_async("ws://localhost/", stream).await?;
         let mut conn = Self { ws, request_id: 0 };
-        conn.call("initialize", json!({"clientInfo":{"name":"mimepad","version":env!("CARGO_PKG_VERSION")},"capabilities":{}})).await?;
+        conn.call("initialize", json!({"clientInfo":{"name":"mimepad","version":env!("CARGO_PKG_VERSION")},"capabilities":{"experimentalApi":true}})).await?;
         conn.send(json!({"method":"initialized"})).await?;
         Ok(conn)
     }
@@ -110,6 +110,53 @@ impl Connection {
             }
         }
         self.call("thread/read", params).await
+    }
+
+    async fn enqueue(&mut self, id: &str, message: &str) -> Result<Value> {
+        let mut bytes = [0; 16];
+        getrandom::fill(&mut bytes)
+            .map_err(|e| anyhow::anyhow!("generate queue message ID: {e}"))?;
+        let nonce = u128::from_be_bytes(bytes);
+        let reply = self
+            .call(
+                "thread/queue/add",
+                json!({
+                    "threadId":id, "clientUserMessageId":format!("mimepad-{nonce:032x}"),
+                    "input":[{"type":"text","text":message}]
+                }),
+            )
+            .await?;
+        let submission = reply["queuedSubmission"]["id"]
+            .as_str()
+            .context("missing Codex queue submission ID")?;
+        Ok(json!({"agent":"codex","thread_id":id,"queue_id":submission,"status":"queued"}))
+    }
+
+    async fn send_while_active(
+        &mut self,
+        id: &str,
+        message: &str,
+        queue: bool,
+        overrides: bool,
+    ) -> Result<Value> {
+        ensure!(
+            !overrides,
+            "Codex cannot change model or reasoning effort for an active turn or queued submission. Omit those options or send them after the turn finishes."
+        );
+        if queue {
+            return self.enqueue(id, message).await;
+        }
+        let history = self.read_thread(id, true).await?;
+        let turn = history["thread"]["turns"]
+            .as_array()
+            .and_then(|turns| turns.last())
+            .filter(|turn| turn["status"] == "inProgress")
+            .and_then(|turn| turn["id"].as_str())
+            .context("Codex active turn changed before steering. Retry send_to_thread.")?;
+        let reply = self.call("turn/steer", json!({"threadId":id, "expectedTurnId":turn, "input":[{"type":"text","text":message}]})).await?;
+        Ok(
+            json!({"agent":"codex","thread_id":id,"turn_id":reply["turnId"].as_str().context("missing Codex steered turn ID")?,"status":"steered"}),
+        )
     }
 
     async fn resolve_model(
@@ -260,6 +307,7 @@ impl Codex {
         message: String,
         model: Option<String>,
         effort: Option<&str>,
+        queue: bool,
     ) -> Result<Value> {
         ensure!(
             !message.trim().is_empty(),
@@ -269,10 +317,11 @@ impl Codex {
         let _submit = self.submit.lock().await;
         let provider = if let Some(id) = &thread {
             let meta = conn.read_thread(id, false).await?;
-            ensure!(
-                meta["thread"]["status"]["type"] != "active",
-                "thread_busy: {id}"
-            );
+            if meta["thread"]["status"]["type"] == "active" {
+                return conn
+                    .send_while_active(id, &message, queue, model.is_some() || effort.is_some())
+                    .await;
+            }
             meta["thread"]["modelProvider"].as_str().map(str::to_owned)
         } else {
             None
@@ -297,10 +346,14 @@ impl Codex {
         let id = session["thread"]["id"]
             .as_str()
             .context("missing Codex thread ID")?;
-        ensure!(
-            session["thread"]["status"]["type"] != "active",
-            "thread_busy: {id}"
-        );
+        if session["thread"]["status"]["type"] == "active" {
+            return conn
+                .send_while_active(id, &message, queue, model.is_some() || effort.is_some())
+                .await;
+        }
+        if queue && model.is_none() && effort.is_none() {
+            return conn.enqueue(id, &message).await;
+        }
         if thread.is_none()
             && let Some(requested) = &model
         {

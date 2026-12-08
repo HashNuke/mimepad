@@ -9,7 +9,7 @@ An MCP client with the `agents` grant can hand a task to OpenCode in a named che
 | `create_thread` | Require `agent: "opencode"`, a project name, and a nonblank initial message. Resolve the project under the configured `projects_dir`, create a session at that absolute directory, and submit its first prompt. Return the session and accepted user-message IDs. |
 | `list_threads` | List sessions known to the service, including existing sessions. Optionally pass `project` to filter by working directory. Repeat the filter with the returned cursor for the next page. |
 | `read_thread` | Require `project` and check its resolved directory against the saved session before reading history. Return the session directory, model, status, outcome, and chronological message history grouped into turns. |
-| `send_to_thread` | Address the existing session by ID. Submit a message in its saved workspace, optionally selecting a model or reasoning effort. Report a busy session to the caller. |
+| `send_to_thread` | Address the existing session by ID. Submit a message in its saved workspace, optionally selecting a model or reasoning effort. Steer by default, or pass `queue: true` to wait for the current work to finish. |
 
 The optional `model` is a string on creation and follow-up. A bare name selects the `opencode-go` provider. An explicit provider is preserved, including model IDs that themselves contain slashes. Omitting the entire argument leaves model selection to the session. [OpenCode Go](https://opencode.ai/docs/console/go/)
 

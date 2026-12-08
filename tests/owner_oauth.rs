@@ -351,13 +351,16 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .as_str()
             .replace("scope=notes", "scope=notes+agents"),
     )?;
-    let html = http.get(combined.clone()).send().await?.text().await?;
+    let html = http.get(request.clone()).send().await?.text().await?;
     for label in ["Notes", "Agents"] {
-        assert!(html.contains(&format!("> {label}</label>")));
+        assert!(html.contains(&format!(
+            r#"name="{}" value="allow"> {label}</label>"#,
+            label.to_lowercase()
+        )));
     }
     for (url, choices, expected) in [
         (combined.clone(), vec![], None),
-        (request.clone(), vec!["agents"], None),
+        (request.clone(), vec!["agents"], Some("agents")),
         (combined.clone(), vec!["notes"], Some("notes")),
         (combined.clone(), vec!["agents"], Some("agents")),
         (unscoped.clone(), vec!["agents"], Some("agents")),
@@ -378,7 +381,17 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         };
         let location = Url::parse(response.headers()["location"].to_str()?)?;
         let code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
-        let tokens = redeem(&code, &verifier)
+        // A client may repeat its original request at code exchange.
+        let tokens = http
+            .post(token)
+            .form(&[
+                ("grant_type", "authorization_code"),
+                ("client_id", client_id.as_str()),
+                ("code", code.as_ref()),
+                ("code_verifier", verifier.as_str()),
+                ("redirect_uri", callback),
+                ("scope", "notes"),
+            ])
             .send()
             .await?
             .error_for_status()?
