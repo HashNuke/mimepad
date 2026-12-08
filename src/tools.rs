@@ -93,6 +93,8 @@ struct CreateThread {
     message: String,
     /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
     model: Option<String>,
+    /// Reasoning level supported by the selected model, e.g. high. Omit for the backend default.
+    reasoning_effort: Option<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -129,6 +131,15 @@ fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathB
         "expected an existing project directory inside projects_dir"
     );
     Ok(dir)
+}
+
+fn coding_tool_meta() -> rmcp::model::MetaObject {
+    let mut meta = rmcp::model::MetaObject::new();
+    meta.insert(
+        "securitySchemes".into(),
+        json!([{"type":"oauth2","scopes":["notes","coding"]}]),
+    );
+    meta
 }
 
 async fn thread_result<F: Future<Output = anyhow::Result<Value>>>(
@@ -188,6 +199,7 @@ impl NotesServer {
     }
 
     #[tool(
+        meta = coding_tool_meta(),
         description = "List local coding-agent threads. Use agent codex or opencode and optionally a cursor returned by the previous page.",
         annotations(read_only_hint = true)
     )]
@@ -211,6 +223,7 @@ impl NotesServer {
     }
 
     #[tool(
+        meta = coding_tool_meta(),
         description = "Read a coding-agent thread with its turns and items in chronological order.",
         annotations(read_only_hint = true)
     )]
@@ -230,6 +243,7 @@ impl NotesServer {
     }
 
     #[tool(
+        meta = coding_tool_meta(),
         description = "Start a coding-agent thread in a named project with an initial message and an optional model. Returns when the first turn is accepted."
     )]
     async fn create_thread(
@@ -239,11 +253,33 @@ impl NotesServer {
     ) -> Result<CallToolResult, String> {
         thread_result(parts, &p.agent, |agent| async move {
             let cwd = project_directory(self.projects_dir.as_deref(), &p.project)?;
+            ensure!(
+                p.reasoning_effort
+                    .as_deref()
+                    .is_none_or(|v| !v.trim().is_empty()),
+                "reasoning_effort cannot be blank"
+            );
             match agent {
-                Agent::Codex => self.codex.start(None, Some(&cwd), p.message, p.model).await,
+                Agent::Codex => {
+                    self.codex
+                        .start(
+                            None,
+                            Some(&cwd),
+                            p.message,
+                            p.model,
+                            p.reasoning_effort.as_deref(),
+                        )
+                        .await
+                }
                 Agent::OpenCode => {
                     self.opencode
-                        .start(None, Some(&cwd), &p.message, p.model.as_deref())
+                        .start(
+                            None,
+                            Some(&cwd),
+                            &p.message,
+                            p.model.as_deref(),
+                            p.reasoning_effort.as_deref(),
+                        )
                         .await
                 }
             }
@@ -252,6 +288,7 @@ impl NotesServer {
     }
 
     #[tool(
+        meta = coding_tool_meta(),
         description = "Send a follow-up message to an idle coding-agent thread. An optional model changes the model for this and subsequent turns."
     )]
     async fn post_to_thread(
@@ -263,12 +300,18 @@ impl NotesServer {
             match agent {
                 Agent::Codex => {
                     self.codex
-                        .start(Some(p.thread_id), None, p.message, p.model)
+                        .start(Some(p.thread_id), None, p.message, p.model, None)
                         .await
                 }
                 Agent::OpenCode => {
                     self.opencode
-                        .start(Some(&p.thread_id), None, &p.message, p.model.as_deref())
+                        .start(
+                            Some(&p.thread_id),
+                            None,
+                            &p.message,
+                            p.model.as_deref(),
+                            None,
+                        )
                         .await
                 }
             }

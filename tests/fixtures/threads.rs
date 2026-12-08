@@ -56,7 +56,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let model_list = (
         "model/list",
         json!({}),
-        json!({"data":[{"id":"id-a","model":"model-a"},{"model":"model-b"}]}),
+        json!({"data":[{"id":"id-a","model":"model-a","supportedReasoningEfforts":[{"reasoningEffort":"high"}]},{"model":"model-b"}]}),
     );
     let input = |text| json!([{"type":"text","text":text}]);
     let accepted = json!({"turn":{"id":"turn-1","status":"inProgress"}});
@@ -88,6 +88,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
             json!({"thread":{"id":id,"cwd":"/different"}}),
         )],
         vec![model_list.clone()],
+        vec![model_list.clone()],
         vec![
             model_list.clone(),
             (
@@ -97,7 +98,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
             ),
             (
                 "turn/start",
-                json!({"threadId":id,"model":"model-a","input":input("initial")}),
+                json!({"threadId":id,"model":"model-a","effort":"high","input":input("initial")}),
                 accepted.clone(),
             ),
         ],
@@ -179,13 +180,14 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
         json!({"agent":"codex","project":"sample","message":"  "}),
         json!({"agent":"claude","project":"sample","message":"hello"}),
         json!({"agent":"codex","project":"sample","model":"unknown","message":"hello"}),
+        json!({"agent":"codex","project":"sample","model":"id-a","message":"hello","reasoning_effort":"unsupported"}),
     ] {
         assert!(call(client, "create_thread", args).await.is_err());
     }
     let created = call(
         client,
         "create_thread",
-        json!({"agent":"codex","model":"id-a","message":"initial","project":"sample"}),
+        json!({"agent":"codex","model":"id-a","reasoning_effort":"high","message":"initial","project":"sample"}),
     )
     .await?;
     assert_eq!(created["thread_id"], id);

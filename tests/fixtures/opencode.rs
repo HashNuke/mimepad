@@ -30,11 +30,11 @@ pub async fn exercise(
     let messages = received.clone();
     let router=Router::new().route("/api/model",get(async move |Query(q):Query<HashMap<String,String>>| {
         assert_eq!(q["location[directory]"],model_dir);
-        Json(json!({"data":[{"enabled":true,"providerID":"opencode-go","id":"fixture"},{"enabled":true,"providerID":"other","id":"acme/model"}]}))
-    })).route("/api/session",post(async move |headers:HeaderMap,Json(body):Json<Value>|{
+        Json(json!({"data":[{"enabled":true,"providerID":"opencode-go","id":"fixture","variants":[{"id":"high"}]},{"enabled":true,"providerID":"other","id":"acme/model"}]}))
+    })).route("/api/model/default",get(async ||Json(json!({"data":{"id":"fixture","providerID":"opencode-go"}})))).route("/api/session",post(async move |headers:HeaderMap,Json(body):Json<Value>|{
         assert_eq!(headers["authorization"],"Basic b3BlbmNvZGU6ZGVtbw==");
         assert_eq!(body["location"]["directory"],dir);
-        assert_eq!(body["model"],json!({"providerID":"opencode-go","id":"fixture"}));
+        assert_eq!(body["model"],json!({"providerID":"opencode-go","id":"fixture","variant":"high"}));
         Json(json!({"data":create_session}))
     }).get(async move |Query(q):Query<HashMap<String,String>>| {
         if q.contains_key("cursor") { assert_eq!(q["cursor"],"opaque"); assert_eq!(q["directory"],list_session["location"]["directory"].as_str().unwrap()); } else { assert!(!q.contains_key("directory")); }
@@ -62,7 +62,7 @@ pub async fn exercise(
         json!({"url":format!("http://{}",socket.local_addr()?),"password":"demo"}).to_string(),
     )?;
     let task = tokio::spawn(async move { axum::serve(socket, router).await.unwrap() });
-    let args = json!({"agent":"opencode","project":"sample","model":"fixture","message":"first"});
+    let args = json!({"agent":"opencode","project":"sample","model":"fixture","reasoning_effort":"high","message":"first"});
     for project in [
         "../sample",
         "/tmp",
@@ -93,6 +93,19 @@ pub async fn exercise(
         .await
         .is_err()
     );
+    let mut invalid = args.clone();
+    invalid["reasoning_effort"] = json!("invalid");
+    assert!(
+        call(client, "create_thread", invalid)
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("unsupported reasoning_effort")
+    );
+    let mut default_model = args.clone();
+    default_model.as_object_mut().unwrap().remove("model");
+    default_model["message"] = json!("default");
+    call(client, "create_thread", default_model).await?;
     let created = call(client, "create_thread", args).await?;
     assert_eq!(created["thread_id"], "ses_sample");
     assert_eq!(created["model"], "opencode-go/fixture");
@@ -135,7 +148,7 @@ pub async fn exercise(
     assert_eq!(read["turns"][0]["items"][1]["content"][0]["text"], "reply");
     let posted=call(client,"post_to_thread",json!({"agent":"opencode","thread_id":"ses_sample","model":"other/acme/model","message":"second"})).await?;
     assert_eq!(posted["model"], "other/acme/model");
-    assert_eq!(*received.lock().unwrap(), ["first", "second"]);
+    assert_eq!(*received.lock().unwrap(), ["default", "first", "second"]);
     task.abort();
     Ok(())
 }

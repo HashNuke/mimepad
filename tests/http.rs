@@ -214,6 +214,18 @@ async fn authenticated_note_workflow() -> Result<()> {
         ))
         .await?;
     let tools = coding.list_all_tools().await?;
+    for name in [
+        "list_threads",
+        "read_thread",
+        "create_thread",
+        "post_to_thread",
+    ] {
+        let tool = tools.iter().find(|t| t.name == name).unwrap();
+        assert_eq!(
+            tool.meta.as_ref().unwrap()["securitySchemes"],
+            json!([{"type":"oauth2","scopes":["notes","coding"]}])
+        );
+    }
     let create = tools.iter().find(|t| t.name == "create_thread").unwrap();
     assert!(
         create.input_schema["required"]

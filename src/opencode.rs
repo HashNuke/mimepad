@@ -35,7 +35,12 @@ struct Api<'a> {
 }
 
 impl Api<'_> {
-    async fn check_model(&self, directory: &str, model: &Value) -> Result<()> {
+    async fn check_model(
+        &self,
+        directory: &str,
+        model: &Value,
+        effort: Option<&str>,
+    ) -> Result<()> {
         // A newly opened directory can return an empty or partial provider catalog.
         for delay_ms in [0, 100, 250, 500, 1000, 1500] {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;
@@ -47,16 +52,25 @@ impl Api<'_> {
                     None,
                 )
                 .await?;
-            if catalog["data"]
+            if let Some(entry) = catalog["data"]
                 .as_array()
                 .context("invalid OpenCode model list")?
                 .iter()
-                .any(|entry| {
+                .find(|entry| {
                     entry["enabled"] == true
                         && entry["providerID"] == model["providerID"]
                         && entry["id"] == model["id"]
                 })
             {
+                if let Some(level) = effort {
+                    ensure!(
+                        entry["variants"]
+                            .as_array()
+                            .is_some_and(|variants| variants.iter().any(|v| v["id"] == level)),
+                        "unsupported reasoning_effort {level} for OpenCode model {}",
+                        model_name(model).unwrap_or_default()
+                    );
+                }
                 return Ok(());
             }
         }
@@ -289,12 +303,13 @@ impl OpenCode {
         cwd: Option<&Path>,
         message: &str,
         model: Option<&str>,
+        effort: Option<&str>,
     ) -> Result<Value> {
         ensure!(
             !message.trim().is_empty(),
             "message must contain non-whitespace text"
         );
-        let model = model.map(model_ref).transpose()?;
+        let mut model = model.map(model_ref).transpose()?;
         let api = self.api()?;
         let _submit = self.submit.lock().await;
         let mut session = if let Some(id) = thread {
@@ -317,11 +332,30 @@ impl OpenCode {
         } else {
             json!({"location":{"directory":cwd.context("OpenCode creation requires a project")?}})
         };
-        if let Some(model) = &model {
+        if effort.is_some() && model.is_none() {
             let dir = session["location"]["directory"]
                 .as_str()
                 .context("missing OpenCode project directory")?;
-            api.check_model(dir, model).await?;
+            let default = api
+                .request(
+                    Method::GET,
+                    &["model", "default"],
+                    &[("location[directory]", dir)],
+                    None,
+                )
+                .await?;
+            let name = model_name(&default["data"])
+                .context("no default OpenCode model for reasoning_effort")?;
+            model = Some(model_ref(&name)?);
+        }
+        if let Some(model) = &mut model {
+            let dir = session["location"]["directory"]
+                .as_str()
+                .context("missing OpenCode project directory")?;
+            api.check_model(dir, model, effort).await?;
+            if let Some(level) = effort {
+                model["variant"] = json!(level);
+            }
             if let Some(id) = thread {
                 api.request(
                     Method::POST,

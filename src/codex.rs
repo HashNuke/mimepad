@@ -112,7 +112,12 @@ impl Connection {
         self.call("thread/read", params).await
     }
 
-    async fn resolve_model(&mut self, model: &str, provider: Option<&str>) -> Result<String> {
+    async fn resolve_model(
+        &mut self,
+        model: &str,
+        provider: Option<&str>,
+        effort: Option<&str>,
+    ) -> Result<String> {
         let mut cursor = Value::Null;
         loop {
             let page = self
@@ -125,6 +130,16 @@ impl Connection {
                 .iter()
                 .find(|entry| entry["id"] == model || entry["model"] == model)
             {
+                if let Some(level) = effort {
+                    ensure!(
+                        entry["supportedReasoningEfforts"]
+                            .as_array()
+                            .is_some_and(|levels| levels
+                                .iter()
+                                .any(|v| v["reasoningEffort"] == level)),
+                        "unsupported reasoning_effort {level} for Codex model {model}"
+                    );
+                }
                 return Ok(entry["model"]
                     .as_str()
                     .context("missing Codex model name")?
@@ -244,6 +259,7 @@ impl Codex {
         cwd: Option<&Path>,
         message: String,
         model: Option<String>,
+        effort: Option<&str>,
     ) -> Result<Value> {
         ensure!(
             !message.trim().is_empty(),
@@ -262,7 +278,10 @@ impl Codex {
             None
         };
         let model = match model {
-            Some(name) => Some(conn.resolve_model(&name, provider.as_deref()).await?),
+            Some(name) => Some(
+                conn.resolve_model(&name, provider.as_deref(), effort)
+                    .await?,
+            ),
             None => None,
         };
         let session = if let Some(id) = &thread {
@@ -293,6 +312,17 @@ impl Codex {
         let mut params = json!({"threadId":id,"input":[{"type":"text","text":message}]});
         if let Some(name) = &model {
             params["model"] = json!(name);
+        }
+        if let Some(level) = effort {
+            if model.is_none() {
+                let name = session["model"]
+                    .as_str()
+                    .context("missing default Codex model")?;
+                conn.resolve_model(name, session["modelProvider"].as_str(), Some(level))
+                    .await
+                    .with_context(|| format!("selecting effort for thread {id}"))?;
+            }
+            params["effort"] = json!(level);
         }
         let result = conn
             .call("turn/start", params)
