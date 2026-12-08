@@ -20,13 +20,13 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
 ### Manual setup
 
-1. Download the **Linux x86-64** or **macOS Apple Silicon** archive, extract it, and put the `mimepad` executable on your PATH. [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest)
-
-   Or install with Cargo:
+1. Install MimePad from [crates.io](https://crates.io/crates/mimepad) with Cargo:
 
    ```sh
-   cargo install --locked --git https://github.com/HashNuke/mimepad.git --tag v0.3.1 mimepad
+   cargo install --locked mimepad
    ```
+
+   Prebuilt binaries are also available for **Linux x86-64** and **macOS Apple Silicon**. Extract the archive and put the `mimepad` executable on your PATH. [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest)
 
 2. Run the setup wizard, set your owner password, and start the server:
 
