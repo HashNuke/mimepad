@@ -25,7 +25,7 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
    Or install with Cargo:
 
    ```sh
-   cargo install --locked --git https://github.com/HashNuke/mimepad.git --tag v0.3.0 mimepad
+   cargo install --locked --git https://github.com/HashNuke/mimepad.git --tag v0.3.1 mimepad
    ```
 
 2. Run the setup wizard, set your owner password, and start the server:

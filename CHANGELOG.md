@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-08
+
+- Refresh the README with a quick start, a copyable background-service setup prompt, and a concise overview of the MCP tools.
+
 ## 0.3.0 - 2026-12-08
 
 - Run `mimepad init` to configure the projects directory, data directory, and MCP URL. Existing configuration files are preserved.
