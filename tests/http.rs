@@ -83,8 +83,12 @@ async fn authenticated_note_workflow() -> Result<()> {
     fs::create_dir_all(&config_dir)?;
     let projects = isolated.path().join("projects");
     let project = projects.join("sample");
+    let nested = "vxpipe-repos/vxpipe";
+    let nested_project = projects.join(nested);
     fs::create_dir_all(&project)?;
+    fs::create_dir_all(&nested_project)?;
     std::os::unix::fs::symlink(&checkout, projects.join("outside"))?;
+    std::os::unix::fs::symlink(&nested_project, checkout.join("back-inside"))?;
     let service_file = isolated.path().join("service.json");
     let codex_socket = isolated.path().join("codex.sock");
     fs::write(
@@ -258,7 +262,39 @@ async fn authenticated_note_workflow() -> Result<()> {
         .unwrap_err();
         assert!(err.to_string().contains("project"), "{err}");
     }
-    threads::exercise(&codex_socket, &coding, &project).await?;
+    let project = project.canonicalize()?;
+    threads::exercise(
+        &codex_socket,
+        &coding,
+        nested,
+        &nested_project.canonicalize()?,
+        &project,
+    )
+    .await?;
+    for (invalid, expected) in [
+        (nested_project.to_str().unwrap(), "relative directory path"),
+        ("vxpipe-repos/../sample", "relative directory path"),
+        ("outside/work", "inside projects_dir"),
+        ("outside/back-inside", "inside projects_dir"),
+    ] {
+        for (name, args) in [
+            (
+                "create_thread",
+                json!({"agent":"codex","project":invalid,"message":"start"}),
+            ),
+            ("list_threads", json!({"agent":"codex","project":invalid})),
+            (
+                "read_thread",
+                json!({"agent":"codex","project":invalid,"thread_id":"existing"}),
+            ),
+        ] {
+            let err = call(&coding, name, args).await.unwrap_err();
+            assert!(
+                err.to_string().contains(expected),
+                "{name} {invalid}: {err}"
+            );
+        }
+    }
     opencode::exercise(&service_file, &project, &coding).await?;
     let meeting = call(
         &client,

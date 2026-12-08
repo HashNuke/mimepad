@@ -52,7 +52,13 @@ async fn serve(listener: UnixListener, scripts: Vec<Vec<Step>>) -> Result<()> {
     Ok(())
 }
 
-pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) -> Result<()> {
+pub async fn exercise(
+    socket: &Path,
+    client: &Peer<RoleClient>,
+    project_path: &str,
+    project: &Path,
+    single_project: &Path,
+) -> Result<()> {
     let listener = UnixListener::bind(socket)?;
     let id = "existing";
     let thread = json!({"id":id,"cwd":project,"name":"External thread","status":{"type":"idle"}});
@@ -107,10 +113,14 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
             ),
         ],
         vec![
-            ("thread/start", json!({"model":null}), meta.clone()),
+            (
+                "thread/start",
+                json!({"model":null,"cwd":single_project}),
+                json!({"thread":{"id":"single","cwd":single_project},"model":"model-a"}),
+            ),
             (
                 "turn/start",
-                json!({"threadId":id,"input":input("default")}),
+                json!({"threadId":"single","input":input("default")}),
                 accepted.clone(),
             ),
         ],
@@ -186,12 +196,12 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let list = call(
         client,
         "list_threads",
-        json!({"agent":"codex","cursor":"page-token","project":"sample"}),
+        json!({"agent":"codex","cursor":"page-token","project":project_path}),
     )
     .await?;
     assert_eq!(list["threads"][0]["thread_id"], id);
     assert_eq!(list["next_cursor"], "more");
-    let existing = json!({"agent":"codex","thread_id":id,"project":"sample"});
+    let existing = json!({"agent":"codex","thread_id":id,"project":project_path});
     assert_eq!(
         call(client, "read_thread", existing.clone()).await?["turns"],
         json!([first, second])
@@ -215,7 +225,7 @@ pub async fn exercise(socket: &Path, client: &Peer<RoleClient>, project: &Path) 
     let created = call(
         client,
         "create_thread",
-        json!({"agent":"codex","model":"id-a","reasoning_effort":"high","message":"initial","project":"sample"}),
+        json!({"agent":"codex","model":"id-a","reasoning_effort":"high","message":"initial","project":project_path}),
     )
     .await?;
     assert_eq!(created["thread_id"], id);

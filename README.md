@@ -73,7 +73,7 @@ For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It d
 socket = "/absolute/path/to/app-server-control.sock"
 ```
 
-For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply the name of an existing directory immediately beneath it when creating a thread. For example, `project: "my-app"` with the following config selects `/home/malt/projects/my-app`. Both agents require a project for creation. Reading history requires the project name to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
+For project selection, put `projects_dir` at the **top level** of the Mimepad TOML, before any table headers. Supply an existing directory path relative to it, such as `my-app` or `vxpipe-repos/vxpipe`. With the following config, `project: "vxpipe-repos/vxpipe"` selects `/home/malt/projects/vxpipe-repos/vxpipe`. Both agents require a project for creation. Reading history requires the project path to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
 
 ```toml
 projects_dir = "/home/malt/projects"
@@ -90,7 +90,7 @@ OpenCode uses its running local v2 service. Mimepad reads the service address an
 
 Use `"agent":"codex"` or `"agent":"opencode"` on every call. For example, send `{"agent":"opencode","project":"my-app","message":"Summarize this repository’s tests.","model":"opencode-go/minimax-m4"}` to `create_thread`. The bare name `minimax-m4` selects the same OpenCode Go model. An explicit `provider/model-name` selects that provider. Omitting `model` uses OpenCode’s default on creation or the session’s current model on a follow-up. [OpenCode Go model names](https://opencode.ai/docs/console/go/)
 
-Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project name to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. On an active thread, `send_to_thread` steers by default. Pass `"queue":true` to deliver the message after current work finishes. Codex returns the active `turn_id` for steering and a `queue_id` for native queue admission. OpenCode returns its accepted message ID. Omit model and effort changes on active threads. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
+Both backends acknowledge submission before generation finishes. Pass the returned `thread_id`, `agent`, and the matching project path to `read_thread` to check the outcome. The backend stores the thread and its history. Unsupported agents, unavailable models, unknown IDs, and connection failures produce tool errors. On an active thread, `send_to_thread` steers by default. Pass `"queue":true` to deliver the message after current work finishes. Codex returns the active `turn_id` for steering and a `queue_id` for native queue admission. OpenCode returns its accepted message ID. Omit model and effort changes on active threads. Codex falls back to a full history read when its store cannot page live turns. Both integrations use the backend’s configured permissions.
 
 ## Test
 

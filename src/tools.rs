@@ -70,7 +70,7 @@ struct Edit {
 #[serde(deny_unknown_fields)]
 struct ListThreads {
     agent: String,
-    /// Limit results to the working directory of this named project.
+    /// Limit results to this project path relative to projects_dir.
     project: Option<String>,
     cursor: Option<String>,
 }
@@ -79,7 +79,7 @@ struct ListThreads {
 #[serde(deny_unknown_fields)]
 struct ReadThread {
     agent: String,
-    /// Project whose working directory owns this thread.
+    /// Project path relative to projects_dir matching the thread's working directory.
     project: String,
     thread_id: String,
 }
@@ -88,7 +88,7 @@ struct ReadThread {
 #[serde(deny_unknown_fields)]
 struct CreateThread {
     agent: String,
-    /// Existing project name under projects_dir. Required for every coding agent.
+    /// Existing project path relative to projects_dir, e.g. team/my-app. Required for every coding agent.
     project: String,
     message: String,
     /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
@@ -118,21 +118,31 @@ enum Agent {
 }
 
 fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathBuf> {
+    let components = project.split('/');
     ensure!(
         !project.trim().is_empty()
-            && Path::new(project).file_name() == Some(project.as_ref())
-            && !project.contains('\\'),
-        "project must be a single directory name"
+            && !project.contains('\\')
+            && components
+                .clone()
+                .all(|component| !matches!(component, "" | "." | "..")),
+        "project must be a relative directory path with no empty, '.' or '..' components"
     );
     let root = root.context("configure projects_dir in Mimepad to select a project")?;
     ensure!(root.is_absolute(), "projects_dir must be an absolute path");
     let root = root.canonicalize().context("resolve projects_dir")?;
-    let dir = root
-        .join(project)
-        .canonicalize()
-        .with_context(|| format!("resolve project {project}"))?;
+    let mut dir = root.clone();
+    for component in components {
+        dir = dir
+            .join(component)
+            .canonicalize()
+            .with_context(|| format!("resolve project {project}"))?;
+        ensure!(
+            dir.starts_with(&root),
+            "expected an existing project directory inside projects_dir"
+        );
+    }
     ensure!(
-        dir != root && dir.starts_with(&root) && dir.is_dir(),
+        dir != root && dir.is_dir(),
         "expected an existing project directory inside projects_dir"
     );
     Ok(dir)
@@ -261,7 +271,7 @@ impl NotesServer {
 
     #[tool(
         meta = tool_meta(crate::auth::AGENTS),
-        description = "Start a coding-agent thread in a named project with an initial message and an optional model. Returns when the first turn is accepted."
+        description = "Start a coding-agent thread in a project under projects_dir with an initial message and an optional model. Returns when the first turn is accepted."
     )]
     async fn create_thread(
         &self,
