@@ -2,6 +2,10 @@
 
 Mimepad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite assigns each note a unique integer ID and stores its title, text, and folder. Folders are flat.
 
+## Install
+
+Download the archive for your platform and `SHA256SUMS` from [GitHub Releases](https://github.com/HashNuke/mimepad/releases). Extract the `mimepad` binary into a directory on your PATH. To install from a source checkout, run `cargo install --locked --path .`.
+
 ## Run with built-in OAuth
 
 Create `$XDG_CONFIG_HOME/mimepad/config.toml` or use the default `~/.config/mimepad/config.toml` on Linux and macOS. Put your public HTTPS URL in the OAuth section.
@@ -95,3 +99,13 @@ Both backends acknowledge submission before generation finishes. Pass the return
 ## Test
 
 Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise empty database initialization, the note and coding-agent tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.
+
+## Releases
+
+Review changes on Fridays. Publish when there are user-facing changes and ship urgent fixes as needed. While Mimepad is at 0.x, use a patch bump for compatible fixes and a minor bump for new tools or breaking changes. Reserve 1.0.0 for a stable public tool and configuration contract.
+
+1. Run `bin/bump-version patch`, `minor`, or `major` with Python 3.11+. It updates the package in both Cargo.toml and Cargo.lock.
+2. Add a dated section at the top of CHANGELOG.md, such as `## 0.2.0 - 2026-12-08`. Commit the notes and version bump, then push to main.
+3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
+
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. A separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.

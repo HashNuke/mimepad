@@ -1,7 +1,9 @@
 [package]
 name = "mimepad"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
+description = "An MCP server for Markdown notes and local coding-agent threads"
+repository = "https://github.com/HashNuke/mimepad"
 
 [dependencies]
 anyhow = "1"
