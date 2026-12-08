@@ -114,6 +114,11 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert!(
         challenge.headers()["www-authenticate"]
             .to_str()?
+            .contains("scope=\"notes coding\"")
+    );
+    assert!(
+        challenge.headers()["www-authenticate"]
+            .to_str()?
             .contains("/.well-known/oauth-protected-resource/mcp")
     );
     let metadata: Value = http

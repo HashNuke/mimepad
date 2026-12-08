@@ -172,7 +172,7 @@ impl Guard {
 
     fn challenge(&self, status: StatusCode, error: &str) -> Response {
         let mut challenge = format!(
-            "Bearer resource_metadata=\"{}\", scope=\"{SCOPE}\"",
+            "Bearer resource_metadata=\"{}\", scope=\"{SCOPE} {CODING}\"",
             self.metadata_url
         );
         if !error.is_empty() {

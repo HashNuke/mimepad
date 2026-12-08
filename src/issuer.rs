@@ -286,6 +286,7 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 <body><main><h1>Allow access to Mimepad?</h1>
 <p>The client at <strong>{}</strong> is requesting permission to read and edit all notes in Mimepad. {}</p>
 <form method="post">
+{}
 <label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
@@ -293,6 +294,11 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
         escape(&q.client_id),
         if grant_scope(q.scope.as_deref()) == Some("notes coding") {
             "It can also read existing Codex and OpenCode conversations and instruct the local coding agent to perform work."
+        } else {
+            ""
+        },
+        if q.scope.is_none() {
+            r#"<p><label><input type="checkbox" name="coding" value="allow"> Also allow reading Codex and OpenCode threads and sending tasks to the local coding agents.</label></p>"#
         } else {
             ""
         }
@@ -314,6 +320,7 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 struct Decision {
     decision: String,
     owner_secret: Option<String>,
+    coding: Option<String>,
 }
 async fn consent(
     State(s): State<Issuer>,
@@ -353,6 +360,11 @@ async fn consent(
                 Ok(false) => return failure(StatusCode::FORBIDDEN, "access_denied"),
                 Err(_) => return unavailable(),
             }
+            let scope = if q.scope.is_none() && form.coding.as_deref() == Some("allow") {
+                Some("notes coding")
+            } else {
+                grant_scope(q.scope.as_deref())
+            };
             let code=s.database(move |db|{
                 let code=secret()?;
                 let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -361,7 +373,7 @@ async fn consent(
                     )", [])?;
                 tx.execute("INSERT INTO oauth_grants(client,resource,redirect,challenge,code_hash,scope,code_exp)
                     VALUES(?,?,?,?,?,?,unixepoch()+300)",
-                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),grant_scope(q.scope.as_deref())])?;
+                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),scope])?;
                 tx.commit()?;
                 Ok(code)
             }).await;

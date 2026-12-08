@@ -339,6 +339,44 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     );
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     assert_eq!(redeem(&fresh, &verifier).send().await?.status(), 400);
+    let mut unscoped = request.clone();
+    unscoped.set_query(None);
+    unscoped
+        .query_pairs_mut()
+        .extend_pairs(request.query_pairs().filter(|(k, _)| k != "scope"));
+    assert!(
+        http.get(unscoped.clone())
+            .send()
+            .await?
+            .text()
+            .await?
+            .contains("name=\"coding\"")
+    );
+    for (url, checkbox, expected) in [
+        (unscoped.clone(), "", "notes"),
+        (unscoped, "allow", "notes coding"),
+        (request.clone(), "allow", "notes"),
+    ] {
+        let response = http
+            .post(url)
+            .header("origin", &origin)
+            .form(&[
+                ("decision", "allow"),
+                ("owner_secret", OWNER),
+                ("coding", checkbox),
+            ])
+            .send()
+            .await?;
+        let location = Url::parse(response.headers()["location"].to_str()?)?;
+        let code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
+        let tokens = redeem(&code, &verifier)
+            .send()
+            .await?
+            .error_for_status()?
+            .json::<Value>()
+            .await?;
+        assert_eq!(tokens["scope"], expected);
+    }
     let coding_request = request
         .as_str()
         .replace("scope=notes", "scope=notes+coding");

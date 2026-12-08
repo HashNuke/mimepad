@@ -64,7 +64,7 @@ For example, search with `{"folder":"work","args":["-iF","draft the agenda"]}`. 
 
 ## Coding-agent threads
 
-Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Existing grants and requests that omit scope have `notes` access only. With an external issuer, grant both scopes and return them in token introspection.
+Mimepad can delegate work to an existing local Codex App Server or OpenCode v2 service. Authorize the MCP client with the combined OAuth scope `notes coding`. The built-in consent page explains the additional access to conversations and coding work. Reconnect a notes-only ChatGPT account to approve the coding grant. The initial bearer challenge requests `notes coding`. When a client omits the scope parameter, the owner can select coding access on the consent form. The unchecked default grants `notes`. An explicit notes-only request grants only notes access. With an external issuer, grant both scopes and return them in token introspection.
 
 For Codex, run Mimepad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the Mimepad config if needed. Existing threads retain their Codex workspace.
 
