@@ -12,6 +12,14 @@ Give your AI assistant a notebook it can use across chats and a way to send work
 
 ## Install and connect
 
+Copy this prompt into your coding agent to have it install MimePad and run it as a background service on your machine.
+
+```text
+Download mimepad from https://github.com/HashNuke/mimepad and set it up in this machine as a background service. Use Caddy to expose it to the world ONLY if the user confirms it.
+```
+
+### Manual setup
+
 1. Download the **Linux x86-64** or **macOS Apple Silicon** archive, extract it, and put the `mimepad` executable on your PATH. [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest)
 
    Or install with Cargo:
