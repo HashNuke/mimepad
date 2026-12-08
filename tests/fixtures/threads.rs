@@ -1,0 +1,231 @@
+use super::call;
+use anyhow::{Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use rmcp::{Peer, RoleClient};
+use serde_json::{Value, json};
+use std::path::Path;
+use tokio::net::UnixListener;
+use tokio_tungstenite::{accept_async, tungstenite::Message};
+
+type Step = (&'static str, Value, Value);
+
+// One script per client connection. Check request arguments before replying.
+async fn serve(listener: UnixListener, scripts: Vec<Vec<Step>>) -> Result<()> {
+    for script in scripts {
+        let (socket, _) = listener.accept().await?;
+        let mut ws = accept_async(socket).await?;
+        let init = ("initialize", json!({}), json!({}));
+        for (method, args, response) in std::iter::once(init).chain(script) {
+            let frame = ws.next().await.context("connection closed early")??;
+            let rpc: Value = serde_json::from_str(frame.to_text()?)?;
+            assert_eq!(rpc["method"], method);
+            for (key, value) in args.as_object().unwrap() {
+                assert_eq!(&rpc["params"][key], value, "{method}.{key}");
+            }
+            let mut reply = json!({"id":rpc["id"]});
+            if let Some(error) = response.get("error") {
+                reply["error"] = error.clone();
+            } else {
+                reply["result"] = response;
+            }
+            ws.send(Message::text(reply.to_string())).await?;
+            if method == "initialize" {
+                let frame = ws.next().await.unwrap()?;
+                assert_eq!(
+                    serde_json::from_str::<Value>(frame.to_text()?)?["method"],
+                    "initialized"
+                );
+            }
+            if method == "turn/start" {
+                ws.send(Message::text(
+                    json!({"method":"turn/completed","params":{"turn":{"id":"turn-1"}}})
+                        .to_string(),
+                ))
+                .await?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn exercise(socket: &Path, client: &Peer<RoleClient>) -> Result<()> {
+    let listener = UnixListener::bind(socket)?;
+    let id = "existing";
+    let thread = json!({"id":id,"name":"External thread","status":{"type":"idle"}});
+    let meta = json!({"thread":thread,"model":"model-a"});
+    let model_list = (
+        "model/list",
+        json!({}),
+        json!({"data":[{"id":"id-a","model":"model-a"},{"model":"model-b"}]}),
+    );
+    let input = |text| json!([{"type":"text","text":text}]);
+    let accepted = json!({"turn":{"id":"turn-1","status":"inProgress"}});
+    let first = json!({"id":"one","items":[{"type":"userMessage","content":input("first")}]});
+    let second = json!({"id":"two","items":[{"type":"agentMessage","text":"second"}]});
+    let read = ("thread/read", json!({"threadId":id}), meta.clone());
+    let scripts = vec![
+        vec![(
+            "thread/list",
+            json!({"cursor":"page-token"}),
+            json!({"data":[thread],"nextCursor":"more"}),
+        )],
+        vec![
+            read.clone(),
+            (
+                "thread/turns/list",
+                json!({"cursor":null,"sortDirection":"asc","itemsView":"full"}),
+                json!({"data":[first],"nextCursor":"next"}),
+            ),
+            (
+                "thread/turns/list",
+                json!({"cursor":"next"}),
+                json!({"data":[second]}),
+            ),
+        ],
+        vec![model_list.clone()],
+        vec![
+            model_list.clone(),
+            ("thread/start", json!({"model":"model-a"}), meta.clone()),
+            (
+                "turn/start",
+                json!({"threadId":id,"model":"model-a","input":input("initial")}),
+                accepted.clone(),
+            ),
+        ],
+        vec![
+            ("thread/start", json!({"model":null}), meta.clone()),
+            (
+                "turn/start",
+                json!({"threadId":id,"input":input("default")}),
+                accepted.clone(),
+            ),
+        ],
+        vec![
+            read.clone(),
+            model_list,
+            ("thread/resume", json!({"threadId":id}), meta.clone()),
+            (
+                "turn/start",
+                json!({"threadId":id,"model":"model-b","input":input("follow")}),
+                accepted,
+            ),
+        ],
+        vec![(
+            "thread/read",
+            json!({"threadId":id}),
+            json!({"thread":{"id":id,"status":{"type":"active"}}}),
+        )],
+        vec![(
+            "thread/read",
+            json!({"threadId":"unknown"}),
+            json!({"error":{"message":"unknown thread"}}),
+        )],
+        vec![
+            (
+                "thread/read",
+                json!({"threadId":id}),
+                json!({"error":{"message":"rollout file is empty"}}),
+            ),
+            read,
+            (
+                "thread/turns/list",
+                json!({}),
+                json!({"error":{"message":"list_turns is not supported yet"}}),
+            ),
+            (
+                "thread/read",
+                json!({"includeTurns":true}),
+                json!({"error":{"message":"list_turns is not supported yet"}}),
+            ),
+            (
+                "thread/read",
+                json!({"includeTurns":true}),
+                json!({"thread":{"id":id,"turns":[first]}}),
+            ),
+        ],
+    ];
+    let server = tokio::spawn(serve(listener, scripts));
+    let list = call(
+        client,
+        "list_threads",
+        json!({"agent":"codex","cursor":"page-token"}),
+    )
+    .await?;
+    assert_eq!(list["threads"][0]["thread_id"], id);
+    assert_eq!(list["next_cursor"], "more");
+    let existing = json!({"agent":"codex","thread_id":id});
+    assert_eq!(
+        call(client, "read_thread", existing.clone()).await?["turns"],
+        json!([first, second])
+    );
+    for args in [
+        json!({"agent":"codex"}),
+        json!({"agent":"codex","message":"  "}),
+        json!({"agent":"claude","message":"hello"}),
+        json!({"agent":"codex","model":"unknown","message":"hello"}),
+    ] {
+        assert!(call(client, "create_thread", args).await.is_err());
+    }
+    let created = call(
+        client,
+        "create_thread",
+        json!({"agent":"codex","model":"id-a","message":"initial"}),
+    )
+    .await?;
+    assert_eq!(created["thread_id"], id);
+    assert_eq!(created["turn_id"], "turn-1");
+    assert_eq!(created["model"], "model-a");
+    assert_eq!(
+        call(
+            client,
+            "create_thread",
+            json!({"agent":"codex","message":"default"})
+        )
+        .await?["model"],
+        "model-a"
+    );
+    assert_eq!(
+        call(
+            client,
+            "post_to_thread",
+            json!({"agent":"codex","thread_id":id,"model":"model-b","message":"follow"})
+        )
+        .await?["model"],
+        "model-b"
+    );
+    assert!(
+        call(
+            client,
+            "post_to_thread",
+            json!({"agent":"codex","thread_id":id,"message":"busy"})
+        )
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("thread_busy")
+    );
+    assert!(
+        call(
+            client,
+            "read_thread",
+            json!({"agent":"codex","thread_id":"unknown"})
+        )
+        .await
+        .unwrap_err()
+        .to_string()
+        .contains("unknown thread")
+    );
+    assert_eq!(
+        call(client, "read_thread", existing).await?["turns"],
+        json!([first])
+    );
+    server.await??;
+    assert!(
+        call(client, "list_threads", json!({"agent":"codex"}))
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("connect to Codex daemon")
+    );
+    Ok(())
+}

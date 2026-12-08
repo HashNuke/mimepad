@@ -1,3 +1,5 @@
+#[path = "fixtures/threads.rs"]
+mod threads;
 use anyhow::{Result, bail};
 use axum::{Form, Json, Router, http::HeaderMap, routing::post};
 use rmcp::{
@@ -59,6 +61,9 @@ async fn authenticated_note_workflow() -> Result<()> {
             async move |headers: HeaderMap, Form(fields): Form<HashMap<String, String>>| {
                 assert_eq!(headers["authorization"], "Basic dGVzdDpzZWNyZXQ=");
                 let claims = match fields["token"].as_str() {
+                    "coding" => {
+                        json!({"active":true,"aud":[public_resource],"scope":"notes coding"})
+                    }
                     "valid" => json!({"active":true,"aud":[public_resource],"scope":"notes"}),
                     "expired" => {
                         json!({"active":true,"aud":public_resource,"scope":"notes","exp":1})
@@ -74,10 +79,11 @@ async fn authenticated_note_workflow() -> Result<()> {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     let config_dir = isolated.path().join("config/mimepad");
     fs::create_dir_all(&config_dir)?;
+    let codex_socket = isolated.path().join("codex.sock");
     fs::write(
         config_dir.join("config.toml"),
         format!(
-            "repository_path = {:?}\nlisten = '127.0.0.1:0'\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
+            "repository_path = {:?}\nlisten = '127.0.0.1:0'\n[codex]\nsocket={codex_socket:?}\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
             checkout
         ),
     )?;
@@ -129,8 +135,8 @@ async fn authenticated_note_workflow() -> Result<()> {
     let tunnel = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(tunnel_config))
         .await?;
-    assert_eq!(tunnel.list_all_tools().await?.len(), 7);
-    let config = StreamableHttpClientTransportConfig::with_uri(url)
+    assert_eq!(tunnel.list_all_tools().await?.len(), 11);
+    let config = StreamableHttpClientTransportConfig::with_uri(url.clone())
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
     let client = ClientConfig::default()
@@ -148,10 +154,14 @@ async fn authenticated_note_workflow() -> Result<()> {
         [
             "create_folder",
             "create_note",
+            "create_thread",
             "edit_note",
             "grep_notes",
             "list_folders",
+            "list_threads",
+            "post_to_thread",
             "read_note",
+            "read_thread",
             "search_folders"
         ]
     );
@@ -159,6 +169,37 @@ async fn authenticated_note_workflow() -> Result<()> {
         call(&client, "list_folders", json!({})).await?["folders"],
         json!([])
     );
+    for (name, args) in [
+        ("list_threads", json!({"agent":"codex"})),
+        (
+            "read_thread",
+            json!({"agent":"codex","thread_id":"existing"}),
+        ),
+        (
+            "post_to_thread",
+            json!({"agent":"codex","thread_id":"existing","message":"follow"}),
+        ),
+        ("create_thread", json!({"agent":"codex","message":"start"})),
+    ] {
+        let denied = client
+            .call_tool(
+                CallToolRequestParams::new(name).with_arguments(serde_json::from_value(args)?),
+            )
+            .await?;
+        assert_eq!(denied.is_error, Some(true));
+        assert!(
+            denied.meta.unwrap()["mcp/www_authenticate"][0]
+                .as_str()
+                .unwrap()
+                .contains("scope=\"notes coding\"")
+        );
+    }
+    let coding = ClientConfig::default()
+        .serve(StreamableHttpClientTransport::from_config(
+            StreamableHttpClientTransportConfig::with_uri(url).auth_header("coding"),
+        ))
+        .await?;
+    threads::exercise(&codex_socket, &coding).await?;
     let meeting = call(
         &client,
         "create_note",

@@ -146,18 +146,20 @@ impl Issuer {
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || f(&mut repo.connect()?)).await?
     }
-    pub async fn accepts(&self, token: String) -> Result<bool> {
+    pub async fn accepts(&self, token: String) -> Result<Option<String>> {
         let resource = self.resource.clone();
         let client = self.metadata_url.clone();
         self.database(move |db| {
-            let valid = db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM oauth_tokens t
+            let valid = db
+                .query_row(
+                    "SELECT g.scope FROM oauth_tokens t
                  JOIN oauth_grants g ON g.id=t.grant_id
                  WHERE t.hash=? AND t.kind='access' AND t.expires>unixepoch()
-                   AND g.resource=?2 AND (?3 IS NULL OR g.client=?3))",
-                params![hash(&token), resource, client],
-                |row| row.get(0),
-            )?;
+                   AND g.resource=?2 AND (?3 IS NULL OR g.client=?3)",
+                    params![hash(&token), resource, client],
+                    |row| row.get(0),
+                )
+                .optional()?;
             Ok(valid)
         })
         .await
@@ -171,7 +173,7 @@ async fn discovery(State(s): State<Issuer>) -> Json<Value> {
         "token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"],
         "client_id_metadata_document_supported":true,"authorization_response_iss_parameter_supported":true,
         "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
-        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes"]}),
+        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes",crate::auth::CODING]}),
     )
 }
 
@@ -210,10 +212,7 @@ impl Issuer {
                     .is_ok_and(|v| v.len() == 32),
             "expected code flow with S256"
         );
-        ensure!(
-            q.scope.as_deref().unwrap_or("notes") == "notes",
-            "unknown scope"
-        );
+        ensure!(grant_scope(q.scope.as_deref()).is_some(), "unknown scope");
         endpoint(&q.redirect_uri)?;
         let client = match &self.metadata_url {
             Some(_) => self.client.clone(),
@@ -263,6 +262,17 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
 }
+fn grant_scope(scope: Option<&str>) -> Option<&'static str> {
+    let scopes: Vec<_> = scope.unwrap_or("notes").split_ascii_whitespace().collect();
+    if scopes == ["notes"] {
+        Some("notes")
+    } else if scopes == ["notes", "coding"] || scopes == ["coding", "notes"] {
+        Some("notes coding")
+    } else {
+        None
+    }
+}
+
 async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Response {
     if s.valid_request(&q).await.is_err() {
         return bad("invalid_request");
@@ -273,14 +283,19 @@ async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Respons
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Authorize Mimepad</title></head>
-<body><main><h1>Allow access to your notes?</h1>
-<p>The client at <strong>{}</strong> is requesting permission to read and edit all notes in Mimepad.</p>
+<body><main><h1>Allow access to Mimepad?</h1>
+<p>The client at <strong>{}</strong> is requesting permission to read and edit all notes in Mimepad. {}</p>
 <form method="post">
 <label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
 </form></main></body></html>"#,
-        escape(&q.client_id)
+        escape(&q.client_id),
+        if grant_scope(q.scope.as_deref()) == Some("notes coding") {
+            "It can also read existing Codex conversations and instruct the local coding agent to perform work."
+        } else {
+            ""
+        }
     );
     (
         [
@@ -344,9 +359,9 @@ async fn consent(
                 tx.execute("DELETE FROM oauth_grants WHERE code_exp<=unixepoch() AND NOT EXISTS(
                         SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch()
                     )", [])?;
-                tx.execute("INSERT INTO oauth_grants(client,resource,redirect,challenge,code_hash,code_exp)
-                    VALUES(?,?,?,?,?,unixepoch()+300)",
-                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code)])?;
+                tx.execute("INSERT INTO oauth_grants(client,resource,redirect,challenge,code_hash,scope,code_exp)
+                    VALUES(?,?,?,?,?,?,unixepoch()+300)",
+                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),grant_scope(q.scope.as_deref())])?;
                 tx.commit()?;
                 Ok(code)
             }).await;
@@ -447,6 +462,14 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
         "DELETE FROM oauth_tokens WHERE grant_id=? AND expires<=unixepoch()",
         [grant],
     )?;
+    let scope: String = tx.query_row(
+        "SELECT scope FROM oauth_grants WHERE id=?",
+        [grant],
+        |row| row.get(0),
+    )?;
+    if form.scope.is_some() && grant_scope(form.scope.as_deref()) != Some(scope.as_str()) {
+        return Ok(None);
+    }
     let access = secret()?;
     let refresh = secret()?;
     for (token, kind, ttl) in [
@@ -460,7 +483,7 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
     }
     tx.commit()?;
     Ok(Some(
-        json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":"notes"}),
+        json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":scope}),
     ))
 }
 async fn token(State(s): State<Issuer>, Form(form): Form<Exchange>) -> Response {
@@ -479,7 +502,7 @@ async fn token(State(s): State<Issuer>, Form(form): Form<Exchange>) -> Response 
     if form.resource.as_ref().is_some_and(|r| r != &s.resource) {
         return bad("invalid_target");
     }
-    if form.scope.as_deref().is_some_and(|scope| scope != "notes") {
+    if grant_scope(form.scope.as_deref()).is_none() {
         return bad("invalid_scope");
     }
     let resource = s.resource.clone();

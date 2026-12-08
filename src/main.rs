@@ -1,4 +1,5 @@
 mod auth;
+mod codex;
 mod issuer;
 mod notes;
 mod password;
@@ -36,6 +37,8 @@ enum Command {
 struct Config {
     repository_path: Option<PathBuf>,
     listen: Option<SocketAddr>,
+    #[serde(default)]
+    codex: codex::Config,
     oauth: Option<auth::OAuth>,
 }
 
@@ -93,8 +96,9 @@ async fn main() -> Result<()> {
     if local_address.ip().is_loopback() {
         allowed_hosts.push(local_address.to_string());
     }
+    let codex = Arc::new(codex::Codex::new(config.codex));
     let server = StreamableHttpService::new(
-        move || Ok(tools::NotesServer::new(repo.clone())),
+        move || Ok(tools::NotesServer::new(repo.clone(), codex.clone())),
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .with_allowed_hosts(allowed_hosts)

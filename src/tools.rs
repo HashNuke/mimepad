@@ -1,4 +1,6 @@
-use crate::notes::Repository;
+use crate::{codex::Codex, notes::Repository};
+use axum::http::request::Parts;
+use rmcp::handler::server::tool::Extension;
 use rmcp::{
     ServerHandler,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
@@ -14,6 +16,7 @@ use std::sync::Arc;
 pub struct NotesServer {
     repo: Arc<Repository>,
     tool_router: ToolRouter<Self>,
+    codex: Arc<Codex>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -57,6 +60,66 @@ struct Edit {
     patch: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ListThreads {
+    agent: String,
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ReadThread {
+    agent: String,
+    thread_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CreateThread {
+    agent: String,
+    message: String,
+    model: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PostToThread {
+    agent: String,
+    thread_id: String,
+    message: String,
+    model: Option<String>,
+}
+
+async fn thread_result(
+    parts: Parts,
+    agent: &str,
+    action: impl Future<Output = anyhow::Result<Value>>,
+) -> Result<CallToolResult, String> {
+    use crate::auth::CodingAccess;
+    use rmcp::model::{ContentBlock, MetaObject};
+    match parts.extensions.get::<CodingAccess>() {
+        Some(CodingAccess::Granted) => (),
+        Some(CodingAccess::NeedsConsent(challenge)) => {
+            let mut result = CallToolResult::error(vec![ContentBlock::text(
+                "insufficient_scope: authorize Mimepad with notes coding",
+            )]);
+            let mut meta = MetaObject::new();
+            meta.insert("mcp/www_authenticate".into(), json!([challenge]));
+            result.meta = Some(meta);
+            return Ok(result);
+        }
+        None => return Err("missing coding authorization".into()),
+    }
+    if agent != "codex" {
+        return Err(format!("unsupported coding agent: {agent}"));
+    }
+    action
+        .await
+        .map(CallToolResult::structured)
+        .map_err(|e| format!("{e:#}"))
+}
+
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for NotesServer {
     fn get_info(&self) -> ServerConfig {
@@ -67,11 +130,63 @@ impl ServerHandler for NotesServer {
 
 #[tool_router]
 impl NotesServer {
-    pub fn new(repo: Arc<Repository>) -> Self {
+    pub fn new(repo: Arc<Repository>, codex: Arc<Codex>) -> Self {
         Self {
             repo,
+            codex,
             tool_router: Self::tool_router(),
         }
+    }
+
+    #[tool(
+        description = "List local coding-agent threads. Use agent codex and optionally a cursor returned by the previous page.",
+        annotations(read_only_hint = true)
+    )]
+    async fn list_threads(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ListThreads>,
+    ) -> Result<CallToolResult, String> {
+        thread_result(parts, &p.agent, self.codex.list(p.cursor)).await
+    }
+
+    #[tool(
+        description = "Read a coding-agent thread with its turns and items in chronological order.",
+        annotations(read_only_hint = true)
+    )]
+    async fn read_thread(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ReadThread>,
+    ) -> Result<CallToolResult, String> {
+        thread_result(parts, &p.agent, self.codex.read(&p.thread_id)).await
+    }
+
+    #[tool(
+        description = "Start a local Codex thread with an initial message and an optional model. Returns when the first turn is accepted."
+    )]
+    async fn create_thread(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<CreateThread>,
+    ) -> Result<CallToolResult, String> {
+        thread_result(parts, &p.agent, self.codex.start(None, p.message, p.model)).await
+    }
+
+    #[tool(
+        description = "Send a follow-up message to an idle Codex thread. An optional model changes the model for this and subsequent turns."
+    )]
+    async fn post_to_thread(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<PostToThread>,
+    ) -> Result<CallToolResult, String> {
+        thread_result(
+            parts,
+            &p.agent,
+            self.codex.start(Some(p.thread_id), p.message, p.model),
+        )
+        .await
     }
 
     async fn run(

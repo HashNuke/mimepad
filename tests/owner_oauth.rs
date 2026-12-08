@@ -220,6 +220,8 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         1
     );
     drop(first);
+    // Reopen the previous release's schema with an active access/refresh pair.
+    db.execute_batch("ALTER TABLE oauth_grants DROP COLUMN scope; PRAGMA user_version=5;")?;
     let enabled_config = fs::read_to_string(&config)?;
     let locked_config = enabled_config
         .lines()
@@ -277,12 +279,37 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         db.query_row("SELECT count(*) FROM folders", [], |r| r.get::<_, i64>(0))?,
         1
     );
+    let tool_request = json!({"name":"list_threads","arguments":{"agent":"other"}});
+    let denied = mcp(access, "tools/call", tool_request.clone())
+        .send()
+        .await?
+        .json::<Value>()
+        .await?;
+    assert_eq!(denied["result"]["isError"], true);
+    assert!(
+        denied["result"]["_meta"]["mcp/www_authenticate"][0]
+            .as_str()
+            .unwrap()
+            .contains("insufficient_scope")
+    );
+    let upgrade = http
+        .post(token)
+        .form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id.as_str()),
+            ("refresh_token", original_refresh),
+            ("scope", "notes coding"),
+        ])
+        .send()
+        .await?;
+    assert_eq!(upgrade.status(), 400);
     let rotated: Value = refresh(original_refresh)
         .send()
         .await?
         .error_for_status()?
         .json()
         .await?;
+    assert_eq!(rotated["scope"], "notes");
     assert_ne!(issued["refresh_token"], rotated["refresh_token"]);
     assert_eq!(refresh(original_refresh).send().await?.status(), 400);
     assert_eq!(
@@ -312,5 +339,53 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     );
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     assert_eq!(redeem(&fresh, &verifier).send().await?.status(), 400);
+    let coding_request = request
+        .as_str()
+        .replace("scope=notes", "scope=notes+coding");
+    assert!(
+        http.get(&coding_request)
+            .send()
+            .await?
+            .text()
+            .await?
+            .contains("instruct the local coding agent")
+    );
+    let approved = http
+        .post(&coding_request)
+        .header("origin", &origin)
+        .form(&[("decision", "allow"), ("owner_secret", OWNER)])
+        .send()
+        .await?;
+    let callback = Url::parse(approved.headers()["location"].to_str()?)?;
+    let code = callback.query_pairs().find(|(k, _)| k == "code").unwrap().1;
+    let both = redeem(&code, &verifier)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    assert_eq!(both["scope"], "notes coding");
+    let both = refresh(both["refresh_token"].as_str().unwrap())
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    assert_eq!(both["scope"], "notes coding");
+    let supported = mcp(
+        both["access_token"].as_str().unwrap(),
+        "tools/call",
+        tool_request,
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    assert!(
+        supported["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("unsupported coding agent")
+    );
     Ok(())
 }

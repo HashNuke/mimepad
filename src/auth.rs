@@ -44,6 +44,12 @@ enum Backend {
         id: String,
     },
 }
+#[derive(Clone)]
+pub enum CodingAccess {
+    Granted,
+    NeedsConsent(String),
+}
+pub const CODING: &str = "coding";
 const SCOPE: &str = "notes";
 
 pub(crate) fn endpoint(raw: &str) -> Result<Url> {
@@ -144,8 +150,24 @@ impl Guard {
     pub fn metadata(&self) -> Json<Value> {
         Json(
             json!({"resource":self.resource,"authorization_servers":[self.issuer],
-            "scopes_supported":[SCOPE],"bearer_methods_supported":["header"]}),
+            "scopes_supported":[SCOPE,CODING],"bearer_methods_supported":["header"]}),
         )
+    }
+
+    async fn dispatch(&self, mut req: Request, next: Next, scope: &str) -> Response {
+        if !scope.split_ascii_whitespace().any(|s| s == SCOPE) {
+            return self.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
+        }
+        let access = if scope.split_ascii_whitespace().any(|s| s == CODING) {
+            CodingAccess::Granted
+        } else {
+            CodingAccess::NeedsConsent(format!(
+                "Bearer resource_metadata=\"{}\", scope=\"notes coding\", error=\"insufficient_scope\"",
+                self.metadata_url
+            ))
+        };
+        req.extensions_mut().insert(access);
+        next.run(req).await
     }
 
     fn challenge(&self, status: StatusCode, error: &str) -> Response {
@@ -189,8 +211,8 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
         Backend::Locked => return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
         Backend::Builtin(local) => {
             return match local.accepts(token.to_owned()).await {
-                Ok(true) => next.run(req).await,
-                Ok(false) => guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
+                Ok(Some(scope)) => guard.dispatch(req, next, &scope).await,
+                Ok(None) => guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
                 Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             };
         }
@@ -237,13 +259,7 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
     {
         return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token");
     }
-    if !info
-        .scope
-        .unwrap_or_default()
-        .split_ascii_whitespace()
-        .any(|s| s == SCOPE)
-    {
-        return guard.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
-    }
-    next.run(req).await
+    guard
+        .dispatch(req, next, info.scope.as_deref().unwrap_or_default())
+        .await
 }

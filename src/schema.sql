@@ -1,5 +1,5 @@
 PRAGMA application_id=1296649537;
-PRAGMA user_version=5;
+PRAGMA user_version=6;
 
 CREATE TABLE folders (
     name TEXT PRIMARY KEY NOT NULL
@@ -19,6 +19,7 @@ CREATE TABLE oauth_grants (
     client TEXT NOT NULL,
     resource TEXT NOT NULL,
     redirect TEXT NOT NULL,
+    scope TEXT NOT NULL DEFAULT 'notes',
     challenge TEXT NOT NULL,
     code_hash TEXT NOT NULL UNIQUE,
     code_exp INTEGER NOT NULL,
