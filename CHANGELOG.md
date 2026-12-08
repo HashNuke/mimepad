@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-08
+
+- Run `mimepad init` to configure the projects directory, data directory, and MCP URL. Existing configuration files are preserved.
+- New installations store notes and OAuth grants in `~/.mimepad/mimepad.sqlite3`. Existing databases and explicit data directory settings continue to work.
+- Include the Apache 2.0 license and attribution notice in binary and source packages.
+
 ## 0.2.0 - 2026-12-08
 
 - Manage Markdown notes and flat folders over MCP, with SQLite storage and numeric note IDs.

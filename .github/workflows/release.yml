@@ -76,6 +76,18 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: |
+          version="${GITHUB_REF_NAME#v}"
+          archive="$RUNNER_TEMP/mimepad.crate"
+          url="https://static.crates.io/crates/mimepad/mimepad-$version.crate"
+          if curl --fail --silent --location "$url" --output "$archive"; then
+            published_commit=$(tar -xzOf "$archive" "mimepad-$version/.cargo_vcs_info.json" | jq -r .git.sha1)
+            if [[ "$published_commit" == "$(git rev-parse HEAD)" ]]; then
+              echo "MimePad $version is already published from this commit."
+              exit 0
+            fi
+            echo "::error::This crate version was published from another commit."
+            exit 1
+          fi
           if [[ -z "$CARGO_REGISTRY_TOKEN" ]]; then
             echo "::error::Set the CARGO_REGISTRY_TOKEN repository secret and rerun this job."
             exit 1

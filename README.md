@@ -4,10 +4,10 @@ MimePad serves Markdown notes over Streamable HTTP at `/mcp`. SQLite assigns eac
 
 ## Install
 
-To use the setup wizard described below, install from the repository with a current Rust toolchain. Cargo installs the executable in `~/.cargo/bin` by default.
+To install MimePad from crates.io with a current Rust toolchain, run the following commands. Cargo installs the executable in `~/.cargo/bin` by default.
 
 ```sh
-cargo install --locked --git https://github.com/HashNuke/mimepad.git mimepad
+cargo install --locked mimepad
 mimepad --help
 ```
 
