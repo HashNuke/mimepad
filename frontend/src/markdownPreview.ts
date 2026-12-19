@@ -106,6 +106,7 @@ function decorate(view: EditorView, resolve: ResolveImage) {
     to,
     enter(ref) {
       const { name, from: a, to: b, node } = ref;
+      if (name === "Table") return false;
       if (name.startsWith("ATXHeading") || name.startsWith("SetextHeading")) {
         ranges.push(
           Decoration.line({

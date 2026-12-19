@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -44,7 +44,9 @@ export const PreserveMarkdown: Story = {
     await expect(args.onChange).toHaveBeenLastCalledWith(
       original.replace("here", "only this"),
     );
-    await userEvent.click(c.getByRole("button", { name: /^(Source|Código)$/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
+    );
     await expect(EditorView.findFromDOM(c.getByRole("textbox"))).toBe(view);
     await expect(view.state.selection.main.head).toBe(from);
     await expect(args.onChange).toHaveBeenCalledTimes(1);
@@ -136,5 +138,83 @@ export const RetryImage: Story = {
       expect.stringContaining("![diagram.png](/api/attachments/3)"),
     );
     await expect(c.queryByRole("alert")).toBeNull();
+  },
+};
+
+const table = [
+  "| Project | Owner | Planned | Actual | Change | Rate | Total | Notes |",
+  "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+  "| **North** | Alex | 42 | 39 | -3 | 93% | 78 | A\\|B |",
+  "| South | | 10 | 10 | 0 | 100% | 20 | `user_id` |",
+].join("\r\n");
+export const Tables: Story = {
+  args: {
+    source: [table, "Totals", table, "~~~\nA | B\n---|---\n~~~"].join(
+      "\r\n\r\n",
+    ),
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const view = EditorView.findFromDOM(c.getByRole("textbox"))!;
+    const tables = await c.findAllByRole("table");
+    await expect(tables).toHaveLength(2);
+    const first = tables[0] as HTMLTableElement;
+    await expect(first.rows[1].cells[2]).toHaveStyle({ textAlign: "right" });
+    await expect(first.rows[1].cells[7]).toHaveTextContent("A|B");
+    await expect(first.rows[2].cells[1]).toBeEmptyDOMElement();
+    await expect(first.querySelector("strong")).toHaveTextContent("North");
+    await userEvent.click(first.rows[1].cells[2]);
+    await expect(view.state.selection.main.head).toBe(
+      view.state.doc.toString().indexOf("42"),
+    );
+    await expect(c.getAllByRole("table")).toHaveLength(1);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
+    );
+    await expect(c.queryByRole("table")).toBeNull();
+    await expect(args.onChange).not.toHaveBeenCalled();
+    await userEvent.click(
+      c.getByRole("button", {
+        pressed: true,
+        name: /Live preview|Vista previa/,
+      }),
+    );
+    await waitFor(() => expect(c.getAllByRole("table")).toHaveLength(1));
+    await expect(view.state.selection.main.head).toBe(
+      view.state.doc.toString().indexOf("42"),
+    );
+    view.dispatch({
+      selection: { anchor: view.state.doc.toString().indexOf("Totals") },
+    });
+    await waitFor(() => expect(c.getAllByText("North")).toHaveLength(2));
+  },
+};
+
+export const ShortRows: Story = {
+  args: {
+    source:
+      "Task | Details\n---|---\n![Sketch](https://example.invalid/a.png) | Review\nPending",
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const view = EditorView.findFromDOM(c.getByRole("textbox"))!;
+    const grid = (await c.findByRole("table")) as HTMLTableElement;
+    await expect(grid.rows[1].cells[0]).toHaveTextContent("Sketch");
+    await expect(grid.querySelector("img")).toBeNull();
+    await userEvent.click(grid.rows[2].cells[1]);
+    await expect(view.state.selection.main.head).toBe(view.state.doc.length);
+    await expect(args.onChange).not.toHaveBeenCalled();
+    view.dispatch({
+      changes: { from: view.state.doc.length, insert: " | Done" },
+    });
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      args.source + " | Done",
+    );
+    undo(view);
+    await expect(args.onChange).toHaveBeenLastCalledWith(args.source);
+    view.contentDOM.blur();
+    await c.findByRole("table");
   },
 };

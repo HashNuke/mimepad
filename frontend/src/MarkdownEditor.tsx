@@ -1,3 +1,4 @@
+import { tablePreview } from "./markdownTables";
 import { Menu } from "@base-ui/react/menu";
 import { createPortal } from "react-dom";
 import {
@@ -243,7 +244,12 @@ export function MarkdownEditor(props: EditorProps) {
       effects: mode.current.reconfigure([
         EditorView.contentAttributes.of({ "aria-label": label }),
         placeholder(hint),
-        raw ? [] : livePreview((path) => current.current.resolve(path)),
+        raw
+          ? []
+          : [
+              tablePreview(view.hasFocus),
+              livePreview((path) => current.current.resolve(path)),
+            ],
       ]),
     });
   }, [raw, label, hint]);

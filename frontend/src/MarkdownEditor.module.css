@@ -202,3 +202,26 @@
   color: var(--warning);
   background: var(--light);
 }
+
+.live .table {
+  contain: inline-size;
+  overflow-x: auto;
+  max-width: 100%;
+  white-space: normal;
+  cursor: text;
+  padding: 4px 0;
+}
+.live .table table {
+  width: max-content;
+  min-width: 100%;
+  line-height: 1.5;
+}
+.live .table :is(th, td) {
+  max-width: 24rem;
+  overflow-wrap: anywhere;
+  padding: 8px 12px;
+}
+.live .table:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
