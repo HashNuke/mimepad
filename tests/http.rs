@@ -152,7 +152,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let tunnel = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(tunnel_config))
         .await?;
-    assert_eq!(tunnel.list_all_tools().await?.len(), 14);
+    assert_eq!(tunnel.list_all_tools().await?.len(), 18);
     let config = StreamableHttpClientTransportConfig::with_uri(url.clone())
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
@@ -169,16 +169,20 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert_eq!(
         tools,
         [
+            "create_drawing",
             "create_folder",
             "create_note",
             "create_thread",
+            "edit_drawing",
             "edit_note",
             "grep_notes",
             "list_folders",
             "list_threads",
+            "read_drawing",
             "read_image",
             "read_note",
             "read_thread",
+            "search_drawings",
             "search_folders",
             "send_to_thread",
             "upload_image_as_base64",
@@ -580,6 +584,41 @@ async fn authenticated_note_workflow() -> Result<()> {
     );
     assert_eq!(fs::read_to_string(&note)?, source);
     assert!(!checkout.join("general/ideas/one.md").exists());
+    let scene = json!({"elements":[
+ {"type":"text","id":"a","text":"Local only","x":10,"y":12,"groupIds":["group"]},
+ {"type":"arrow","id":"arrow","startBinding":{"elementId":"a"},"endBinding":null},
+ {"type":"image","id":"pic","fileId":"file"}
+ ],"attachments":{"file":1}});
+    let created = call(
+        &client,
+        "create_drawing",
+        json!({"folder":"work","title":"Topology","scene":scene}),
+    )
+    .await?;
+    let board = created["drawing_id"].as_i64().unwrap();
+    assert_eq!(
+        created["url"],
+        format!("https://mimepad.example/drawings/{board}")
+    );
+    let read = call(&client, "read_drawing", json!({"drawing_id":board})).await?;
+    assert_eq!(read["elements"][1]["from"], "a");
+    assert!(read["elements"][1]["to"].is_null());
+    assert_eq!(read["elements"][2]["attachment_id"], 1);
+    let edit = json!({"drawing_id":board,"revision":read["revision"],"upsert":[{"type":"text","id":"a","text":"changed","x":1,"y":2}]});
+    call(&client, "edit_drawing", edit.clone()).await?;
+    assert!(call(&client, "edit_drawing", edit).await.is_err());
+    let read = call(
+        &client,
+        "read_drawing",
+        json!({"drawing_id":board,"structured":true}),
+    )
+    .await?;
+    assert_eq!(read["scene"]["elements"][0]["text"], "changed");
+    assert_eq!(read["scene"]["elements"][1], scene["elements"][1]);
+    for (q, n) in [("topo", 1), ("changed", 0)] {
+        let result = call(&client, "search_drawings", json!({"query":q})).await?;
+        assert_eq!(result["drawings"].as_array().unwrap().len(), n);
+    }
     client.cancel().await?;
     Ok(())
 }

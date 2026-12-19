@@ -122,3 +122,52 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     assert!(crate::images::read(&a.0, 1).is_err());
     Ok(())
 }
+
+#[tokio::test]
+async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()> {
+    use super::drawings::*;
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1));
+    repo.for_user(2).create("work", None, "private")?;
+    a.0.create("work", None, "own")?;
+    let new = |note| {
+        serde_json::from_value(json!({"folder":"work","title":"Flow","scene":{"elements":[
+ {"type":"text","id":"a","text":"a"},
+ {"type":"arrow","id":"b","startBinding":{"elementId":"a"}},
+ {"type":"rectangle","id":"c","link":format!("/notes/{note}"),"boundElements":[{"id":"a","type":"text"}]}
+ ]}})).unwrap()
+    };
+    assert!(create(&a.0, new(1)).is_err());
+    let mut deleted: Create = new(1);
+    deleted.scene.as_mut().unwrap()["elements"][2]["isDeleted"] = json!(true);
+    let hidden = create(&a.0, deleted)?;
+    let revive = json!({"drawing_id":hidden["drawing_id"],"revision":hidden["revision"],
+      "upsert":[{"type":"rectangle","id":"c","link":"/notes/1"}]});
+    assert!(edit(&a.0, serde_json::from_value(revive)?).is_err());
+    let board = create(&a.0, new(2))?;
+    let get = |structured| {
+        read(
+            &a.0,
+            serde_json::from_value(
+                json!({"drawing_id":board["drawing_id"],"structured":structured}),
+            )
+            .unwrap(),
+        )
+    };
+    assert_eq!(get(false)?["elements"][2]["note_id"], 2);
+    command(&a, json!({"op":"trash","kind":"note","id":2}))?;
+    edit(
+        &a.0,
+        serde_json::from_value(
+            json!({"drawing_id":board["drawing_id"],"revision":board["revision"],"remove":["a"]}),
+        )?,
+    )?;
+    let result = get(false)?;
+    assert!(result["elements"][0]["from"].is_null());
+    assert!(result["elements"][1]["note_id"].is_null());
+    assert_eq!(
+        get(true)?["scene"]["elements"][1]["boundElements"],
+        json!([])
+    );
+    Ok(())
+}

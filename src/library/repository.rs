@@ -178,3 +178,27 @@ impl Store<'_> {
         Ok(new)
     }
 }
+
+impl Store<'_> {
+    pub fn board(&self, id: i64) -> Result<(String, String, i64, Value)> {
+        let (folder,title,rev,source)=self.tx.query_row("SELECT folder,title,revision,scene FROM drawings WHERE user_id=? AND id=? AND trash_id IS NULL",[self.user,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get::<_,String>(3)?)))?;
+        Ok((folder, title, rev, serde_json::from_str(&source)?))
+    }
+    pub fn board_titles(&self) -> Result<Vec<(i64, String, String)>> {
+        let mut q=self.tx.prepare("SELECT id,folder,title FROM drawings WHERE user_id=? AND trash_id IS NULL ORDER BY updated_at DESC,id DESC")?;
+        Ok(
+            q.query_map([self.user], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()?,
+        )
+    }
+}
+
+impl Store<'_> {
+    pub fn active_note(&self, id: i64) -> Result<bool> {
+        Ok(self.tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE user_id=? AND id=? AND trash_id IS NULL)",
+            [self.user, id],
+            |r| r.get(0),
+        )?)
+    }
+}

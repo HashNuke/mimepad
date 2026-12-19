@@ -1,3 +1,4 @@
+pub mod drawings;
 mod repository;
 mod trash_repository;
 const RETENTION: i64 = 30 * 24 * 3600;
@@ -166,34 +167,26 @@ impl Library {
                 id,
                 revision,
                 content,
-            } => {
-                let title = match kind {
-                    Kind::Note => first_line(&content),
-                    Kind::Drawing => {
-                        let scene: Value = serde_json::from_str(&content)?;
-                        ensure!(
-                            scene["elements"].is_array() && scene.get("files").is_none(),
-                            "invalid scene"
-                        );
-                        String::new()
-                    }
-                };
-                let Some(new) = store.save(kind, id, revision, &content, &title)? else {
-                    return Err(Conflict.into());
-                };
-                if new != revision {
-                    match kind {
-                        Kind::Note => crate::images::note_refs(&tx, store.user, id, &content)?,
-                        Kind::Drawing => crate::images::drawing_refs(
-                            &tx,
-                            store.user,
-                            id,
-                            &serde_json::from_str(&content)?,
-                        )?,
-                    }
+            } => match kind {
+                Kind::Drawing => {
+                    result = drawings::write(
+                        &self.0,
+                        &store,
+                        id,
+                        revision,
+                        serde_json::from_str(&content)?,
+                    )?
                 }
-                result = json!({"revision":new});
-            }
+                Kind::Note => {
+                    let new = store
+                        .save(kind, id, revision, &content, &first_line(&content))?
+                        .ok_or(Conflict)?;
+                    if new != revision {
+                        crate::images::note_refs(&tx, store.user, id, &content)?;
+                    }
+                    result = json!({"revision":new});
+                }
+            },
             Command::Star { kind, id, starred } => store.star(kind, id, starred)?,
             Command::Rename { kind, id, title } => {
                 ensure!(!title.trim().is_empty(), "missing title");

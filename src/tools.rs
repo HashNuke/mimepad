@@ -1,3 +1,4 @@
+use crate::library::drawings;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -434,6 +435,38 @@ impl NotesServer {
         })
         .await
         .map_err(|_| "image read failed")?
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Create a native Excalidraw drawing. Use attachment IDs from image uploads.")]
+    async fn create_drawing(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<drawings::Create>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| drawings::create(repo, p)).await
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Read compact visible drawing elements and arrow bindings, or request the structured native scene.")]
+    async fn read_drawing(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<drawings::Read>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| drawings::read(repo, p)).await
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Edit a drawing at its current revision by upserting or removing elements by ID.")]
+    async fn edit_drawing(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<drawings::Edit>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| drawings::edit(repo, p)).await
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Search active drawings by title only.")]
+    async fn search_drawings(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<drawings::Search>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| drawings::search(repo, p)).await
     }
     async fn run(
         &self,
