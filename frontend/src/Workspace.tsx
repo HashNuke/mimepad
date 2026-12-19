@@ -5,7 +5,7 @@ import { Note, CompareVersions } from "./Note";
 import { Settings } from "./Settings";
 import { SaveStatus } from "./Controls";
 import { DrawingTools } from "./Drawing";
-import { Board, BoardFiles } from "./Board";
+import { Board, BoardFiles, useThumbnails } from "./Board";
 import { useText } from "./i18n";
 import { keyOf, type DocumentItem, type Scope, type TrashEntry } from "./types";
 import {
@@ -219,6 +219,11 @@ export function Workspace({
   const doc = data?.documents.find((d) => keyOf(d) === selected);
   const item = documents.find((d) => keyOf(d) === selected);
   const draft = doc ? draftFor(doc) : undefined;
+  const thumbnails = useThumbnails(
+    doc?.kind === "note" ? (draft?.content ?? "") : "",
+    documents,
+    data?.documents,
+  );
   const trash: TrashEntry[] = (data?.trash ?? []).map((group) => {
     const docs = group.documents.map((d) => ({
       ...d,
@@ -378,7 +383,7 @@ export function Workspace({
                 return target
                   ? {
                       label: target.title,
-                      previewURL: "",
+                      previewURL: thumbnails.get(target.id) ?? "",
                       open: () => open(target),
                     }
                   : undefined;

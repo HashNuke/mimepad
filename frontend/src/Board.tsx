@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import {
+  exportToBlob,
+  restoreElements,
   convertToExcalidrawElements,
   viewportCoordsToSceneCoords,
 } from "@excalidraw/excalidraw";
@@ -14,7 +16,7 @@ import { useText } from "./i18n";
 import { Skeleton } from "./Controls";
 import { captureSession, upload } from "./api";
 import type { Draft } from "./draft";
-import { packScene } from "./scene";
+import { cardText, refreshCards, drawingIds, packScene } from "./scene";
 import type { DocumentItem } from "./types";
 import Papa from "papaparse";
 
@@ -67,6 +69,90 @@ export class BoardFiles {
   }
 }
 
+export function useThumbnails(
+  markdown: string,
+  documents: DocumentItem[],
+  records?: {
+    kind: string;
+    id: number;
+    title: string;
+    content: string;
+    revision: number;
+  }[],
+) {
+  const [urls, setUrls] = useState(new Map<number, string>());
+  const t = useText();
+  const missing = t("drawing.unavailable");
+  const ids = drawingIds(markdown).join(",");
+  const targets = useMemo(() => {
+    const notes = new Set<number>();
+    const drawings = ids
+      .split(",")
+      .map(Number)
+      .map((id) => records?.find((d) => d.kind === "drawing" && d.id === id))
+      .filter((d) => !!d);
+    for (const d of drawings) {
+      try {
+        const raw: Scene = JSON.parse(d.content);
+        for (const el of raw.elements ?? [])
+          if (typeof el.customData?.noteId === "number")
+            notes.add(el.customData.noteId);
+      } catch {
+        /* Ignore incomplete scenes. */
+      }
+    }
+    return JSON.stringify([
+      drawings.map((d) => [d.id, d.revision]),
+      records
+        ?.filter((d) => d.kind === "note" && notes.has(d.id))
+        .map((d) => [d.id, d.revision, d.title]),
+    ]);
+  }, [ids, records]);
+  useEffect(() => {
+    let disposed = false;
+    const generated = new Map<number, string>();
+    setUrls(new Map());
+    async function render() {
+      if (!ids) return;
+      for (const id of ids.split(",").map(Number)) {
+        if (disposed) return;
+        const doc = records?.find((d) => d.kind === "drawing" && d.id === id);
+        if (!doc) continue;
+        try {
+          const raw: Scene = JSON.parse(doc.content);
+          const files = new BoardFiles();
+          await files.load(raw);
+          if (disposed) return;
+          const blob = await exportToBlob({
+            elements: restoreElements(
+              refreshCards(raw.elements ?? [], documents, missing),
+              null,
+              { refreshDimensions: true },
+            ),
+            files: files.assets,
+            appState: {
+              viewBackgroundColor: raw.appState?.viewBackgroundColor,
+            },
+            mimeType: "image/png",
+            maxWidthOrHeight: 720,
+          });
+          if (disposed) return;
+          generated.set(id, URL.createObjectURL(blob));
+          setUrls(new Map(generated));
+        } catch {
+          /* Keep the editable link if this board cannot be previewed. */
+        }
+      }
+    }
+    void render();
+    return () => {
+      disposed = true;
+      generated.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [targets, missing]);
+  return urls;
+}
+
 export function Board({
   draft,
   files,
@@ -96,7 +182,16 @@ export function Board({
     try {
       const raw: Scene = JSON.parse(draft.content);
       await files.load(raw);
-      setScene({ ...raw, files: files.assets, scrollToContent: true });
+      setScene({
+        ...raw,
+        elements: restoreElements(
+          refreshCards(raw.elements ?? [], documents, t("drawing.unavailable")),
+          null,
+          { refreshDimensions: true },
+        ),
+        files: files.assets,
+        scrollToContent: true,
+      });
     } catch {
       fail(true);
     }
@@ -148,7 +243,7 @@ export function Board({
             e,
             api.current.getAppState(),
           );
-          add(note.title, x, y, { noteId: id }, "/notes/" + id);
+          add(cardText(note), x, y, { noteId: id }, "/notes/" + id);
         }}
       >
         <Drawing

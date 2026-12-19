@@ -25,3 +25,29 @@ test("retain active mappings across moves, omit file bytes and unused references
   assert.deepEqual(deleted.attachments, {});
   assert.equal(calls, 1);
 });
+
+test("linked cards refresh only from matching active notes without mutating saved text", async () => {
+  const { refreshCards, drawingIds } = await import("../src/scene.ts");
+  const card = {
+    type: "text",
+    link: "/notes/4",
+    text: "old",
+    customData: { noteId: 4 },
+  };
+  const other = { ...card, link: "/notes/5" };
+  const result = refreshCards(
+    [card, other],
+    [
+      { kind: "drawing", id: 4, title: "wrong" },
+      { kind: "note", id: 4, title: "Current", snippet: "Body" },
+    ],
+  );
+  assert.equal(result[0].originalText, "Current\nBody");
+  assert.equal(refreshCards([card], [], "Unavailable")[0].text, "Unavailable");
+  assert.equal(card.text, "old");
+  assert.equal(result[1], other);
+  assert.deepEqual(
+    drawingIds("![x](/drawings/3) ![](/drawings/3) [link](/drawings/1)"),
+    [3],
+  );
+});
