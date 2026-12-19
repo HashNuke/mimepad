@@ -116,3 +116,25 @@ export const UploadFailed: Story = {
     await expect(await within(canvasElement).findByRole("alert")).toBeVisible();
   },
 };
+
+export const RetryImage: Story = {
+  args: { onImage: fn() },
+  play: async ({ canvasElement, args }) => {
+    const callback = fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue("/api/attachments/3");
+
+    const mock = args.onImage as typeof callback;
+    mock.mockImplementation(callback);
+    await attach(canvasElement);
+    const c = within(canvasElement);
+    await userEvent.click(
+      await c.findByRole("button", { name: /Retry|Reintentar/ }),
+    );
+    await expect(callback.mock.calls[0][0]).toBe(callback.mock.calls[1][0]);
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      expect.stringContaining("![diagram.png](/api/attachments/3)"),
+    );
+    await expect(c.queryByRole("alert")).toBeNull();
+  },
+};

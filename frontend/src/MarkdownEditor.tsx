@@ -124,9 +124,15 @@ export function MarkdownEditor(props: EditorProps) {
   const editor = useRef<EditorView | null>(null);
   const [upload, setUpload] = useState<"idle" | "pending" | "failed">("idle");
   const pending = useRef<{ pos: number } | null>(null);
-  async function insertImage(view: EditorView, file: File) {
+  const retry = useRef<{ file: File; pos: number } | null>(null);
+  async function insertImage(
+    view: EditorView,
+    file: File,
+    pos = view.state.selection.main.head,
+  ) {
     if (pending.current) return;
-    const request = { pos: view.state.selection.main.head };
+    retry.current = null;
+    const request = { pos, file };
     pending.current = request;
     setUpload("pending");
     try {
@@ -144,7 +150,10 @@ export function MarkdownEditor(props: EditorProps) {
       });
       setUpload("idle");
     } catch {
-      if (pending.current === request) setUpload("failed");
+      if (pending.current === request) {
+        retry.current = request;
+        setUpload("failed");
+      }
     } finally {
       if (pending.current === request) pending.current = null;
     }
@@ -198,11 +207,8 @@ export function MarkdownEditor(props: EditorProps) {
             update.transactions.some((tr) => tr.isUserEvent("external"))
           )
             return;
-          if (pending.current)
-            pending.current.pos = update.changes.mapPos(
-              pending.current.pos,
-              -1,
-            );
+          const anchor = pending.current ?? retry.current;
+          if (anchor) anchor.pos = update.changes.mapPos(anchor.pos, -1);
           value.current = value.current.includes("\r")
             ? applyChanges(value.current, update.changes)
             : update.state.doc.toString();
@@ -221,6 +227,7 @@ export function MarkdownEditor(props: EditorProps) {
     const view = editor.current!;
     if (value.current === props.source) return;
     pending.current = null;
+    retry.current = null;
     setUpload("idle");
     value.current = props.source;
     view.dispatch({
@@ -355,7 +362,18 @@ export function MarkdownEditor(props: EditorProps) {
       {upload === "pending" && <Skeleton label={t("note.uploading")} />}
       {upload === "failed" && (
         <span role="alert" className={styles.failed}>
-          {t("note.failedUpload")}
+          {t("note.failedUpload")}{" "}
+          <button
+            type="button"
+            className="outline"
+            onClick={() => {
+              const target = retry.current;
+              if (target)
+                void insertImage(editor.current!, target.file, target.pos);
+            }}
+          >
+            {t("shared.retry")}
+          </button>
         </span>
       )}
       {props.renderDocument ? props.renderDocument(body) : body}

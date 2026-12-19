@@ -141,6 +141,7 @@ The card, heading, fields and submit button stay in place across all three state
 - [Toggle Task](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--toggle-task)
 - [Replace Heading](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--replace-heading)
 - [Uploading Image](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--uploading-image)
+- [Retry Image](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--retry-image)
 - [Upload Failed](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--upload-failed)
 
 ### Notebook / components / Note

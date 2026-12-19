@@ -8,7 +8,7 @@
 
 Use this checklist to track production delivery. The sections below specify the storage, editor and MCP contracts. The [Storybook catalogue](notebook-storybook.md#all-stories) is the visual reference. For production tasks, check off each item once its behavior works in the running app and its tests pass. Record the revision and verification evidence at each checkpoint.
 
-**Browser integration.** The app at `9b27533` includes the signed-in workspace, Markdown editing, image uploads, editable boards and linked previews. The [updated insert dialog](notebook-storybook.md#drawings--components--insertsource) at `f1a54ae` is awaiting design approval. Production rendering for stage 7 remains open.
+**Browser integration.** The app at `9b27533` includes the signed-in workspace, Markdown editing, image uploads, editable boards and linked previews. The [updated insert dialog](notebook-storybook.md#drawings--components--insertsource) at `f1a54ae` was approved by the user for integration on 2026-12-19. The user also approved all remaining UI work for this milestone, including upload retry. Production rendering for stage 7 remains open.
 
 **Integration progress.** The server now has a v9 upgrade path (`ea31e22`), local browser sessions (`6650b28`), owner-scoped library commands and revision checks (`ff94d68`), Trash recovery and expiry (`baee7ef`), validated image delivery (`bcb1eb5`) and reference tracking (`4529a16`). Existing HTTP and SQLite tests cover these paths. Drawing tools landed in `73794c9`. All 16 Rust tests passed, including upgrade, ownership, revision, OAuth and MCP checks. All nine frontend tests passed. Rust formatting and Clippy with warnings denied passed.
 
