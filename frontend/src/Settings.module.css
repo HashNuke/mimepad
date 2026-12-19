@@ -78,3 +78,15 @@
   text-align: center;
   color: var(--sub);
 }
+
+:global(.mp) form label.appearance {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+:global(.mp) form .appearance input {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}

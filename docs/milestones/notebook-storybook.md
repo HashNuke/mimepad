@@ -99,6 +99,7 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 
 ### Account / Settings
 
+- [Appearance](http://localhost:6006/?path=/story/mimepad-account-settings--appearance)
 - [Time Zone](http://localhost:6006/?path=/story/mimepad-account-settings--time-zone)
 - [Saving](http://localhost:6006/?path=/story/mimepad-account-settings--saving)
 - [Failed](http://localhost:6006/?path=/story/mimepad-account-settings--failed)

@@ -5,10 +5,17 @@ import { SignIn } from "./SignIn";
 import { Skeleton } from "./Controls";
 import { setSession, request, RequestError, type User } from "./api";
 import "./style.css";
+import type { Theme } from "./Settings";
 import { Workspace } from "./Workspace";
 
 Object.assign(window, { EXCALIDRAW_ASSET_PATH: location.origin + "/" });
-function App() {
+function App({
+  theme,
+  setTheme,
+}: {
+  theme: Theme;
+  setTheme: (theme: Theme) => void;
+}) {
   const t = useText();
   const [user, setUser] = useState<User | null>();
   const [busy, setBusy] = useState(false);
@@ -20,6 +27,15 @@ function App() {
     try {
       const next = await request<User>("/api/session");
       setSession(next.session);
+      try {
+        setTheme(
+          localStorage.getItem("mimepad-theme:" + next.username) === "dark"
+            ? "dark"
+            : "light",
+        );
+      } catch {
+        setTheme("light");
+      }
       setUser(next);
       setExpired(false);
     } catch (e) {
@@ -54,6 +70,7 @@ function App() {
     setSession(null);
     history.replaceState(null, "", "/");
     setUser(null);
+    setTheme("light");
     setExpired(false);
   }
   if (unavailable)
@@ -71,6 +88,15 @@ function App() {
           key={user.username}
           user={user}
           expired={expired}
+          theme={theme}
+          onThemeChange={(value) => {
+            try {
+              localStorage.setItem("mimepad-theme:" + user.username, value);
+            } catch {
+              /* Theme still applies for this session. */
+            }
+            setTheme(value);
+          }}
           onLogout={logout}
         />
       )}
@@ -82,15 +108,14 @@ function App() {
 }
 const locale = navigator.language.startsWith("es") ? "es" : "en";
 document.documentElement.lang = locale;
-createRoot(document.getElementById("root")!).render(
-  <div
-    className="mp"
-    data-theme={
-      localStorage.getItem("mimepad-theme") === "dark" ? "dark" : "light"
-    }
-  >
-    <Localization locale={locale}>
-      <App />
-    </Localization>
-  </div>,
-);
+function Root() {
+  const [theme, setTheme] = useState<Theme>("light");
+  return (
+    <div className="mp" data-theme={theme}>
+      <Localization locale={locale}>
+        <App theme={theme} setTheme={setTheme} />
+      </Localization>
+    </div>
+  );
+}
+createRoot(document.getElementById("root")!).render(<Root />);

@@ -440,6 +440,7 @@ export function Workspace({
       </Library>
       {settings && (
         <Settings
+          theme={theme}
           timeZone={timeZone}
           onSave={(zone) => {
             setZone(zone);

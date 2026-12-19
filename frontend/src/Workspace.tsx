@@ -2,7 +2,7 @@ import { useEffect, useReducer, useState, useRef } from "react";
 import { useIntl } from "react-intl";
 import { Library } from "./Library";
 import { Note, CompareVersions } from "./Note";
-import { Settings } from "./Settings";
+import { Settings, type Theme } from "./Settings";
 import { SaveStatus } from "./Controls";
 import { DrawingTools } from "./drawings";
 import { Board, BoardFiles, useThumbnails } from "./Board";
@@ -33,8 +33,12 @@ export function Workspace({
   user,
   expired,
   onLogout,
+  theme,
+  onThemeChange,
 }: {
   user: User;
+  theme: Theme;
+  onThemeChange: (theme: Theme) => void;
   expired: boolean;
   onLogout: () => Promise<void>;
 }) {
@@ -266,10 +270,7 @@ export function Workspace({
     compare(undefined);
   }
   const state = draft?.state ?? "saved";
-  const theme =
-    document.querySelector(".mp")?.getAttribute("data-theme") === "dark"
-      ? "dark"
-      : "light";
+
   if (expired) return null;
   return (
     <>
@@ -406,15 +407,17 @@ export function Workspace({
       </Library>
       {settings && (
         <Settings
+          theme={theme}
           timeZone={zone}
           busy={savingZone}
           failed={zoneError}
           onClose={() => showSettings(false)}
-          onSave={async (next) => {
+          onSave={async (next, appearance) => {
             saveZone(true);
             setZoneError(false);
             try {
-              await execute("timeZone", { zone: next });
+              if (next !== zone) await execute("timeZone", { zone: next });
+              onThemeChange(appearance);
               setZone(next);
               showSettings(false);
             } catch {

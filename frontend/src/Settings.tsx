@@ -7,14 +7,24 @@ import { Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import styles from "./Settings.module.css";
 
+export type Theme = "light" | "dark";
 type Props = {
+  theme?: Theme;
   timeZone: string;
-  onSave: (zone: string) => void;
+  onSave: (zone: string, theme: Theme) => void;
   onClose: () => void;
   busy?: boolean;
   failed?: boolean;
 };
-export function Settings({ timeZone, onSave, onClose, busy, failed }: Props) {
+export function Settings({
+  theme = "light",
+  timeZone,
+  onSave,
+  onClose,
+  busy,
+  failed,
+}: Props) {
+  const [appearance, setAppearance] = useState(theme);
   const t = useText();
   const intl = useIntl();
   const [selected, select] = useState(timeZone);
@@ -44,7 +54,11 @@ export function Settings({ timeZone, onSave, onClose, busy, failed }: Props) {
         aria-busy={busy}
         onSubmit={(e) => {
           e.preventDefault();
-          if (!busy && value && selected !== timeZone) onSave(selected);
+          if (
+            !busy &&
+            (appearance !== theme || (value && selected !== timeZone))
+          )
+            onSave(selected, appearance);
         }}
       >
         <div className={styles.preview}>
@@ -109,6 +123,15 @@ export function Settings({ timeZone, onSave, onClose, busy, failed }: Props) {
             </Combobox.List>
           </div>
         </Combobox.Root>
+        <label className={styles.appearance}>
+          <input
+            type="checkbox"
+            checked={appearance === "dark"}
+            disabled={busy}
+            onChange={(e) => setAppearance(e.target.checked ? "dark" : "light")}
+          />
+          {t("account.dark")}
+        </label>
         {failed && <span role="alert">{t("account.failed")}</span>}
         {busy && <Skeleton label={t("shared.saving")} />}
         <div className={styles.actions}>
@@ -117,7 +140,10 @@ export function Settings({ timeZone, onSave, onClose, busy, failed }: Props) {
           </button>
           <button
             className="primary"
-            disabled={busy || !value || selected === timeZone}
+            disabled={
+              busy ||
+              (appearance === theme && (!value || selected === timeZone))
+            }
           >
             {t(busy ? "shared.saving" : "shared.save")}
           </button>
