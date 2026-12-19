@@ -5,3 +5,14 @@
 :global(.mp) .tableScroll {
   margin-top: -10px;
 }
+.format {
+  border: 1px solid var(--line);
+  background: var(--rail);
+  color: inherit;
+  font: inherit;
+  padding: 10px;
+  border-radius: 7px;
+}
+.tableScroll img {
+  max-width: 100%;
+}

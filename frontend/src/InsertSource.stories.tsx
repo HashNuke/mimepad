@@ -22,33 +22,37 @@ const mermaid =
   "flowchart LR\n  A[Local store] --> B[Sync queue]\n  B --> C[Remote API]";
 const plant =
   "@startuml\nClient -> Server: Save\nServer --> Client: Saved\n@enduml";
-function sample(source: string, preview: string) {
+function sample(expected: string, source: string, preview: string) {
   return {
     source,
     renderPreview: (_: string, value: string) =>
-      value === source ? preview : null,
+      _ === expected && value === source ? preview : null,
   };
 }
 export const MathML: Story = {
-  args: { format: "MathML", ...sample(equation, "a² + b² = c²") },
+  args: { format: "MathML", ...sample("MathML", equation, "a² + b² = c²") },
 };
 export const Mermaid: Story = {
   args: {
     format: "Mermaid",
-    ...sample(mermaid, "Local store → Sync queue → Remote API"),
+    ...sample("Mermaid", mermaid, "Local store → Sync queue → Remote API"),
   },
 };
 export const PlantUML: Story = {
   args: {
     format: "PlantUML",
-    ...sample(plant, "Client → Server (Save) · Server → Client (Saved)"),
+    ...sample(
+      "PlantUML",
+      plant,
+      "Client → Server (Save) · Server → Client (Saved)",
+    ),
   },
 };
 
 export const RenderFailed: Story = {
   args: {
     format: "Mermaid",
-    ...sample(mermaid, "Local store → Sync queue → Remote API"),
+    ...sample("Mermaid", mermaid, "Local store → Sync queue → Remote API"),
   },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
@@ -59,6 +63,51 @@ export const RenderFailed: Story = {
       c.getByText("Local store → Sync queue → Remote API"),
     ).toBeVisible();
     await expect(input).toHaveValue(mermaid + "?");
+    await expect(
+      c.getByRole("button", {
+        name: /Insert into drawing|Insertar en el dibujo/,
+      }),
+    ).toBeDisabled();
+  },
+};
+
+export const ChooseFormat: Story = {
+  args: { format: "CSV", source: csv },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const select = c.getByRole("combobox");
+    await userEvent.selectOptions(select, "Mermaid");
+    await expect(c.getByRole("textbox")).toHaveValue("");
+    await userEvent.selectOptions(select, "Shapes");
+    await expect(
+      c.getByText(/independent shapes|formas independientes/),
+    ).toBeVisible();
+    await userEvent.selectOptions(select, "CSV");
+    await expect(c.getByRole("textbox")).toHaveValue(csv);
+    await userEvent.clear(c.getByRole("textbox"));
+    await userEvent.paste("a,b\nbad");
+    await expect(c.getByText("Operation")).toBeVisible();
+  },
+};
+
+export const UpdateSelection: Story = {
+  args: { ...Mermaid.args!, editing: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(c.getByRole("combobox")).toBeDisabled();
+    await expect(
+      c.getByRole("button", { name: /Update selection|Actualizar selección/ }),
+    ).toBeEnabled();
+  },
+};
+export const Rendering: Story = {
+  args: {
+    format: "MathML",
+    source: equation,
+    prepare: () => new Promise(() => {}),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
     await expect(
       c.getByRole("button", {
         name: /Insert into drawing|Insertar en el dibujo/,

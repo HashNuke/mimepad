@@ -129,7 +129,7 @@ export const FindDrawing: Story = {
     await userEvent.click(
       canvas.getByText("Sync architecture", { selector: "strong span" }),
     );
-    await expect(await canvas.findByText(/CSV table|Tabla CSV/)).toBeVisible();
+    await expect(await canvas.findByText(/^Insert(ar)?$/)).toBeVisible();
   },
 };
 export const NewNote: Story = {

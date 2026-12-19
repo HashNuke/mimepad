@@ -1,7 +1,7 @@
 import styles from "./Drawing.module.css";
 import { useText } from "./i18n";
 import { Plus } from "lucide-react";
-import { SaveStatus } from "./Controls";
+import { Skeleton, SaveStatus } from "./Controls";
 import type { SaveState } from "./types";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
@@ -41,22 +41,43 @@ export function Drawing({
     </div>
   );
 }
-export type Format = "CSV" | "Mermaid" | "MathML" | "PlantUML";
+export type Format =
+  "Chart" | "Shapes" | "CSV" | "Mermaid" | "MathML" | "PlantUML";
 export function InsertSource({
   onClose,
   onInsert,
-  format,
+  format: initial,
   source,
+  editing = false,
   renderPreview,
+  prepare,
 }: {
   onClose: () => void;
   onInsert: (format: Format, text: string) => void;
   format: Format;
+  editing?: boolean;
   source: string;
+  prepare?: (format: Format, value: string) => Promise<ReactNode>;
   renderPreview?: (format: Format, value: string) => ReactNode;
 }) {
   const t = useText();
-  const [value, setValue] = useState(source);
+  const [format, setFormat] = useState(initial);
+  const formats = {
+    CSV: t("drawing.csv"),
+    Chart: t("drawing.chart"),
+    MathML: "MathML",
+    Mermaid: "Mermaid",
+    Shapes: t("drawing.shapes"),
+    PlantUML: "PlantUML",
+  };
+  const key =
+    format === "Chart" ? "CSV" : format === "Shapes" ? "Mermaid" : format;
+  const [values, setValues] = useState<Record<string, string>>({
+    [initial === "Chart" ? "CSV" : initial === "Shapes" ? "Mermaid" : initial]:
+      source,
+  });
+  const value = values[key] ?? "";
+  const setValue = (v: string) => setValues({ ...values, [key]: v });
   const table = useMemo(
     () =>
       format === "CSV"
@@ -69,7 +90,34 @@ export function InsertSource({
     !!table &&
     (table.errors.length > 0 ||
       rows.some((row) => row.length !== rows[0].length));
-  const preview = table ? (
+  const [result, setResult] = useState<{
+    format: Format;
+    value: string;
+    node: ReactNode;
+  }>();
+  useEffect(() => {
+    setResult(undefined);
+    if (!prepare || !value.trim() || invalid) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      prepare(format, value)
+        .catch(() => null)
+        .then((node) => {
+          if (current) setResult({ format, value, node });
+        });
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [prepare, format, value, invalid]);
+  const pending =
+    !!prepare && (result?.format !== format || result.value !== value);
+  const preview = prepare ? (
+    pending ? null : (
+      result?.node
+    )
+  ) : table ? (
     <table>
       {rows.slice(0, 20).map((row, i) => (
         <tbody key={i}>
@@ -84,13 +132,14 @@ export function InsertSource({
   ) : (
     renderPreview?.(format, value)
   );
-  const lastGood = useRef<ReactNode>(null);
+  const lastGood = useRef(new Map<Format, ReactNode>());
   useEffect(() => {
-    if (!table && preview) lastGood.current = preview;
-  }, [table, preview]);
+    if (value.trim() && !invalid && preview)
+      lastGood.current.set(format, preview);
+  }, [invalid, format, preview, value]);
   return (
     <Modal
-      title={t("drawing.insert", { format: table ? t("drawing.csv") : format })}
+      title={editing ? t("drawing.edit") : t("drawing.new")}
       onClose={onClose}
     >
       <form
@@ -99,6 +148,23 @@ export function InsertSource({
           if (!invalid && value.trim() && preview) onInsert(format, value);
         }}
       >
+        <label>
+          {t("drawing.format")}
+          <select
+            className={styles.format}
+            value={format}
+            disabled={editing}
+            onChange={(e) => setFormat(e.target.value as Format)}
+          >
+            {Object.entries(formats).map(([v, label]) => (
+              <option key={v} value={v}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {format === "Shapes" && <small>{t("drawing.warning")}</small>}
+        {format === "PlantUML" && <small>{t("drawing.plant")}</small>}
         <label>
           {t("drawing.source")}
           <textarea value={value} onChange={(e) => setValue(e.target.value)} />
@@ -109,13 +175,18 @@ export function InsertSource({
         <div className={styles.tableScroll}>
           {!value.trim() ? (
             t("drawing.enter")
+          ) : pending && !invalid ? (
+            <Skeleton label={t("drawing.preview")} />
           ) : invalid ? (
-            <span role="alert">{t("drawing.error")}</span>
+            <>
+              <span role="alert">{t("drawing.error")}</span>
+              {lastGood.current.get(format)}
+            </>
           ) : (
             (preview ?? (
               <>
                 <span role="alert">{t("drawing.unavailable")}</span>
-                {lastGood.current && <div>{lastGood.current}</div>}
+                {lastGood.current.get(format)}
               </>
             ))
           )}
@@ -124,7 +195,7 @@ export function InsertSource({
           className="primary"
           disabled={!value.trim() || invalid || !preview}
         >
-          {t("drawing.add")}
+          {t(editing ? "drawing.edit" : "drawing.add")}
         </button>
       </form>
     </Modal>
@@ -147,7 +218,7 @@ export function DrawingTools({
         onClick={onInsert}
       >
         <Plus />
-        {t("drawing.csv")}
+        {t("drawing.new")}
       </button>
     </>
   );
