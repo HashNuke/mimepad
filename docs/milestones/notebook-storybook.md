@@ -95,6 +95,7 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Created Date](http://localhost:6006/?path=/story/mimepad-notebook-workspace--created-date)
 - [Empty Folder Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--empty-folder-menu)
 - [Folder Color](http://localhost:6006/?path=/story/mimepad-notebook-workspace--folder-color)
+- [Restore Name Collision](http://localhost:6006/?path=/story/mimepad-notebook-workspace--restore-name-collision)
 
 ### Account / Settings
 
@@ -126,6 +127,7 @@ The card, heading, fields and submit button stay in place across all three state
 - [Math ML](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--math-ml)
 - [Mermaid](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--mermaid)
 - [Plant UML](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--plant-uml)
+- [Render Failed](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--render-failed)
 
 ### Notebook / components / MarkdownEditor
 

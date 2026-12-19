@@ -410,3 +410,34 @@ export const RestoreFolder: Story = {
     await expect(c.getAllByText("Offline sync strategy")[0]).toBeVisible();
   },
 };
+
+export const RestoreNameCollision: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const trash = await openTrash(canvasElement);
+    await userEvent.click(trash.getByRole("button", { name: /Close|Cerrar/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /New folder|Nueva carpeta/ }),
+    );
+    const form = within(c.getByRole("dialog"));
+    await userEvent.type(form.getByRole("textbox"), "Engineering");
+    await userEvent.click(
+      form.getByRole("button", { name: /Create folder|Crear carpeta/ }),
+    );
+    const show = c.queryByRole("button", {
+      name: /Show folders|Mostrar carpetas/,
+    });
+    if (show) await userEvent.click(show);
+    await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
+    const dialog = within(c.getByRole("dialog"));
+    await userEvent.click(
+      dialog.getByRole("button", { name: /Restore|Restaurar/ }),
+    );
+    await userEvent.click(dialog.getByRole("button", { name: /Close|Cerrar/ }));
+    await expect(c.getByRole("button", { name: "Engineering" })).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: "Engineering (2)" }),
+    ).toBeVisible();
+  },
+};

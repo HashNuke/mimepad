@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { expect, fn, userEvent, within } from "storybook/test";
 import { InsertSource } from "./Drawing";
 import { csv } from "./fixtures";
 
@@ -42,5 +42,27 @@ export const PlantUML: Story = {
   args: {
     format: "PlantUML",
     ...sample(plant, "Client → Server (Save) · Server → Client (Saved)"),
+  },
+};
+
+export const RenderFailed: Story = {
+  args: {
+    format: "Mermaid",
+    ...sample(mermaid, "Local store → Sync queue → Remote API"),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const input = c.getByRole("textbox");
+    await userEvent.type(input, "?");
+    await expect(c.getByRole("alert")).toBeVisible();
+    await expect(
+      c.getByText("Local store → Sync queue → Remote API"),
+    ).toBeVisible();
+    await expect(input).toHaveValue(mermaid + "?");
+    await expect(
+      c.getByRole("button", {
+        name: /Insert into drawing|Insertar en el dibujo/,
+      }),
+    ).toBeDisabled();
   },
 };

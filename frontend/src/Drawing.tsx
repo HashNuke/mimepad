@@ -6,7 +6,7 @@ import type { SaveState } from "./types";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import type { ExcalidrawProps } from "@excalidraw/excalidraw/types";
-import { useMemo, type ReactNode, useState } from "react";
+import { useEffect, useMemo, useRef, type ReactNode, useState } from "react";
 import Papa from "papaparse";
 import { Modal } from "./Controls";
 export function Drawing({
@@ -77,6 +77,10 @@ export function InsertSource({
   ) : (
     renderPreview?.(format, value)
   );
+  const lastGood = useRef<ReactNode>(null);
+  useEffect(() => {
+    if (!table && preview) lastGood.current = preview;
+  }, [table, preview]);
   return (
     <Modal
       title={t("drawing.insert", { format: table ? t("drawing.csv") : format })}
@@ -101,7 +105,12 @@ export function InsertSource({
           ) : invalid ? (
             <span role="alert">{t("drawing.error")}</span>
           ) : (
-            (preview ?? t("drawing.unavailable"))
+            (preview ?? (
+              <>
+                <span role="alert">{t("drawing.unavailable")}</span>
+                {lastGood.current && <div>{lastGood.current}</div>}
+              </>
+            ))
           )}
         </div>
         <button
