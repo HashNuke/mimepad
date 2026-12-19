@@ -1,6 +1,6 @@
 # Notebook design review
 
-**Awaiting design approval.** This is the first Storybook catalogue for the [notebook milestone](notebook-and-canvases.md). Record the approved revision and scope in the milestone before connecting the views to MimePad.
+**Awaiting design approval.** This is the first Storybook catalogue for the [notebook milestone](notebook-and-canvases.md). Use the [implementation checklist and checkpoints](notebook-and-canvases.md#implementation-tasks-and-checkpoints) to track delivery and record design approval. This page describes the interactive preview.
 
 Start Storybook locally from the repository root.
 
