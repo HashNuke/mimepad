@@ -76,6 +76,7 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Retry Save](http://localhost:6006/?path=/story/mimepad-notebook-workspace--retry-save)
 - [Find Drawing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--find-drawing)
 - [New Note](http://localhost:6006/?path=/story/mimepad-notebook-workspace--new-note)
+- [Focus Document](http://localhost:6006/?path=/story/mimepad-notebook-workspace--focus-document)
 - [First Line Title](http://localhost:6006/?path=/story/mimepad-notebook-workspace--first-line-title)
 - [Settings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--settings)
 - [Account Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--account-menu)

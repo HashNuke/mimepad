@@ -442,3 +442,24 @@ export const RestoreNameCollision: Story = {
     ).toBeVisible();
   },
 };
+
+export const FocusDocument: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    if (matchMedia("(max-width: 780px)").matches) {
+      await expect(c.getByRole("main")).toBeVisible();
+      return;
+    }
+    const hide = c.queryByRole("button", {
+      name: /Hide folders|Ocultar carpetas/,
+    });
+    if (hide) await userEvent.click(hide);
+    await userEvent.click(
+      c.getByRole("button", { name: /Focus document|Enfocar documento/ }),
+    );
+    await expect(c.getByRole("main").closest("[data-pane]")).toHaveAttribute(
+      "data-pane",
+      "page",
+    );
+  },
+};

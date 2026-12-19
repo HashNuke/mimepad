@@ -555,7 +555,10 @@ export function Library({
                 <IconButton
                   className={"icon " + styles.wide}
                   label={focus ? t("library.expand") : t("library.focus")}
-                  onClick={() => expand(!focus)}
+                  onClick={() => {
+                    setPane("page");
+                    expand(!focus);
+                  }}
                 >
                   {focus ? <Minimize2 /> : <Maximize2 />}
                 </IconButton>
