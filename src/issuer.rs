@@ -1,4 +1,5 @@
 use crate::{auth::endpoint, notes::Repository};
+use anyhow::Context;
 use anyhow::{Result, ensure};
 use axum::{
     Form, Json, Router,
@@ -98,7 +99,18 @@ async fn public_metadata_client(id: &str) -> Result<Client> {
         url.scheme() == "https" && url.path() != "/",
         "expected an HTTPS client metadata document URL"
     );
-    let host = url.host_str().unwrap().trim_matches(['[', ']']);
+    public_https_client(&url).await
+}
+
+pub(crate) async fn public_https_client(url: &url::Url) -> Result<Client> {
+    ensure!(
+        url.scheme() == "https" && url.username().is_empty() && url.password().is_none(),
+        "public HTTPS required"
+    );
+    let host = url
+        .host_str()
+        .context("missing host")?
+        .trim_matches(['[', ']']);
     let port = url.port_or_known_default().unwrap();
     let timeout = Duration::from_secs(8);
     let addrs: Vec<SocketAddr> = match host.parse::<IpAddr>() {
@@ -112,7 +124,7 @@ async fn public_metadata_client(id: &str) -> Result<Client> {
     };
     ensure!(
         !addrs.is_empty() && addrs.iter().all(|addr| public_address(addr.ip())),
-        "client metadata must be publicly reachable"
+        "destination must be publicly reachable"
     );
     // Pin the checked DNS answers for the actual HTTPS request while keeping TLS
     // hostname verification. A redirect or a proxy would defeat that check.

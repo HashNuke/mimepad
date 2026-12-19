@@ -40,6 +40,12 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
                 .post(change)
                 .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
+        .route(
+            "/api/attachments",
+            axum::routing::post(upload)
+                .layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 65536)),
+        )
+        .route("/api/attachments/{id}", get(image))
         .layer(middleware::from_fn_with_state(web.clone(), protect))
         .with_state(web)
 }
@@ -166,4 +172,42 @@ async fn change(
                 StatusCode::BAD_REQUEST
             }
         })
+}
+
+async fn upload(
+    State(web): State<Web>,
+    h: HeaderMap,
+    mut data: axum::extract::Multipart,
+) -> Http<Json<serde_json::Value>> {
+    let user = web.user(&h).await?.0;
+    let repo = web.sessions.repo.for_user(user);
+    let field = data
+        .next_field()
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .filter(|f| f.name() == Some("file"))
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let mime = field.content_type().map(str::to_string);
+    let bytes = field
+        .bytes()
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .to_vec();
+    tokio::task::spawn_blocking(move || crate::images::upload(&repo, bytes, mime.as_deref()))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(Json)
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
+}
+async fn image(
+    State(web): State<Web>,
+    h: HeaderMap,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+) -> Http<Response> {
+    let user = web.user(&h).await?.0;
+    let repo = web.sessions.repo.for_user(user);
+    let (mime, bytes) = blocking(move || crate::images::read(&repo, id))
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response())
 }

@@ -1,3 +1,20 @@
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageUpload {
+    data_base64: String,
+    mime_type: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageUrl {
+    url: String,
+}
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct ImageRead {
+    attachment_id: i64,
+}
 use crate::{codex::Codex, notes::Repository, opencode::OpenCode};
 use anyhow::{Context, ensure};
 use axum::http::request::Parts;
@@ -356,6 +373,68 @@ impl NotesServer {
         .await
     }
 
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Upload base64 PNG, JPEG, GIF or WebP bytes to this notebook. Maximum 8 MiB.")]
+    async fn upload_image_as_base64(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ImageUpload>,
+    ) -> Result<CallToolResult, String> {
+        self.run(parts, move |repo| {
+            ensure!(
+                p.data_base64.len() <= crate::images::MAX_BYTES.div_ceil(3) * 4,
+                "image too large"
+            );
+            crate::images::upload(repo, STANDARD.decode(p.data_base64)?, Some(&p.mime_type))
+        })
+        .await
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Import a public HTTPS image as a local attachment. Redirects are not followed.")]
+    async fn upload_image_from_url(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ImageUrl>,
+    ) -> Result<CallToolResult, String> {
+        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
+            return Ok(error);
+        }
+        let bytes = crate::images::download(&p.url)
+            .await
+            .map_err(|_| "could not import image")?;
+        self.run(parts, move |repo| crate::images::upload(repo, bytes, None))
+            .await
+    }
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="Read an image from this notebook, including its bytes and authenticated URL.")]
+    async fn read_image(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(p): Parameters<ImageRead>,
+    ) -> Result<CallToolResult, String> {
+        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
+            return Ok(error);
+        }
+        let access = parts
+            .extensions
+            .get::<crate::auth::ToolAccess>()
+            .ok_or("missing authorization")?;
+        let repo = self.repo.for_user(access.user_id);
+        tokio::task::spawn_blocking(move || {
+            let (mime, bytes) =
+                crate::images::read(&repo, p.attachment_id).map_err(|_| "image unavailable")?;
+            let mut result = CallToolResult::structured(crate::images::metadata(
+                &repo,
+                p.attachment_id,
+                &mime,
+                bytes.len(),
+            ));
+            result.content.push(rmcp::model::ContentBlock::image(
+                STANDARD.encode(bytes),
+                mime,
+            ));
+            Ok(result)
+        })
+        .await
+        .map_err(|_| "image read failed")?
+    }
     async fn run(
         &self,
         parts: Parts,
@@ -369,11 +448,25 @@ impl NotesServer {
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
         let repo = self.repo.for_user(access.user_id);
-        tokio::task::spawn_blocking(move || action(&repo))
-            .await
-            .map_err(|e| e.to_string())?
-            .map(CallToolResult::structured)
-            .map_err(|e| format!("{e:#}"))
+        tokio::task::spawn_blocking(move || {
+            let mut value = action(&repo)?;
+            let link = |v: &mut Value| {
+                if let Some(id) = v["note_id"].as_i64() {
+                    v["url"] = json!(format!("{}/notes/{id}", repo.origin()));
+                }
+            };
+            link(&mut value);
+            if let Some(hits) = value.get_mut("lines").and_then(Value::as_array_mut) {
+                for hit in hits {
+                    link(hit);
+                }
+            }
+            Ok::<Value, anyhow::Error>(value)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map(CallToolResult::structured)
+        .map_err(|e| format!("{e:#}"))
     }
 
     #[tool(

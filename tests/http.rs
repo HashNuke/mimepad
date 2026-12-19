@@ -152,7 +152,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let tunnel = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(tunnel_config))
         .await?;
-    assert_eq!(tunnel.list_all_tools().await?.len(), 11);
+    assert_eq!(tunnel.list_all_tools().await?.len(), 14);
     let config = StreamableHttpClientTransportConfig::with_uri(url.clone())
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
@@ -176,15 +176,71 @@ async fn authenticated_note_workflow() -> Result<()> {
             "grep_notes",
             "list_folders",
             "list_threads",
+            "read_image",
             "read_note",
             "read_thread",
             "search_folders",
-            "send_to_thread"
+            "send_to_thread",
+            "upload_image_as_base64",
+            "upload_image_from_url"
         ]
     );
     assert_eq!(
         call(&client, "list_folders", json!({})).await?["folders"],
         json!([])
+    );
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+    let payload = json!({"mime_type":"image/png","data_base64":png});
+    let image = call(&client, "upload_image_as_base64", payload.clone()).await?;
+    // Exercise both request limits with a real, incompressible image.
+    {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use image::ImageEncoder;
+        let mut pixels = vec![0u8; 1024 * 1024 * 4];
+        getrandom::fill(&mut pixels).unwrap();
+        let mut bytes = Vec::new();
+        image::codecs::png::PngEncoder::new(&mut bytes).write_image(
+            &pixels,
+            1024,
+            1024,
+            image::ExtendedColorType::Rgba8,
+        )?;
+        let encoded = STANDARD.encode(&bytes);
+        assert!(encoded.len() > 4 * 1024 * 1024);
+        let stored = call(
+            &client,
+            "upload_image_as_base64",
+            json!({"mime_type":"image/png","data_base64":encoded}),
+        )
+        .await?;
+        assert_eq!(stored["size_bytes"], bytes.len());
+    }
+    assert_eq!(
+        image,
+        call(&client, "upload_image_as_base64", payload).await?
+    );
+    assert_eq!(image["url"], "https://mimepad.example/api/attachments/1");
+    assert_eq!(
+        call(&client, "read_image", json!({"attachment_id":1})).await?["url"],
+        image["url"]
+    );
+    assert!(
+        call(
+            &client,
+            "upload_image_as_base64",
+            json!({"mime_type":"image/jpeg","data_base64":png})
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        call(
+            &client,
+            "upload_image_from_url",
+            json!({"url":"https://127.0.0.1/image.png"})
+        )
+        .await
+        .is_err()
     );
     for (name, args) in [
         ("list_threads", json!({"agent":"codex"})),
@@ -398,7 +454,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let title_only = call(&client, "grep_notes", grep(json!(["-iF", "PLANNING"]))).await?;
     assert_eq!(
         title_only["lines"],
-        json!([{"folder":"work","note_id":id,"title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
+        json!([{"url":format!("https://mimepad.example/notes/{id}"),"folder":"work","note_id":id,"title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
     );
     let both = call(&client, "grep_notes", grep(json!(["-C0", "Friday"]))).await?;
     assert_eq!(both["lines"].as_array().unwrap().len(), 2);

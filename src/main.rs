@@ -1,6 +1,7 @@
 mod app;
 mod auth;
 mod codex;
+mod images;
 mod init;
 mod issuer;
 mod library;
@@ -143,6 +144,7 @@ async fn main() -> Result<()> {
         },
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
+            .with_max_request_body_bytes(images::MCP_BODY_LIMIT)
             .with_allowed_hosts(allowed_hosts)
             .with_allowed_origins([resource.origin().ascii_serialization()])
             .with_legacy_session_mode(false)

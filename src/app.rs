@@ -54,7 +54,9 @@ pub async fn boot(path: &Path, resource: &url::Url) -> Result<Application> {
         .with_migrations(migrations())
         .with_routing(|routes, _| {
             routes.routes(|router| {
-                router.any("/mcp", protocol);
+                router.any("/mcp", protocol).middleware(
+                    laravel::http::middleware::LimitBody::bytes(crate::images::MCP_BODY_LIMIT),
+                );
                 router.get("/.well-known/oauth-authorization-server", protocol);
                 router.get("/oauth/authorize", protocol);
                 router.post("/oauth/authorize", protocol);

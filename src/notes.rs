@@ -11,6 +11,7 @@ use std::{
 #[derive(Clone)]
 pub struct Repository {
     path: PathBuf,
+    origin: String,
 }
 
 // Only an explicitly scoped notebook can run note and folder operations.
@@ -58,7 +59,10 @@ impl Repository {
         }
         let lock = fs::File::open(&root)?;
         lock.lock()?;
-        let repo = Self { path };
+        let repo = Self {
+            path,
+            origin: resource.origin().ascii_serialization(),
+        };
         let mut db = repo.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -125,6 +129,10 @@ impl Repository {
 }
 
 impl Notebook {
+    pub fn origin(&self) -> &str {
+        &self.db.origin
+    }
+
     pub(crate) fn connect(&self) -> Result<Connection> {
         self.db.connect()
     }
