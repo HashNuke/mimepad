@@ -1,0 +1,96 @@
+import { createRoot } from "react-dom/client";
+import { useEffect, useState } from "react";
+import { Localization, useText } from "./i18n";
+import { SignIn } from "./SignIn";
+import { Skeleton } from "./Controls";
+import { setSession, request, RequestError, type User } from "./api";
+import "./style.css";
+import { Workspace } from "./Workspace";
+
+Object.assign(window, { EXCALIDRAW_ASSET_PATH: location.origin + "/" });
+function App() {
+  const t = useText();
+  const [user, setUser] = useState<User | null>();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [expired, setExpired] = useState(false);
+  const [unavailable, setUnavailable] = useState(false);
+  async function profile() {
+    setUnavailable(false);
+    try {
+      const next = await request<User>("/api/session");
+      setSession(next.session);
+      setUser(next);
+      setExpired(false);
+    } catch (e) {
+      if (e instanceof RequestError && e.status === 401) setUser(null);
+      else setUnavailable(true);
+    }
+  }
+  useEffect(() => {
+    void profile();
+    const expire = () => {
+      setSession(null);
+      setExpired(true);
+    };
+    window.addEventListener("mimepad-expired", expire);
+    return () => window.removeEventListener("mimepad-expired", expire);
+  }, []);
+  async function login(username: string, password: string) {
+    if (busy) return;
+    setBusy(true);
+    setFailed(false);
+    try {
+      await request("/api/session", "POST", { username, password });
+      await profile();
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function logout() {
+    await request("/api/session", "DELETE");
+    setSession(null);
+    history.replaceState(null, "", "/");
+    setUser(null);
+    setExpired(false);
+  }
+  if (unavailable)
+    return (
+      <main role="alert">
+        {t("library.failed")}{" "}
+        <button onClick={() => void profile()}>{t("shared.retry")}</button>
+      </main>
+    );
+  if (user === undefined) return <Skeleton label={t("library.load")} />;
+  return (
+    <>
+      {user && (
+        <Workspace
+          key={user.username}
+          user={user}
+          expired={expired}
+          onLogout={logout}
+        />
+      )}
+      {(!user || expired) && (
+        <SignIn onSubmit={login} busy={busy} error={failed} />
+      )}
+    </>
+  );
+}
+const locale = navigator.language.startsWith("es") ? "es" : "en";
+document.documentElement.lang = locale;
+createRoot(document.getElementById("root")!).render(
+  <div
+    className="mp"
+    data-theme={
+      localStorage.getItem("mimepad-theme") === "dark" ? "dark" : "light"
+    }
+  >
+    <Localization locale={locale}>
+      <App />
+    </Localization>
+  </div>,
+);
