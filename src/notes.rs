@@ -154,7 +154,7 @@ impl Notebook {
         let (folder, source, title, created_at, updated_at) = self
             .connect()?
             .query_row(
-                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND user_id=?",
+                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND user_id=? AND trash_id IS NULL",
                 [note_id,self.user_id],
                 |r| {
                     Ok((
@@ -208,7 +208,7 @@ impl Notebook {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source: String = tx
             .query_row(
-                "SELECT content FROM notes WHERE id=? AND user_id=?",
+                "SELECT content FROM notes WHERE id=? AND user_id=? AND trash_id IS NULL",
                 [note_id, self.user_id],
                 |r| r.get(0),
             )
@@ -218,7 +218,7 @@ impl Notebook {
         tx.execute(
             "UPDATE notes SET content=?1, revision=revision+1, title=CASE WHEN auto_title THEN ?4 ELSE title END,
              updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
-             WHERE id=?2 AND user_id=?3 AND content<>?1",
+             WHERE id=?2 AND user_id=?3 AND trash_id IS NULL AND content<>?1",
             params![updated, note_id, self.user_id,crate::library::first_line(&updated)],
         )?;
         tx.commit()?;

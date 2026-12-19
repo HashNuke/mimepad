@@ -115,6 +115,7 @@ async fn main() -> Result<()> {
         return password::prompt(&repo, &name, create);
     }
     let repo = Arc::new(repo);
+    tokio::spawn(library::maintain(repo.clone()));
     let browser = web::router(repo.clone(), &resource, !oauth.external());
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
     let listener = tokio::net::TcpListener::bind(

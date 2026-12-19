@@ -62,7 +62,7 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let after = opts.after_context.or(opts.context).unwrap_or(default);
     let mut hits = Vec::new();
     let mut query = db.prepare(
-        "SELECT folder,id,content,title FROM notes WHERE user_id=?2 AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
+        "SELECT folder,id,content,title FROM notes WHERE user_id=?2 AND trash_id IS NULL AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
     )?;
     let mut rows = query.query(rusqlite::params![folder_filter, repo.user_id])?;
     while let Some(row) = rows.next()? {

@@ -1,4 +1,6 @@
 mod repository;
+mod trash_repository;
+const RETENTION: i64 = 30 * 24 * 3600;
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Result, ensure};
 use repository::Store;
@@ -6,7 +8,7 @@ use rusqlite::TransactionBehavior;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Note,
@@ -16,6 +18,19 @@ pub enum Kind {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Command {
+    TrashFolder {
+        folder: String,
+    },
+    Trash {
+        kind: Kind,
+        id: i64,
+    },
+    Restore {
+        id: i64,
+    },
+    Purge {
+        id: i64,
+    },
     Folder {
         name: String,
     },
@@ -81,7 +96,7 @@ impl Library {
             tx: &tx,
             user: self.0.user_id,
         };
-        let result = json!({"folders":store.folders()?,"documents":store.documents()?,"trash":[]});
+        let result = json!({"folders":store.folders()?,"documents":store.documents()?,"trash":store.trash()?});
         tx.commit()?;
         Ok(result)
     }
@@ -94,6 +109,29 @@ impl Library {
         };
         let mut result = json!({});
         match command {
+            Command::TrashFolder { folder } => store.discard(&folder, None)?,
+            Command::Trash { kind, id } => {
+                store.discard(&store.document_folder(kind, id)?, Some((kind, id)))?
+            }
+            Command::Purge { id } => store.purge(id)?,
+            Command::Restore { id } => {
+                let (original, color, group) = store.recoverable(id)?;
+                let mut name = original.clone();
+                if group {
+                    let mut suffix = 2;
+                    while store.has_folder(&name)? {
+                        name = format!("{original} ({suffix})");
+                        suffix += 1;
+                    }
+                }
+                if !store.has_folder(&name)? {
+                    store.folder(&name, false)?;
+                    store.color(&name, &color)?;
+                }
+                store.restore(id, &name)?;
+                result = json!({"folder":name});
+            }
+
             Command::Folder { name } => {
                 validate_folder(&name)?;
                 store.folder(&name, false)?;
@@ -183,5 +221,28 @@ pub(crate) fn first_line(text: &str) -> String {
         "Untitled".into()
     } else {
         title.chars().take(100).collect()
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+pub async fn maintain(repo: std::sync::Arc<crate::notes::Repository>) {
+    let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        interval.tick().await;
+        let repo = repo.clone();
+        if !matches!(
+            tokio::task::spawn_blocking(move || {
+                let mut db = repo.connect()?;
+                while trash_repository::expire_batch(&mut db)? == 100 {}
+                Ok::<_, anyhow::Error>(())
+            })
+            .await,
+            Ok(Ok(()))
+        ) {
+            eprintln!("Notebook retention cleanup failed. Retrying next hour.");
+        }
     }
 }
