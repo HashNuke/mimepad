@@ -20,13 +20,7 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
 ### Manual setup
 
-1. Install MimePad from [crates.io](https://crates.io/crates/mimepad) with Cargo:
-
-   ```sh
-   cargo install --locked mimepad
-   ```
-
-   Prebuilt binaries are also available for **Linux x86-64** and **macOS Apple Silicon**. Extract the archive and put the `mimepad` executable on your PATH. [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest)
+1. Download the **Linux x86-64** or **macOS Apple Silicon** archive from [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest). Verify its checksum, extract it and put the `mimepad` executable on your PATH. MimePad 1.1.0 ships on GitHub only. You can also [build from source](docs/guide.md#building-the-browser-notebook).
 
 2. Run the setup wizard, set your owner password, and start the server:
 
@@ -42,9 +36,7 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
 3. Add `http://127.0.0.1:8467/mcp` to an OAuth-capable MCP client on the same machine. Approve **Notes** and try: *“Save a note titled First run in my work folder.”* For ChatGPT, use a reachable HTTPS URL. [Connection and agent setup guide](docs/guide.md)
 
-## Open the browser notebook (unreleased)
-
-The notebook and the drawing and image tools below require a [source build](docs/guide.md#building-the-browser-notebook) from this branch.
+## Open the browser notebook
 
 With built-in authentication, visit [the local server](http://127.0.0.1:8467/) and sign in with your MimePad username and password. Choose **New** to create a Markdown note or an Excalidraw drawing. Browser and MCP edits use the same SQLite database. The executable includes the editor and its fonts. See the [notebook guide](docs/guide.md#browser-notebook) for hosting, attachments and backups.
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-12-19
 
 - **Back up the database and configuration before upgrading.** Starting MimePad or running an account command upgrades supported databases to SQLite schema version 9. Restore the backup to roll back.
 - Open the private notebook at the configured base URL. Edit Markdown and Excalidraw drawings, paste images, search, star documents and recover deleted items from Trash for 30 days.

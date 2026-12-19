@@ -72,8 +72,8 @@ jobs:
             --title "MimePad $GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"
 
   crates:
-    # MimePad 1.0.0 ships on GitHub only.
-    if: github.ref != 'refs/tags/v1.0.0'
+    # The embedded notebook exceeds the registry's default archive limit.
+    if: github.ref != 'refs/tags/v1.0.0' && github.ref != 'refs/tags/v1.1.0'
     needs: build
     runs-on: ubuntu-24.04
     steps:
