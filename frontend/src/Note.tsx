@@ -1,15 +1,10 @@
-import { useRef } from "react";
+import { useText } from "./i18n";
+import { MarkdownEditor } from "./MarkdownEditor";
+import styles from "./Note.module.css";
+
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import {
-  Bold,
-  Italic,
-  Heading2,
-  Code,
-  Link2,
-  ImagePlus,
-  List,
-  ListChecks,
   Clock3,
   CalendarDays,
   PencilLine,
@@ -17,9 +12,8 @@ import {
   ArrowUpRight,
   PenTool,
   Check,
-  FileText,
 } from "lucide-react";
-import { IconButton, SaveStatus, Modal } from "./Controls";
+import { SaveStatus, Modal } from "./Controls";
 import type { SaveState } from "./types";
 export interface NoteProps {
   title: string;
@@ -32,7 +26,7 @@ export interface NoteProps {
   onEdit: () => void;
   onRetry: () => void;
   onCompare: () => void;
-  onImage: (file: File, position: number) => void;
+  onImage: (file: File) => string;
   resolveImage?: (src: string) => string;
   figure?: (
     src: string,
@@ -43,6 +37,7 @@ export function NoteTools({
   state,
   onEdit,
 }: Pick<NoteProps, "editing" | "state" | "onEdit">) {
+  const t = useText();
   return (
     <>
       <SaveStatus state={state} />
@@ -54,12 +49,12 @@ export function NoteTools({
         {editing ? (
           <>
             <BookOpen />
-            Read
+            {t("note.read")}
           </>
         ) : (
           <>
             <PencilLine />
-            Edit
+            {t("note.edit")}
           </>
         )}
       </button>
@@ -80,104 +75,38 @@ export function Note({
   figure,
   resolveImage,
 }: NoteProps) {
-  const text = useRef<HTMLTextAreaElement>(null);
-  const file = useRef<HTMLInputElement>(null);
-  function insert(start: string, end = "") {
-    const el = text.current!;
-    const a = el.selectionStart,
-      b = el.selectionEnd;
-    const selection = source.slice(a, b);
-    onChange(source.slice(0, a) + start + selection + end + source.slice(b));
-    requestAnimationFrame(() => {
-      el.focus();
-      el.setSelectionRange(a + start.length, b + start.length);
-    });
-  }
-  const buttons = [
-    ["Heading", Heading2, "## ", ""],
-    ["Bold", Bold, "**", "**"],
-    ["Italic", Italic, "*", "*"],
-    ["Inline code", Code, "`", "`"],
-    ["Bulleted list", List, "- ", ""],
-    ["Task list", ListChecks, "- [ ] ", ""],
-    ["Link", Link2, "[", "](https://)"],
-  ] as const;
+  const t = useText();
   return (
-    <section className="paper">
+    <section className={styles.paper}>
       {(state === "failed" || state === "conflict") && (
-        <div className="notice" role="alert">
-          {state === "failed"
-            ? "Couldn’t save. Your draft is still here."
-            : "Another edit arrived. Your draft is safe."}
+        <div className={styles.notice} role="alert">
+          {state === "failed" ? t("note.failed") : t("note.conflict")}
           <button onClick={state === "failed" ? onRetry : onCompare}>
-            {state === "failed" ? "Retry" : "Compare versions"}
+            {state === "failed" ? t("shared.retry") : t("note.compare")}
           </button>
         </div>
       )}
       <article className={editing ? "editing" : ""}>
         <h1>{title}</h1>
-        <div className="meta">
+        <div className={styles.meta}>
           <span>
             <CalendarDays />
             {created}
           </span>
           <span>
             <Clock3 />
-            Edited {modified}
+            {t("note.edited", { when: modified })}
           </span>
         </div>
         {editing ? (
-          <>
-            <div className="format" aria-label="Markdown formatting">
-              {buttons.map(([label, Icon, a, b]) => (
-                <IconButton
-                  label={label}
-                  key={label}
-                  onClick={() => insert(a, b)}
-                >
-                  <Icon />
-                </IconButton>
-              ))}
-              <IconButton
-                label="Attach image"
-                onClick={() => file.current?.click()}
-              >
-                <ImagePlus />
-              </IconButton>
-              <input
-                type="file"
-                ref={file}
-                hidden
-                accept="image/*"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onImage(f, text.current!.selectionStart);
-                  e.target.value = "";
-                }}
-              />
-              <span>
-                <FileText />
-                Markdown
-              </span>
-            </div>
-            <textarea
-              className="source"
-              ref={text}
-              value={source}
-              placeholder="Start writing…"
-              aria-label="Markdown source"
-              onChange={(e) => onChange(e.target.value)}
-              onPaste={(e) => {
-                const f = e.clipboardData.files[0];
-                if (f?.type.startsWith("image/")) {
-                  e.preventDefault();
-                  onImage(f, e.currentTarget.selectionStart);
-                }
-              }}
-            />
-          </>
+          <MarkdownEditor
+            source={source}
+            onChange={onChange}
+            onImage={onImage}
+            resolve={(url) => figure?.(url)?.previewURL ?? resolveImage?.(url)}
+          />
         ) : (
-          <div className="prose">
+          <div className={styles.prose}>
             <Markdown
               remarkPlugins={[gfm]}
               components={{
@@ -186,14 +115,14 @@ export function Note({
                   const item = figure?.(src);
                   if (item)
                     return (
-                      <button className="figure" onClick={item.open}>
-                        <span className="preview">
+                      <button className={styles.figure} onClick={item.open}>
+                        <span className={styles.preview}>
                           <img
                             src={item.previewURL || undefined}
                             alt={alt ?? item.label}
                           />
                         </span>
-                        <span className="caption">
+                        <span className={styles.caption}>
                           <PenTool />
                           {item.label}
                           <ArrowUpRight />
@@ -208,7 +137,7 @@ export function Note({
                 },
                 input: ({ checked }) => (
                   <span
-                    className="task"
+                    className={styles.task}
                     role="checkbox"
                     aria-checked={!!checked}
                     aria-disabled="true"
@@ -239,16 +168,17 @@ export function CompareVersions({
   onKeep: () => void;
   onReload: () => void;
 }) {
+  const t = useText();
   return (
-    <Modal title="Compare versions" onClose={onClose}>
-      <h3>Your draft</h3>
+    <Modal title={t("note.compare")} onClose={onClose}>
+      <h3>{t("note.draft")}</h3>
       <pre>{draft}</pre>
-      <h3>Latest version</h3>
+      <h3>{t("note.latest")}</h3>
       <pre>{latest}</pre>
-      <div className="conflict-actions">
-        <button onClick={onReload}>Use latest</button>
+      <div className={styles.conflictActions}>
+        <button onClick={onReload}>{t("note.reload")}</button>
         <button className="primary" onClick={onKeep}>
-          Keep my draft
+          {t("note.keep")}
         </button>
       </div>
     </Modal>

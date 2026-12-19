@@ -1,0 +1,43 @@
+.skeleton {
+  margin: 12px 0;
+  height: 2.4em;
+  background: var(--hover);
+  border-radius: 8px;
+  animation: pulse 1.4s ease-in-out infinite alternate;
+}
+.skeleton:not(:only-of-type) {
+  height: 75px;
+  margin: 20px 10px;
+}
+@keyframes pulse {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton {
+    animation: none;
+  }
+}
+
+:global(.mp) .brand {
+  display: flex;
+  align-items: center;
+}
+:global(.mp) .brand {
+  gap: 9px;
+  font-weight: 730;
+  font-size: 19px;
+  letter-spacing: -0.035em;
+}
+.saving svg {
+  animation: rotate 1s linear infinite;
+}
+@keyframes rotate {
+  to {
+    transform: rotate(360deg);
+  }
+}

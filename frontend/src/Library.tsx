@@ -1,3 +1,5 @@
+import styles from "./Library.module.css";
+import { useText } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   PanelLeft,
@@ -13,6 +15,7 @@ import {
   ChevronsUpDown,
   ArrowDownWideNarrow,
   LogOut,
+  Settings,
   ChevronRight,
   Maximize2,
   Minimize2,
@@ -20,9 +23,8 @@ import {
   X,
   Menu,
   RotateCw,
-  LoaderCircle,
 } from "lucide-react";
-import { Brand, IconButton, Modal } from "./Controls";
+import { Brand, IconButton, Modal, Skeleton } from "./Controls";
 import { keyOf, type Kind, type LibraryProps } from "./types";
 
 const collections = {
@@ -45,6 +47,7 @@ export function Library({
   onSelect,
   onRetry,
   onStar,
+  onSettings,
   onSignOut,
   username,
   status,
@@ -56,6 +59,13 @@ export function Library({
   tools?: ReactNode;
   startPane?: "page" | "list" | "nav";
 }) {
+  const t = useText();
+  const labels = {
+    "All documents": t("library.all"),
+    Notes: t("library.notes"),
+    Drawings: t("library.drawings"),
+    Favorites: t("library.favorites"),
+  };
   const [pane, setPane] = useState(startPane);
   const [collapsed, collapse] = useState(false);
   const [focus, expand] = useState(false);
@@ -74,7 +84,7 @@ export function Library({
   }
   useEffect(() => {
     const close = (e: Event) => {
-      if (!(e.target as Element).closest(".pop")) setMenu(undefined);
+      if (!(e.target as Element).closest(`.${styles.pop}`)) setMenu(undefined);
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") setMenu(undefined);
@@ -100,7 +110,7 @@ export function Library({
   }, [create]);
   const visible = documents.filter((d) =>
     query.trim()
-      ? [d.title, d.snippet, d.folder]
+      ? [d.title, d.searchText ?? d.snippet, d.folder]
           .join(" ")
           .toLowerCase()
           .includes(query.trim().toLowerCase())
@@ -125,14 +135,14 @@ export function Library({
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
   return (
     <div
-      className={`library ${collapsed ? "collapsed" : ""} ${focus ? "focus" : ""}`}
+      className={`${styles.library} ${collapsed ? "collapsed" : ""} ${focus ? "focus" : ""}`}
       data-pane={pane}
     >
-      <nav aria-label="Library" className="rail">
-        <div className="row rail-brand">
+      <nav aria-label={t("library.name")} className={styles.rail}>
+        <div className={"row " + styles.railBrand}>
           <Brand />
           <IconButton
-            label="Hide folders"
+            label={t("library.hide")}
             onClick={() => {
               collapse(true);
               setPane("list");
@@ -141,25 +151,25 @@ export function Library({
             <PanelLeft />
           </IconButton>
         </div>
-        <div className="pop">
+        <div className={styles.pop}>
           <button
-            className="primary create"
+            className={"primary " + styles.create}
             aria-expanded={menu === "new"}
             onClick={() => toggle("new")}
           >
             <Plus />
-            New
+            {t("library.new")}
             <ChevronDown />
           </button>
           {menu === "new" && (
-            <div className="popup">
+            <div className={styles.popup}>
               {(Object.keys(formats) as Array<keyof typeof formats>).map(
                 (k) => {
                   const Glyph = glyphs[k];
                   return (
                     <button key={k} onClick={() => open(k)}>
                       <Glyph />
-                      New {k}
+                      {t(`library.new.${k}`)}
                     </button>
                   );
                 },
@@ -176,33 +186,45 @@ export function Library({
             }
           >
             <Glyph />
-            {label}
+            {labels[label as keyof typeof labels]}
           </button>
         ))}
-        <div className="row folders">
-          Folders
-          <IconButton label="New folder" onClick={() => open("folder")}>
+        <div className={"row " + styles.folders}>
+          {t("library.folders")}
+          <IconButton
+            label={t("library.new.folder")}
+            onClick={() => open("folder")}
+          >
             <Plus />
           </IconButton>
         </div>
-        <div className="folder-list">
+        <div className={styles.folderList}>
           {folders.map((name, i) => (
             <button
               key={name}
               aria-current={"folder" in scope && name === title && !query}
               onClick={() => go({ folder: name })}
             >
-              <FolderClosed className={"folder c" + (i % 5)} />
+              <FolderClosed className={styles.folder + " c" + (i % 5)} />
               <span className="truncate">{name}</span>
             </button>
           ))}
         </div>
-        <div className="pop account">
+        <div className={styles.pop + " " + styles.account}>
           {menu === "account" && (
-            <div className="popup">
+            <div className={styles.popup}>
+              <button
+                onClick={() => {
+                  setMenu(undefined);
+                  onSettings();
+                }}
+              >
+                <Settings />
+                {t("account.settings")}
+              </button>
               <button onClick={onSignOut}>
                 <LogOut />
-                Sign out
+                {t("account.signOut")}
               </button>
             </div>
           )}
@@ -210,18 +232,18 @@ export function Library({
             aria-expanded={menu === "account"}
             onClick={() => toggle("account")}
           >
-            <span className="avatar">{username[0].toUpperCase()}</span>
+            <span className={styles.avatar}>{username[0].toUpperCase()}</span>
             <span className="truncate">{username}</span>
             <ChevronsUpDown />
           </button>
         </div>
       </nav>
-      <section className="index" aria-label="Documents">
-        <div className="index-head">
+      <section className={styles.index} aria-label={t("library.docs")}>
+        <div className={styles.indexHead}>
           <div className="row">
             <IconButton
-              label="Show folders"
-              className="icon rail-toggle"
+              label={t("library.show")}
+              className={"icon " + styles.railToggle}
               onClick={() => {
                 collapse(false);
                 setPane("nav");
@@ -229,17 +251,23 @@ export function Library({
             >
               <Menu />
             </IconButton>
-            <h2 className="truncate">{query ? "Search results" : title}</h2>
-            <div className="pop">
+            <h2 className="truncate">
+              {query
+                ? t("library.results")
+                : "folder" in scope
+                  ? scope.folder
+                  : labels[scope.collection]}
+            </h2>
+            <div className={styles.pop}>
               <IconButton
-                label="Sort documents"
+                label={t("library.sort")}
                 aria-expanded={menu === "sort"}
                 onClick={() => toggle("sort")}
               >
                 <ArrowDownWideNarrow />
               </IconButton>
               {menu === "sort" && (
-                <div className="popup right">
+                <div className={styles.popup + " right"}>
                   {["Recently edited", "Title"].map((label) => (
                     <button
                       key={label}
@@ -249,24 +277,29 @@ export function Library({
                         setMenu(undefined);
                       }}
                     >
-                      {label}
+                      {t(
+                        label === "Title" ? "library.title" : "library.recent",
+                      )}
                     </button>
                   ))}
                 </div>
               )}
             </div>
           </div>
-          <label className="search">
+          <label className={styles.search}>
             <Search />
             <input
-              placeholder="Search documents"
-              aria-label="Search documents"
+              placeholder={t("library.search")}
+              aria-label={t("library.search")}
               value={query}
               ref={input}
               onChange={(e) => onSearch(e.target.value)}
             />
             {query ? (
-              <IconButton label="Clear search" onClick={() => onSearch("")}>
+              <IconButton
+                label={t("library.clear")}
+                onClick={() => onSearch("")}
+              >
                 <X />
               </IconButton>
             ) : (
@@ -275,38 +308,30 @@ export function Library({
           </label>
         </div>
         <div
-          className="results"
+          className={styles.results}
           aria-busy={status === "loading" || status === "refreshing"}
         >
           {status === "loading" ? (
-            <div role="status">
-              <span className="sr">Loading documents</span>
-              {Array.from({ length: 5 }, (_, i) => (
-                <div className="skeleton" aria-hidden key={i} />
-              ))}
-            </div>
+            <Skeleton label={t("library.loading")} rows={5} />
           ) : status === "error" ? (
-            <div className="empty" role="alert">
-              Couldn’t load your documents.
+            <div className={styles.empty} role="alert">
+              {t("library.failed")}
               <button onClick={onRetry}>
                 <RotateCw />
-                Try again
+                {t("library.retry")}
               </button>
             </div>
           ) : (
             <>
               {status === "refreshing" && (
-                <span className="status" role="status">
-                  <LoaderCircle />
-                  Refreshing…
-                </span>
+                <Skeleton label={t("library.refresh")} />
               )}
               {!visible.length && (
-                <div className="empty" role="status">
+                <div className={styles.empty} role="status">
                   <Files />
-                  {query ? "No matching documents" : "No documents here yet"}
+                  {query ? t("library.none") : t("library.empty")}
                   <button onClick={() => (query ? onSearch("") : open("note"))}>
-                    {query ? "Clear search" : "New note"}
+                    {query ? t("library.clear") : t("library.new.note")}
                   </button>
                 </div>
               )}
@@ -317,12 +342,12 @@ export function Library({
                     {(i === 0 ||
                       (sort !== "Title" &&
                         d.group !== visible[i - 1].group)) && (
-                      <div className="group">
-                        {sort === "Title" ? "By title" : d.group}
+                      <div className={styles.group}>
+                        {sort === "Title" ? t("library.byTitle") : d.group}
                       </div>
                     )}
                     <button
-                      className="entry"
+                      className={styles.entry}
                       aria-current={!!selected && keyOf(d) === keyOf(selected)}
                       onClick={() => {
                         onSelect(d);
@@ -330,13 +355,19 @@ export function Library({
                       }}
                     >
                       <strong>
-                        <Glyph aria-label={d.kind} className={d.kind} />
+                        <Glyph
+                          aria-label={t(`library.${d.kind}`)}
+                          className={d.kind}
+                        />
                         <span className="truncate">{d.title}</span>
                         {d.starred && (
-                          <Star aria-label="Favorite" className="gold" />
+                          <Star
+                            aria-label={t("library.favorite")}
+                            className="gold"
+                          />
                         )}
                       </strong>
-                      <span className="snippet">{d.snippet}</span>
+                      <span className={styles.snippet}>{d.snippet}</span>
                       <small>
                         {d.date}
                         <span>·</span>
@@ -350,11 +381,11 @@ export function Library({
           )}
         </div>
       </section>
-      <main className="page">
-        <header className="bar">
+      <main className={styles.page}>
+        <header className={styles.bar}>
           <IconButton
-            className="icon back"
-            label="Back to documents"
+            className={"icon " + styles.back}
+            label={t("library.back")}
             onClick={() => {
               setPane("list");
               expand(false);
@@ -363,15 +394,15 @@ export function Library({
             <ArrowLeft />
           </IconButton>
           <IconButton
-            className="icon wide"
-            label={focus ? "Show library" : "Focus document"}
+            className={"icon " + styles.wide}
+            label={focus ? t("library.expand") : t("library.focus")}
             onClick={() => expand(!focus)}
           >
             {focus ? <Minimize2 /> : <Maximize2 />}
           </IconButton>
           {selected && (
             <>
-              <div className="crumb">
+              <div className={styles.crumb}>
                 <FolderClosed />
                 <button
                   className="truncate"
@@ -382,10 +413,12 @@ export function Library({
                 <ChevronRight />
                 <span className="truncate">{selected.title}</span>
               </div>
-              <div className="actions">
+              <div className={styles.actions}>
                 {tools}
                 <IconButton
-                  label={selected.starred ? "Remove favorite" : "Add favorite"}
+                  label={
+                    selected.starred ? t("library.remove") : t("library.add")
+                  }
                   aria-pressed={!!selected.starred}
                   onClick={() => onStar(selected)}
                 >
@@ -396,16 +429,19 @@ export function Library({
           )}
         </header>
         {children ?? (
-          <div className="blank">
+          <div className={styles.blank}>
             <FileText />
             <h2>
-              {status === "loading" ? "Loading notebook…" : "Select a document"}
+              {status === "loading" ? t("library.load") : t("library.select")}
             </h2>
           </div>
         )}
       </main>
       {create && (
-        <Modal title={"New " + create} onClose={() => setCreate(undefined)}>
+        <Modal
+          title={t(`library.new.${create}`)}
+          onClose={() => setCreate(undefined)}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -417,7 +453,9 @@ export function Library({
             }}
           >
             <label>
-              {create === "folder" ? "Folder name" : "Title"}
+              {create === "folder"
+                ? t("library.folderName")
+                : t("library.title")}
               <input
                 autoFocus
                 required
@@ -425,15 +463,11 @@ export function Library({
                 onChange={(e) => rename(e.target.value)}
               />
             </label>
-            {invalid && (
-              <span role="alert">
-                Use a visible folder name without slashes.
-              </span>
-            )}
-            {duplicate && <span role="alert">This folder already exists.</span>}
+            {invalid && <span role="alert">{t("library.invalid")}</span>}
+            {duplicate && <span role="alert">{t("library.duplicate")}</span>}
             {create !== "folder" && (
               <label>
-                Folder
+                {t("library.folder")}
                 <input
                   required
                   list="folders"
@@ -456,7 +490,7 @@ export function Library({
                 (create !== "folder" && !folder.trim())
               }
             >
-              Create {create}
+              {t(`library.create.${create}`)}
             </button>
           </form>
         </Modal>

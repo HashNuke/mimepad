@@ -37,6 +37,8 @@ Existing notes are available immediately after upgrade. Preserve every row in `n
 
 The browser editor reads raw `notes.content` through the authenticated API. MCP line numbers, rendered HTML and editor-specific JSON never enter the saved Markdown. Preserve untouched syntax, including whitespace, code fences and unfamiliar extensions.
 
+The Storybook trial uses CodeMirror 6 for both live editing and source mode. Apply formatting as visual decorations over the same text. Switching modes must preserve selection and undo history without triggering a save. Opening and closing a document must leave its original bytes intact. Verify exact identifiers such as `user_id` through MCP search after integration.
+
 Autosave shows pending, saved, failed and conflicting edits. Check the revision the browser loaded when saving, including changes made through MCP. If an assistant edits a note while the owner is typing, keep the local draft and show the newer server version for reconciliation. Apply the same protection to canvas edits.
 
 ## Canvas experience

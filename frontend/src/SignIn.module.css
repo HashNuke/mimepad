@@ -1,0 +1,26 @@
+.login > div {
+  background: var(--bg);
+  color: var(--ink);
+  padding: 26px;
+  width: min(470px, 94%);
+  border: none;
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+:global(.mp) .login {
+  background: var(--rail);
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+}
+.login > div {
+  width: min(380px, 94%);
+  padding: 32px;
+}
+:global(.mp) .login h1 {
+  font-size: 26px;
+  margin-top: 28px;
+}
+:global(.mp) .login > div {
+  box-sizing: border-box;
+}

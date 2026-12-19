@@ -1,3 +1,6 @@
+import { useIntl } from "react-intl";
+import { useText } from "./i18n";
+import { Settings } from "./Settings";
 import { useEffect, useRef, useState } from "react";
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
@@ -19,6 +22,7 @@ import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
 export type Demo = {
+  settingsOpen?: boolean;
   compareOpen?: boolean;
   initial?: SaveState;
   editing?: boolean;
@@ -31,6 +35,7 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  settingsOpen,
   compareOpen,
   initial = "saved",
   editing = false,
@@ -42,6 +47,14 @@ export function Workspace({
   theme,
   pane,
 }: Demo) {
+  const t = useText(),
+    intl = useIntl();
+  const [settings, showSettings] = useState(!!settingsOpen);
+  const [timeZone, setZone] = useState(
+    Intl.DateTimeFormat()
+      .resolvedOptions()
+      .timeZone.replace(/^UTC$/, "Etc/UTC"),
+  );
   const [items, setItems] = useState(empty ? [] : docs);
   const [groups, setGroups] = useState(folders);
   const [scope, setScope] = useState<Scope>({ collection: "All documents" });
@@ -110,122 +123,150 @@ export function Workspace({
   }
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
   return (
-    <Library
-      documents={items}
-      folders={groups}
-      scope={scope}
-      selected={item}
-      query={search}
-      onSearch={find}
-      onScope={setScope}
-      onSelect={open}
-      onSignOut={() => login(false)}
-      username="Mira Patel"
-      status={load}
-      onRetry={() => {
-        setLoad(undefined);
-        open(docs[0]);
-      }}
-      startPane={pane ?? (query || !item ? "list" : "page")}
-      onStar={(d) =>
-        setItems(
-          items.map((x) =>
-            keyOf(x) === keyOf(d) ? { ...x, starred: !x.starred } : x,
-          ),
-        )
-      }
-      onCreate={(kind, title, folder) => {
-        const group = kind === "folder" ? title : folder!.trim();
-        if (!groups.includes(group)) setGroups([...groups, group]);
-        setScope({ folder: group });
-        find("");
-        if (kind === "folder") {
-          select("");
-          return;
+    <>
+      <Library
+        onSettings={() => showSettings(true)}
+        documents={items.map((d) => ({
+          ...d,
+          searchText: drafts[keyOf(d)],
+          group:
+            d.group === "Today"
+              ? t("library.today")
+              : d.group === "Yesterday"
+                ? t("library.yesterday")
+                : t("library.week"),
+          date:
+            d.date === "Just now"
+              ? intl.formatRelativeTime(0, "second", { numeric: "auto" })
+              : intl.formatDate(
+                  d.date,
+                  d.group === "Past 7 days"
+                    ? { timeZone, month: "short", day: "numeric" }
+                    : { timeZone, hour: "numeric", minute: "2-digit" },
+                ),
+        }))}
+        folders={groups}
+        scope={scope}
+        selected={item}
+        query={search}
+        onSearch={find}
+        onScope={setScope}
+        onSelect={open}
+        onSignOut={() => login(false)}
+        username="Mira Patel"
+        status={load}
+        onRetry={() => {
+          setLoad(undefined);
+          open(docs[0]);
+        }}
+        startPane={pane ?? (query || !item ? "list" : "page")}
+        onStar={(d) =>
+          setItems(
+            items.map((x) =>
+              keyOf(x) === keyOf(d) ? { ...x, starred: !x.starred } : x,
+            ),
+          )
         }
-        const doc = {
-          kind,
-          title,
-          folder: group,
-          id: Date.now(),
-          date: "Just now",
-          group: "Today",
-          snippet: "",
-        };
-        setItems([doc, ...items]);
-        open(doc);
-        setEdit(kind === "note");
-      }}
-      tools={
-        item?.kind === "note" ? (
-          <NoteTools
-            editing={edit}
-            state={state}
-            onEdit={() => setEdit(!edit)}
+        onCreate={(kind, title, folder) => {
+          const group = kind === "folder" ? title : folder!.trim();
+          if (!groups.includes(group)) setGroups([...groups, group]);
+          setScope({ folder: group });
+          find("");
+          if (kind === "folder") {
+            select("");
+            return;
+          }
+          const doc = {
+            kind,
+            title,
+            folder: group,
+            id: Date.now(),
+            date: "Just now",
+            group: "Today",
+            snippet: "",
+          };
+          setItems([doc, ...items]);
+          open(doc);
+          setEdit(kind === "note");
+        }}
+        tools={
+          item?.kind === "note" ? (
+            <NoteTools
+              editing={edit}
+              state={state}
+              onEdit={() => setEdit(!edit)}
+            />
+          ) : (
+            <DrawingTools state={state} onInsert={() => setInsert(true)} />
+          )
+        }
+      >
+        {!item ? null : item.kind === "drawing" ? (
+          <Drawing
+            key={key}
+            theme={theme}
+            initialData={{
+              elements: scenes.get(key) ?? [],
+              scrollToContent: true,
+              appState: {
+                zoom: {
+                  value: (window.innerWidth < 780 ? 0.44 : 0.82) as ReturnType<
+                    ExcalidrawImperativeAPI["getAppState"]
+                  >["zoom"]["value"],
+                },
+              },
+            }}
+            excalidrawAPI={(a) => {
+              api.current = a;
+            }}
+            onChange={(elements) => {
+              scenes.set(key, [...elements]);
+            }}
           />
         ) : (
-          <DrawingTools state={state} onInsert={() => setInsert(true)} />
-        )
-      }
-    >
-      {!item ? null : item.kind === "drawing" ? (
-        <Drawing
-          key={key}
-          theme={theme}
-          initialData={{
-            elements: scenes.get(key) ?? [],
-            scrollToContent: true,
-            appState: {
-              zoom: {
-                value: (window.innerWidth < 780 ? 0.44 : 0.82) as ReturnType<
-                  ExcalidrawImperativeAPI["getAppState"]
-                >["zoom"]["value"],
-              },
-            },
+          <Note
+            key={key}
+            title={item.title}
+            source={source}
+            state={state}
+            editing={edit}
+            onEdit={() => setEdit(!edit)}
+            created={intl.formatDate("2026-12-16T18:00:00Z", {
+              timeZone,
+              dateStyle: "medium",
+            })}
+            modified={intl.formatRelativeTime(-12, "minute", {
+              style: "short",
+            })}
+            onChange={update}
+            onRetry={() => setState("saving")}
+            onCompare={() => showCompare(true)}
+            figure={(src) =>
+              src === "/drawings/7"
+                ? {
+                    label: "Sync architecture",
+                    previewURL: image,
+                    open: () => open(docs[1]),
+                  }
+                : undefined
+            }
+            onImage={(file) => {
+              const src = "/api/attachments/" + Date.now();
+              uploads.set(src, URL.createObjectURL(file));
+              return src;
+            }}
+            resolveImage={(src) => uploads.get(src) ?? src}
+          />
+        )}
+      </Library>
+      {settings && (
+        <Settings
+          timeZone={timeZone}
+          onSave={(zone) => {
+            setZone(zone);
+            showSettings(false);
           }}
-          excalidrawAPI={(a) => {
-            api.current = a;
-          }}
-          onChange={(elements) => {
-            scenes.set(key, [...elements]);
-          }}
-        />
-      ) : (
-        <Note
-          key={key}
-          title={item.title}
-          source={source}
-          state={state}
-          editing={edit}
-          onEdit={() => setEdit(!edit)}
-          created="Dec 16, 2026"
-          modified="12 min ago"
-          onChange={update}
-          onRetry={() => setState("saving")}
-          onCompare={() => showCompare(true)}
-          figure={(src) =>
-            src === "/drawings/7"
-              ? {
-                  label: "Sync architecture",
-                  previewURL: image,
-                  open: () => open(docs[1]),
-                }
-              : undefined
-          }
-          onImage={(file, pos) => {
-            const src = "/api/attachments/" + Date.now();
-            uploads.set(src, URL.createObjectURL(file));
-            update(
-              source.slice(0, pos) +
-                "![" +
-                file.name +
-                "](" +
-                src +
-                ")" +
-                source.slice(pos),
-            );
-          }}
-          resolveImage={(src) => uploads.get(src) ?? src}
+          onClose={() => showSettings(false)}
         />
       )}
       {compare && (
@@ -240,6 +281,7 @@ export function Workspace({
           onReload={() => {
             showCompare(false);
             update(latest);
+            setEdit(false);
             setState("saved");
           }}
         />
@@ -279,6 +321,6 @@ export function Workspace({
           }}
         />
       )}
-    </Library>
+    </>
   );
 }

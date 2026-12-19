@@ -16,7 +16,7 @@ const meta = {
     onRetry: fn(),
     onCompare: fn(),
     onChange: fn(),
-    onImage: fn(),
+    onImage: fn(() => "/api/attachments/sample"),
   },
 } satisfies Meta<typeof Note>;
 export default meta;
@@ -26,5 +26,12 @@ export const LongTitle: Story = {
   args: {
     title:
       "How we choose type for narrow screens, long technical documents and interactive diagrams",
+  },
+};
+
+export const SourcePreserved: Story = {
+  args: {
+    editing: true,
+    source: "| Team | Open |\n| --- | --- |\n| Design | 4 |\n",
   },
 };

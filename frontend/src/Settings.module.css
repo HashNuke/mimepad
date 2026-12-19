@@ -1,0 +1,80 @@
+.preview,
+.actions,
+.zone,
+.search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.preview {
+  padding: 14px;
+  background: var(--light);
+  color: var(--accent);
+  border-radius: 10px;
+  font-size: 13px;
+}
+.preview strong {
+  font-size: 15px;
+  color: var(--ink);
+}
+.field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.search {
+  position: relative;
+}
+.search svg {
+  position: absolute;
+  left: 11px;
+  color: var(--sub);
+}
+.search.search input[role="combobox"] {
+  padding-left: 36px;
+  font-size: 14px;
+}
+.list {
+  height: min(32dvh, 260px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.list:empty,
+.empty:empty {
+  display: none;
+}
+.zone {
+  position: relative;
+  padding: 9px 8px 9px 30px;
+  border-radius: 6px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.zone svg {
+  position: absolute;
+  left: 7px;
+  top: 12px;
+}
+.zone small {
+  margin-left: auto;
+  color: var(--sub);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.zone[data-selected] {
+  color: var(--accent);
+  background: var(--light);
+}
+.zone[data-highlighted] {
+  background: var(--hover);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+.actions {
+  justify-content: flex-end;
+}
+.empty {
+  padding: 22px;
+  text-align: center;
+  color: var(--sub);
+}

@@ -1,3 +1,5 @@
+import styles from "./Drawing.module.css";
+import { useText } from "./i18n";
 import { Plus } from "lucide-react";
 import { SaveStatus } from "./Controls";
 import type { SaveState } from "./types";
@@ -46,6 +48,7 @@ export function InsertSource({
   source: string;
   renderPreview?: (format: Format, value: string) => ReactNode;
 }) {
+  const t = useText();
   const [value, setValue] = useState(source);
   const table = useMemo(
     () =>
@@ -76,7 +79,7 @@ export function InsertSource({
   );
   return (
     <Modal
-      title={"Insert " + format + (table ? " table" : "")}
+      title={t("drawing.insert", { format: table ? t("drawing.csv") : format })}
       onClose={onClose}
     >
       <form
@@ -86,26 +89,26 @@ export function InsertSource({
         }}
       >
         <label>
-          Source
+          {t("drawing.source")}
           <textarea value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
-        <label>Preview{rows.length > 20 ? " (first 20 rows)" : ""}</label>
-        <div className="table-scroll">
+        <label>
+          {t(rows.length > 20 ? "drawing.first" : "drawing.preview")}
+        </label>
+        <div className={styles.tableScroll}>
           {!value.trim() ? (
-            "Enter source to preview"
+            t("drawing.enter")
           ) : invalid ? (
-            <span role="alert">
-              Check the quotes and number of columns in each row.
-            </span>
+            <span role="alert">{t("drawing.error")}</span>
           ) : (
-            (preview ?? "Preview unavailable")
+            (preview ?? t("drawing.unavailable"))
           )}
         </div>
         <button
           className="primary"
           disabled={!value.trim() || invalid || !preview}
         >
-          Insert into drawing
+          {t("drawing.add")}
         </button>
       </form>
     </Modal>
@@ -118,6 +121,7 @@ export function DrawingTools({
   state: SaveState;
   onInsert: () => void;
 }) {
+  const t = useText();
   return (
     <>
       <SaveStatus state={state} />
@@ -127,7 +131,7 @@ export function DrawingTools({
         onClick={onInsert}
       >
         <Plus />
-        CSV table
+        {t("drawing.csv")}
       </button>
     </>
   );

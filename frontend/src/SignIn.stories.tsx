@@ -10,5 +10,5 @@ type Story = StoryObj<typeof meta>;
 export const Default: Story = {};
 export const Pending: Story = { args: { busy: true } };
 export const Rejected: Story = {
-  args: { error: "Check your username and password and try again." },
+  args: { error: true },
 };

@@ -1,0 +1,64 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { expect, fn, userEvent, within } from "storybook/test";
+import { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
+import { MarkdownEditor } from "./MarkdownEditor";
+
+const example =
+  "## Project notes\n\nUse **bold**, *italic*, ~~removed~~ and `user_id` as you write.\n\n- [x] Read the brief\n- [ ] Share the [release notes](/notes/7)";
+const meta = {
+  title: "MimePad/Notebook/components/MarkdownEditor",
+  component: MarkdownEditor,
+  args: {
+    source: example,
+    onChange: fn(),
+    onImage: fn(() => "/api/attachments/1"),
+    resolve: () => undefined,
+  },
+  decorators: [
+    (Story) => (
+      <div style={{ maxWidth: 760, margin: "auto", padding: "32px 16px" }}>
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof MarkdownEditor>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const Live: Story = {};
+export const Source: Story = { args: { initialSourceMode: true } };
+export const Empty: Story = { args: { source: "" } };
+const original =
+  "---\r\ntitle: Notebook\r\n---\r\n\n__Keep__ user_id  \n\nEdit here.\r\n\r\n| A | B |\n|---|---|\n| a | b |\n\n[^1]: footnote\r\n";
+export const PreserveMarkdown: Story = {
+  args: { source: original, onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const view = EditorView.findFromDOM(c.getByRole("textbox"))!;
+    await expect(args.onChange).not.toHaveBeenCalled();
+    const from = view.state.doc.toString().indexOf("here");
+    view.dispatch({
+      changes: { from, to: from + 4, insert: "only this" },
+      selection: { anchor: from },
+    });
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      original.replace("here", "only this"),
+    );
+    await userEvent.click(c.getByRole("button", { name: /^(Source|Código)$/ }));
+    await expect(EditorView.findFromDOM(c.getByRole("textbox"))).toBe(view);
+    await expect(view.state.selection.main.head).toBe(from);
+    await expect(args.onChange).toHaveBeenCalledTimes(1);
+    undo(view);
+    await expect(args.onChange).toHaveBeenLastCalledWith(original);
+  },
+};
+export const ToggleTask: Story = {
+  args: { onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("checkbox", { name: /Read the brief/ }));
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      example.replace("[x]", "[ ]"),
+    );
+  },
+};

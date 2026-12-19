@@ -1,0 +1,7 @@
+.tableScroll {
+  overflow: auto;
+  max-height: 30dvh;
+}
+:global(.mp) .tableScroll {
+  margin-top: -10px;
+}

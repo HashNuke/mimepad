@@ -18,12 +18,22 @@ Open [the reader](http://localhost:6006/?path=/story/mimepad-notebook-workspace-
 - Markdown editing and the Excalidraw board are interactive. CSV previews use the entered data and insert aligned text. MathML, Mermaid and PlantUML show fixed sample outputs. The linked note and inline thumbnail illustrate the design without live synchronization.
 - The workspace fixture supplies navigation and data to the reusable views. Run `npm run typecheck` and `npm run build-storybook` from `frontend/` to verify the catalogue.
 
+## CodeMirror 6 trial
+
+1. Open [Edit](http://localhost:6006/iframe.html?id=mimepad-notebook-workspace--editing&viewMode=story). Type `## Heading` or `**strong**` and move the caret away to hide the markers. Click a task to toggle it. The editor previews local images and drawings. Tables, footnotes and unfamiliar syntax remain editable as source.
+2. Choose **Source** to see all markup in the same editor. Switch back to **Live preview**, then undo. Both views share the selection, document and undo history. Choose **Read** for the separate Markdown reader.
+3. Try [Preserve Markdown](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--preserve-markdown). It checks that editing a phrase preserves surrounding frontmatter, underscores, whitespace, mixed line endings, a table and a footnote.
+4. Open the account menu, choose **Settings**, search for a city or GMT offset, and save. The demo updates times for this session. Use the toolbar to switch the MimePad interface between English and Spanish.
+
+The editor uses CodeMirror’s state, view, language, Markdown and command packages directly. CSS Modules handle component layouts and animations. Shared controls and theme tokens keep the reader and editor consistent. Storybook uses the same localization provider as the views. The searchable time zone picker uses Base UI and `@vvo/tzdb`.
+
 ## All stories
 
 ### Notebook / Workspace
 
 - [Reading](http://localhost:6006/?path=/story/mimepad-notebook-workspace--reading)
 - [Editing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--editing)
+- [Source](http://localhost:6006/?path=/story/mimepad-notebook-workspace--source)
 - [Drawing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--drawing)
 - [Insert Table](http://localhost:6006/?path=/story/mimepad-notebook-workspace--insert-table)
 - [Search](http://localhost:6006/?path=/story/mimepad-notebook-workspace--search)
@@ -40,11 +50,28 @@ Open [the reader](http://localhost:6006/?path=/story/mimepad-notebook-workspace-
 - [Retry Save](http://localhost:6006/?path=/story/mimepad-notebook-workspace--retry-save)
 - [Find Drawing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--find-drawing)
 - [New Note](http://localhost:6006/?path=/story/mimepad-notebook-workspace--new-note)
+- [Settings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--settings)
+- [Account Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--account-menu)
+- [Time Zone](http://localhost:6006/?path=/story/mimepad-notebook-workspace--time-zone)
 
-### Notebook / components / Note
+### Account / Settings
 
-- [Article](http://localhost:6006/?path=/story/mimepad-notebook-components-note--article)
-- [Long Title](http://localhost:6006/?path=/story/mimepad-notebook-components-note--long-title)
+- [Time Zone](http://localhost:6006/?path=/story/mimepad-account-settings--time-zone)
+- [Saving](http://localhost:6006/?path=/story/mimepad-account-settings--saving)
+- [Failed](http://localhost:6006/?path=/story/mimepad-account-settings--failed)
+
+### Account / SignIn
+
+- [Default](http://localhost:6006/?path=/story/mimepad-account-signin--default)
+- [Pending](http://localhost:6006/?path=/story/mimepad-account-signin--pending)
+- [Rejected](http://localhost:6006/?path=/story/mimepad-account-signin--rejected)
+
+### Drawings / Board
+
+- [Blank](http://localhost:6006/?path=/story/mimepad-drawings-board--blank)
+- [Diagram](http://localhost:6006/?path=/story/mimepad-drawings-board--diagram)
+- [Read Only](http://localhost:6006/?path=/story/mimepad-drawings-board--read-only)
+- [Linked Note](http://localhost:6006/?path=/story/mimepad-drawings-board--linked-note)
 
 ### Drawings / components / InsertSource
 
@@ -55,18 +82,19 @@ Open [the reader](http://localhost:6006/?path=/story/mimepad-notebook-workspace-
 - [Mermaid](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--mermaid)
 - [Plant UML](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--plant-uml)
 
-### Drawings / Board
+### Notebook / components / MarkdownEditor
 
-- [Blank](http://localhost:6006/?path=/story/mimepad-drawings-board--blank)
-- [Diagram](http://localhost:6006/?path=/story/mimepad-drawings-board--diagram)
-- [Read Only](http://localhost:6006/?path=/story/mimepad-drawings-board--read-only)
-- [Linked Note](http://localhost:6006/?path=/story/mimepad-drawings-board--linked-note)
+- [Live](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--live)
+- [Source](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--source)
+- [Empty](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--empty)
+- [Preserve Markdown](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--preserve-markdown)
+- [Toggle Task](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--toggle-task)
 
-### Account / SignIn
+### Notebook / components / Note
 
-- [Default](http://localhost:6006/?path=/story/mimepad-account-signin--default)
-- [Pending](http://localhost:6006/?path=/story/mimepad-account-signin--pending)
-- [Rejected](http://localhost:6006/?path=/story/mimepad-account-signin--rejected)
+- [Article](http://localhost:6006/?path=/story/mimepad-notebook-components-note--article)
+- [Long Title](http://localhost:6006/?path=/story/mimepad-notebook-components-note--long-title)
+- [Source Preserved](http://localhost:6006/?path=/story/mimepad-notebook-components-note--source-preserved)
 
 ### shared / SaveStatus
 

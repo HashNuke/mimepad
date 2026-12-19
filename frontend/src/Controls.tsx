@@ -1,3 +1,5 @@
+import styles from "./Controls.module.css";
+import { useText } from "./i18n";
 import {
   useEffect,
   useRef,
@@ -14,7 +16,7 @@ import {
 import type { SaveState } from "./types";
 export function Brand() {
   return (
-    <span className="brand">
+    <span className={styles.brand}>
       <svg
         aria-hidden="true"
         width="30"
@@ -58,6 +60,7 @@ export function Modal({
   onClose,
   children,
 }: PropsWithChildren<{ title: string; onClose: () => void }>) {
+  const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -75,7 +78,7 @@ export function Modal({
     >
       <div className="row">
         <h2>{title}</h2>
-        <IconButton label="Close" onClick={onClose}>
+        <IconButton label={t("shared.close")} onClick={onClose}>
           <X />
         </IconButton>
       </div>
@@ -83,15 +86,9 @@ export function Modal({
     </dialog>
   );
 }
-const labels = {
-  saved: "Saved",
-  editing: "Unsaved",
-  saving: "Saving…",
-  failed: "Save failed",
-  conflict: "Changes detected",
-  readonly: "Read only",
-};
+
 export function SaveStatus({ state }: { state: SaveState }) {
+  const t = useText();
   const Glyph =
     state === "saving"
       ? LoaderCircle
@@ -101,9 +98,31 @@ export function SaveStatus({ state }: { state: SaveState }) {
           ? AlertCircle
           : CloudCheck;
   return (
-    <span role="status" className={"status " + state}>
+    <span
+      role="status"
+      className={
+        "status " + state + (state === "saving" ? " " + styles.saving : "")
+      }
+    >
       <Glyph />
-      {labels[state]}
+      {t(`shared.${state}`)}
     </span>
+  );
+}
+
+export function Skeleton({
+  label,
+  rows = 1,
+}: {
+  label: string;
+  rows?: number;
+}) {
+  return (
+    <div role="status" aria-busy="true">
+      <span className="sr">{label}</span>
+      {Array.from({ length: rows }, (_, i) => (
+        <div className={styles.skeleton} aria-hidden key={i} />
+      ))}
+    </div>
   );
 }

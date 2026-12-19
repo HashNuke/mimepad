@@ -14,7 +14,7 @@ export const docs: DocumentItem[] = [
     snippet:
       "Changes should feel instant, even on a slow or unreliable connection.",
     folder: "Engineering",
-    date: "10:42 AM",
+    date: "2026-12-19T10:42:00Z",
     group: "Today",
     starred: true,
   },
@@ -24,7 +24,7 @@ export const docs: DocumentItem[] = [
     title: "Sync architecture",
     snippet: "Local store, pending writes and the remote API.",
     folder: "Engineering",
-    date: "9:18 AM",
+    date: "2026-12-19T09:18:00Z",
     group: "Today",
   },
   {
@@ -33,7 +33,7 @@ export const docs: DocumentItem[] = [
     title: "Interview notes",
     snippet: "Three patterns came up in the first round of usability sessions.",
     folder: "Research",
-    date: "4:20 PM",
+    date: "2026-12-18T16:20:00Z",
     group: "Yesterday",
   },
   {
@@ -43,7 +43,7 @@ export const docs: DocumentItem[] = [
     snippet:
       "Use a short measure for long passages and leave space around figures.",
     folder: "Design",
-    date: "2:15 PM",
+    date: "2026-12-18T14:10:00Z",
     group: "Yesterday",
     starred: true,
   },
@@ -53,7 +53,7 @@ export const docs: DocumentItem[] = [
     title: "Onboarding flow",
     snippet: "First run and account setup.",
     folder: "Design",
-    date: "Dec 15",
+    date: "2026-12-15T10:00:00Z",
     group: "Past 7 days",
   },
   {
@@ -62,7 +62,7 @@ export const docs: DocumentItem[] = [
     title: "Books for the winter",
     snippet: "The Dispossessed, A Pattern Language and The City & the City.",
     folder: "Reading list",
-    date: "Dec 14",
+    date: "2026-12-14T12:00:00Z",
     group: "Past 7 days",
   },
   {
@@ -71,7 +71,7 @@ export const docs: DocumentItem[] = [
     title: "Weekend in Kyoto",
     snippet: "Start at the river and take the train up to Kurama.",
     folder: "Personal",
-    date: "Dec 13",
+    date: "2026-12-13T11:00:00Z",
     group: "Past 7 days",
   },
 ];

@@ -5,6 +5,7 @@ export type DocumentItem = {
   title: string;
   folder: string;
   snippet: string;
+  searchText?: string;
   date: string;
   group: string;
   starred?: boolean;
@@ -26,6 +27,7 @@ export type LibraryProps = {
   onSelect: (doc: DocumentItem) => void;
   onCreate: (kind: Kind | "folder", name: string, folder?: string) => void;
   onStar: (doc: DocumentItem) => void;
+  onSettings: () => void;
   onSignOut: () => void;
   username: string;
   status?: "loading" | "error" | "refreshing";

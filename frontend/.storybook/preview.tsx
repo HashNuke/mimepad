@@ -1,3 +1,4 @@
+import { Localization } from "../src/i18n";
 import type { Preview } from "@storybook/react-vite";
 import "../src/style.css";
 window.EXCALIDRAW_ASSET_PATH = new URL("./", location.href).href;
@@ -11,6 +12,16 @@ export default {
     },
   },
   globalTypes: {
+    locale: {
+      description: "Language",
+      toolbar: {
+        icon: "globe",
+        items: [
+          { value: "en", title: "English" },
+          { value: "es", title: "Español" },
+        ],
+      },
+    },
     theme: {
       description: "Appearance",
       toolbar: {
@@ -23,11 +34,13 @@ export default {
       },
     },
   },
-  initialGlobals: { theme: "light" },
+  initialGlobals: { locale: "en", theme: "light" },
   decorators: [
     (Story, ctx) => (
       <div className="mp" data-theme={ctx.globals.theme}>
-        <Story />
+        <Localization locale={ctx.globals.locale}>
+          <Story />
+        </Localization>
       </div>
     ),
   ],

@@ -1,4 +1,6 @@
-import { Brand } from "./Controls";
+import styles from "./SignIn.module.css";
+import { useText } from "./i18n";
+import { Brand, Skeleton } from "./Controls";
 export function SignIn({
   onSubmit,
   busy,
@@ -6,13 +8,14 @@ export function SignIn({
 }: {
   onSubmit: (username: string, password: string) => void;
   busy?: boolean;
-  error?: string;
+  error?: boolean;
 }) {
+  const t = useText();
   return (
-    <main className="login">
+    <main className={styles.login}>
       <div>
         <Brand />
-        <h1>Sign in</h1>
+        <h1>{t("account.signIn")}</h1>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -26,11 +29,11 @@ export function SignIn({
           aria-busy={busy}
         >
           <label>
-            Username
+            {t("account.user")}
             <input name="username" required autoComplete="username" />
           </label>
           <label>
-            Password
+            {t("account.password")}
             <input
               type="password"
               name="password"
@@ -38,9 +41,10 @@ export function SignIn({
               autoComplete="current-password"
             />
           </label>
-          {error && <span role="alert">{error}</span>}
+          {error && <span role="alert">{t("account.error")}</span>}
+          {busy && <Skeleton label={t("account.signing")} />}
           <button disabled={busy} className="primary">
-            {busy ? "Signing in…" : "Sign in"}
+            {busy ? t("account.signing") : t("account.signIn")}
           </button>
         </form>
       </div>

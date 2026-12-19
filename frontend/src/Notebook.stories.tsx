@@ -1,3 +1,4 @@
+import { EditorView } from "@codemirror/view";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within, userEvent } from "storybook/test";
 import { Workspace } from "./Workspace.fixture";
@@ -18,6 +19,16 @@ export const Reading: Story = {
   },
 };
 export const Editing: Story = { args: { editing: true } };
+export const Source: Story = {
+  args: { editing: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /^(Source|Código)$/ }));
+    await expect(
+      c.getByRole("textbox", { name: /Markdown source|Código Markdown/ }),
+    ).toBeVisible();
+  },
+};
 export const Drawing: Story = { args: { drawing: true } };
 export const InsertTable: Story = { args: { drawing: true, insert: true } };
 export const Search: Story = { args: { query: "sync" } };
@@ -37,15 +48,23 @@ export const RetrySave: Story = {
   args: { editing: true, initial: "failed" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    const draft = canvas.getByLabelText(
-      "Markdown source",
-    ) as HTMLTextAreaElement;
-    await userEvent.type(draft, " My local draft");
-    await userEvent.click(canvas.getByRole("button", { name: "Retry" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^(Source|Código)$/ }),
+    );
+    const draft = canvas.getByRole("textbox", {
+      name: /Markdown source|Código Markdown/,
+    });
+    const editor = EditorView.findFromDOM(draft)!;
+    editor.dispatch({
+      changes: { from: editor.state.doc.length, insert: " My local draft" },
+    });
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Retry|Reintentar/ }),
+    );
     await expect(
-      await canvas.findByText("Saved", {}, { timeout: 2000 }),
+      await canvas.findByText(/^(Saved|Guardado)$/, {}, { timeout: 2000 }),
     ).toBeInTheDocument();
-    await expect(draft.value).toContain("My local draft");
+    await expect(editor.state.doc.toString()).toContain("My local draft");
   },
 };
 
@@ -53,7 +72,10 @@ export const FindDrawing: Story = {
   args: { pane: "list" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.type(canvas.getByLabelText("Search documents"), "sync");
+    await userEvent.type(
+      canvas.getByLabelText(/Search documents|Buscar documentos/),
+      "sync",
+    );
     await expect(
       canvas.getByText("Sync architecture", { selector: "strong span" }),
     ).toBeVisible();
@@ -61,17 +83,46 @@ export const FindDrawing: Story = {
     await userEvent.click(
       canvas.getByText("Sync architecture", { selector: "strong span" }),
     );
-    await expect(await canvas.findByText("CSV table")).toBeVisible();
+    await expect(await canvas.findByText(/CSV table|Tabla CSV/)).toBeVisible();
   },
 };
 export const NewNote: Story = {
   args: { pane: "nav" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByRole("button", { name: "New" }));
-    await userEvent.click(canvas.getByRole("button", { name: "New note" }));
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^(New|Nuevo)$/ }),
+    );
+    await userEvent.click(
+      canvas.getByRole("button", { name: /New note|Nueva nota/ }),
+    );
     await expect(
-      canvas.getByRole("button", { name: "Create note" }),
+      canvas.getByRole("button", { name: /Create note|Crear nota/ }),
     ).toBeDisabled();
+  },
+};
+
+export const Settings: Story = { args: { settingsOpen: true, pane: "nav" } };
+export const AccountMenu: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByRole("button", { name: /Mira Patel/ }));
+    await expect(
+      canvas.getByRole("button", { name: /Settings|Ajustes/ }),
+    ).toBeVisible();
+  },
+};
+export const TimeZone: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /Mira Patel/ }));
+    await userEvent.click(c.getByRole("button", { name: /Settings|Ajustes/ }));
+    await userEvent.type(c.getByRole("combobox"), "Kolkata");
+    await userEvent.click(await c.findByRole("option", { name: /Kolkata/ }));
+    await expect(
+      c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
+    ).toBeEnabled();
   },
 };
