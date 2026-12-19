@@ -7,6 +7,11 @@ description = "An MCP server for Markdown notes and local coding-agent threads"
 repository = "https://github.com/HashNuke/mimepad"
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs"] }
+tower = { version = "0.5", features = ["util"] }
+# The programmatic Migrator is currently exposed by this Laravel component.
+laravel_database = { package = "laravel-rust-database", version = "=0.3.0", features = ["database-sqlite"] }
+laravel-rust = { version = "=0.3.0", default-features = false, features = ["database-sqlite"] }
 anyhow = "1"
 axum = "0.8"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
@@ -20,7 +25,7 @@ clap = { version = "4", features = ["derive"] }
 schemars = "1"
 ignore = "0.4"
 regex = "1"
-rusqlite = { version = "0.37", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"

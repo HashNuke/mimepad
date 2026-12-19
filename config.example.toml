@@ -5,10 +5,9 @@ listen = "127.0.0.1:8467"
 # projects_dir = "/home/alex/projects"
 # repository_path = "/home/alex/.mimepad"
 
-# Planned setting. Keep commented until MimePad supports base_url.
-# base_url = "https://mimepad.example.com"
+# For local-only access use "http://127.0.0.1:8467".
+base_url = "https://mimepad.example.com"
 
 [oauth]
-# Use the exact MCP URL entered in your client. For local-only access,
-# replace the example below with "http://127.0.0.1:8467/mcp".
-resource = "https://mimepad.example.com/mcp"
+# Optional legacy setting. If present it must match base_url plus /mcp.
+# resource = "https://mimepad.example.com/mcp"

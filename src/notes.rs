@@ -8,8 +8,15 @@ use std::{
     time::Duration,
 };
 
+#[derive(Clone)]
 pub struct Repository {
     path: PathBuf,
+}
+
+// Only an explicitly scoped notebook can run note and folder operations.
+pub struct Notebook {
+    db: Repository,
+    pub(crate) user_id: i64,
 }
 
 pub fn default_directory(home: &Path) -> Result<PathBuf> {
@@ -32,7 +39,7 @@ pub fn validate_folder(name: &str) -> Result<()> {
 }
 
 impl Repository {
-    pub fn open(root: &Path) -> Result<Self> {
+    pub async fn open(root: &Path, resource: &url::Url) -> Result<(Self, laravel::Application)> {
         fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         let path = root.join("mimepad.sqlite3");
@@ -49,6 +56,8 @@ impl Repository {
             ),
             Err(e) => return Err(e.into()),
         }
+        let lock = fs::File::open(&root)?;
+        lock.lock()?;
         let repo = Self { path };
         let mut db = repo.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -68,12 +77,35 @@ impl Repository {
             tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                version == 7 && app == 1296649537,
+                matches!(version, 7 | 8) && app == 1296649537,
                 "unrecognized MimePad database version"
             );
         }
+        if version == 8 {
+            let baseline: i64 = tx.query_row(
+                "SELECT count(*) FROM migrations WHERE migration='2026_12_19_000001_private_notebooks'",
+                [], |r|r.get(0)
+            )?;
+            ensure!(baseline == 1, "missing migration history");
+        }
         tx.commit()?;
-        Ok(repo)
+        let app = crate::app::boot(&repo.path, resource).await?;
+        ensure!(
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 8,
+            "incomplete migrations"
+        );
+        ensure!(
+            !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+            "invalid foreign keys"
+        );
+        Ok((repo, app))
+    }
+
+    pub fn for_user(&self, user_id: i64) -> Notebook {
+        Notebook {
+            db: self.clone(),
+            user_id,
+        }
     }
 
     pub fn connect(&self) -> Result<Connection> {
@@ -85,12 +117,18 @@ impl Repository {
         db.execute_batch("PRAGMA foreign_keys=ON;")?;
         Ok(db)
     }
+}
+
+impl Notebook {
+    pub(crate) fn connect(&self) -> Result<Connection> {
+        self.db.connect()
+    }
 
     pub fn create_folder(&self, folder: &str) -> Result<Value> {
         validate_folder(folder)?;
         let inserted = self.connect()?.execute(
-            "INSERT INTO folders(name) VALUES(?) ON CONFLICT(name) DO NOTHING",
-            [folder],
+            "INSERT INTO folders(user_id,name) VALUES(?,?) ON CONFLICT(user_id,name) DO NOTHING",
+            params![self.user_id, folder],
         )?;
         ensure!(inserted == 1, "already_exists: {folder}");
         Ok(json!({"folder": folder}))
@@ -98,10 +136,11 @@ impl Repository {
 
     pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
         let db = self.connect()?;
-        let mut query =
-            db.prepare("SELECT name FROM folders WHERE instr(name,?1)=1 OR ?1='' ORDER BY name")?;
+        let mut query = db.prepare(
+            "SELECT name FROM folders WHERE user_id=?2 AND instr(name,?1)=1 ORDER BY name",
+        )?;
         Ok(query
-            .query_map([prefix], |row| row.get(0))?
+            .query_map(params![prefix, self.user_id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
 
@@ -110,8 +149,8 @@ impl Repository {
         let (folder, source, title, created_at, updated_at) = self
             .connect()?
             .query_row(
-                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=?",
-                [note_id],
+                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND user_id=?",
+                [note_id,self.user_id],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -145,10 +184,13 @@ impl Repository {
         validate_folder(folder)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("INSERT OR IGNORE INTO folders(name) VALUES(?)", [folder])?;
+        tx.execute(
+            "INSERT OR IGNORE INTO folders(user_id,name) VALUES(?,?)",
+            params![self.user_id, folder],
+        )?;
         let note_id: i64 = tx.query_row(
-            "INSERT INTO notes(folder,title,content) VALUES(?,?,?) RETURNING id",
-            params![folder, title.unwrap_or("Untitled"), content],
+            "INSERT INTO notes(user_id,folder,title,content) VALUES(?,?,?,?) RETURNING id",
+            params![self.user_id, folder, title.unwrap_or("Untitled"), content],
             |r| r.get(0),
         )?;
         tx.commit()?;
@@ -160,17 +202,19 @@ impl Repository {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source: String = tx
-            .query_row("SELECT content FROM notes WHERE id=?", [note_id], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT content FROM notes WHERE id=? AND user_id=?",
+                [note_id, self.user_id],
+                |r| r.get(0),
+            )
             .optional()?
             .context("note does not exist")?;
         let updated = crate::patch::apply(&source, &hunks)?;
         tx.execute(
             "UPDATE notes SET content=?1,
              updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
-             WHERE id=?2 AND content<>?1",
-            params![updated, note_id],
+             WHERE id=?2 AND user_id=?3 AND content<>?1",
+            params![updated, note_id, self.user_id],
         )?;
         tx.commit()?;
         Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
@@ -181,8 +225,8 @@ impl Repository {
 mod tests {
     use super::*;
 
-    #[test]
-    fn reject_older_format_without_changing_database() -> Result<()> {
+    #[tokio::test]
+    async fn reject_older_format_without_changing_database() -> Result<()> {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
         fs::create_dir_all(&scratch)?;
         let dir = tempfile::tempdir_in(scratch)?;
@@ -194,17 +238,138 @@ mod tests {
         )?;
         drop(db);
         let before = fs::read(&path)?;
-        assert!(Repository::open(dir.path()).is_err());
+        assert!(
+            Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+                .await
+                .is_err()
+        );
         assert_eq!(fs::read(path)?, before);
         Ok(())
     }
 
-    #[test]
-    fn track_note_timestamps() -> Result<()> {
+    #[tokio::test]
+    async fn upgrade_preserves_data_and_isolates_users() -> Result<()> {
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&scratch)?;
+        let url = url::Url::parse("https://example.com/mcp")?;
+        for version in [5, 6, 7] {
+            let dir = tempfile::tempdir_in(&scratch)?;
+            let db = Connection::open(dir.path().join("mimepad.sqlite3"))?;
+            db.execute_batch(include_str!("schema.sql"))?;
+            db.execute_batch("INSERT INTO folders VALUES('work'),('empty');
+                INSERT INTO notes VALUES(42,'work','title','secret',123,456);
+                INSERT INTO oauth_grants VALUES(3,'client','resource','redirect','notes coding','challenge','digest',888,1);
+                INSERT INTO oauth_tokens VALUES('access-hash',3,'access',999,0),('refresh-hash',3,'refresh',999,0);")?;
+            if version == 5 {
+                db.execute_batch("ALTER TABLE oauth_grants DROP COLUMN scope")?;
+            }
+            db.pragma_update(None, "user_version", version)?;
+            let database = Repository::open(dir.path(), &url).await?.0;
+            let owner = database.for_user(1);
+            assert_eq!(owner.folders("")?, ["empty", "work"]);
+            let note = owner.read(42, 1, 1)?;
+            assert_eq!(note["content"], "1\tsecret\n");
+            assert_eq!(note["createdAt"], 123);
+            assert_eq!(note["updatedAt"], 456);
+            assert_eq!(
+                db.query_row(
+                    "SELECT scope FROM oauth_grants WHERE id=3 AND user_id=1",
+                    [],
+                    |r| r.get::<_, String>(0)
+                )?,
+                match version {
+                    5 => "notes",
+                    6 => "notes agents",
+                    _ => "notes coding",
+                }
+            );
+            assert_eq!(db.query_row("SELECT count(*) FROM oauth_tokens WHERE grant_id=3 AND hash IN ('access-hash','refresh-hash')",[],|r|r.get::<_,i64>(0))?,2);
+            crate::password::save(&database, "alice", "test-hash", true)?;
+            let alice = database.for_user(2);
+            assert!(alice.folders("")?.is_empty());
+            assert!(alice.read(42, 1, 1).is_err());
+            assert!(
+                alice
+                    .edit(42, "*** Begin Patch\n@@\n-secret\n+changed\n*** End Patch")
+                    .is_err()
+            );
+            assert!(crate::search::grep(&alice, Some("work"), vec!["secret".into()]).is_err());
+            alice.create("work", None, "mine")?;
+            assert_eq!(alice.folders("wo")?, ["work"]);
+            for filter in [None, Some("work")] {
+                for args in [vec!["secret".into()], vec!["secret".into(), "42".into()]] {
+                    assert_eq!(
+                        crate::search::grep(&alice, filter, args)?["lines"],
+                        json!([])
+                    );
+                }
+            }
+            assert_eq!(
+                Repository::open(dir.path(), &url)
+                    .await?
+                    .0
+                    .for_user(1)
+                    .read(42, 1, 1)?,
+                note
+            );
+            crate::password::save(&database, "alice", "new", false)?;
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
+                    .get::<_, i64>(0))?,
+                2
+            );
+            crate::password::save(&database, "owner", "new", false)?;
+            assert_eq!(
+                db.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
+                    .get::<_, i64>(0))?,
+                0
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn failed_migration_can_retry() -> Result<()> {
         let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
         fs::create_dir_all(&scratch)?;
         let dir = tempfile::tempdir_in(scratch)?;
-        let repo = Repository::open(dir.path())?;
+        let url = url::Url::parse("https://example.com/mcp")?;
+        let db = Connection::open(dir.path().join("mimepad.sqlite3"))?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(
+            "INSERT INTO folders VALUES('old'); CREATE TABLE private_tokens(blocker TEXT)",
+        )?;
+        assert!(Repository::open(dir.path(), &url).await.is_err());
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+            7
+        );
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM migrations", [], |r| r
+                .get::<_, i64>(0))?,
+            0
+        );
+        db.execute_batch("DROP TABLE private_tokens")?;
+        assert_eq!(
+            Repository::open(dir.path(), &url)
+                .await?
+                .0
+                .for_user(1)
+                .folders("")?,
+            ["old"]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn track_note_timestamps() -> Result<()> {
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&scratch)?;
+        let dir = tempfile::tempdir_in(scratch)?;
+        let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+            .await?
+            .0
+            .for_user(1);
         let id = repo.create("work", None, "first")?["note_id"]
             .as_i64()
             .unwrap();
@@ -225,7 +390,14 @@ mod tests {
         assert!(edited["updatedAt"].as_i64().unwrap() > 1000);
         repo.edit(id, &patch("second", "second"))?;
         assert!(repo.edit(id, &patch("missing", "third")).is_err());
-        assert_eq!(Repository::open(dir.path())?.read(id, 1, 1)?, edited);
+        assert_eq!(
+            Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+                .await?
+                .0
+                .for_user(1)
+                .read(id, 1, 1)?,
+            edited
+        );
         Ok(())
     }
 }

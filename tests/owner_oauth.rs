@@ -218,25 +218,74 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         digest(&code)
     );
     assert_eq!(
-        db.query_row("SELECT count(*) FROM folders", [], |r| r.get::<_, i64>(0))?,
+        db.query_row("SELECT count(*) FROM folders WHERE user_id=1", [], |r| r
+            .get::<_, i64>(0))?,
         1
     );
+    db.execute(
+        "INSERT INTO users(username,password_hash) VALUES('alice',?)",
+        [&owner_hash],
+    )?;
+    let user_consent = |permission| {
+        http.post(request.clone()).header("origin", &origin).form(&[
+            ("decision", "allow"),
+            ("username", "alice"),
+            ("owner_secret", OWNER),
+            (permission, "allow"),
+        ])
+    };
+    assert_eq!(user_consent("agents").send().await?.status(), 403);
+    let response = user_consent("notes").send().await?;
+    let location = Url::parse(response.headers()["location"].to_str()?)?;
+    let alice_code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
+    let issued: Value = redeem(&alice_code, &verifier)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let alice = issued["access_token"].as_str().unwrap();
+    let list = mcp(
+        alice,
+        "tools/call",
+        json!({"name":"list_folders","arguments":{}}),
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    assert_eq!(list["result"]["structuredContent"]["folders"], json!([]));
+    let created = mcp(
+        alice,
+        "tools/call",
+        json!({"name":"create_note","arguments":{"folder":"drafts","content":"private"}}),
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    assert_eq!(created["result"]["structuredContent"]["folder"], "drafts");
+    let other=mcp(alice,"tools/call",json!({"name":"read_note","arguments":{"note_id":create["result"]["structuredContent"]["note_id"]}})).send().await?.json::<Value>().await?;
+    assert!(other.to_string().contains("note does not exist"));
     drop(first);
-    // Reopen the previous release's schema with an active access/refresh pair.
-    db.execute_batch("ALTER TABLE oauth_grants DROP COLUMN scope; PRAGMA user_version=5;")?;
+    // The imported password lives in SQLite. Simulate an unconfigured owner.
     let enabled_config = fs::read_to_string(&config)?;
-    let locked_config = enabled_config
-        .lines()
-        .filter(|line| !line.starts_with("owner_password_hash="))
-        .collect::<Vec<_>>()
-        .join("\n");
-    fs::write(&config, locked_config)?;
+    assert!(!enabled_config.contains("owner_password_hash"));
+    assert_eq!(
+        db.query_row("SELECT password_hash FROM users WHERE id=1", [], |r| r
+            .get::<_, String>(
+            0
+        ))?,
+        owner_hash
+    );
+    db.execute("UPDATE users SET password_hash=NULL WHERE id=1", [])?;
     let locked = start(&config)?;
     assert_eq!(http.get(request.clone()).send().await?.status(), 503);
     assert_eq!(approve("allow", OWNER).send().await?.status(), 503);
     assert_eq!(refresh(original_refresh).send().await?.status(), 503);
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     drop(locked);
+    db.execute("UPDATE users SET password_hash=? WHERE id=1", [&owner_hash])?;
     // Existing grants survive switching from pinned to open CIMD. A second
     // client cannot refresh another client's token, even in open mode.
     let open_config = enabled_config
@@ -278,7 +327,8 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         "1\tpersisted\n"
     );
     assert_eq!(
-        db.query_row("SELECT count(*) FROM folders", [], |r| r.get::<_, i64>(0))?,
+        db.query_row("SELECT count(*) FROM folders WHERE user_id=1", [], |r| r
+            .get::<_, i64>(0))?,
         1
     );
     let tool_request = json!({"name":"list_threads","arguments":{"agent":"other"}});

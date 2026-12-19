@@ -23,6 +23,7 @@ fn init_writes_defaults_and_preserves_existing_config() -> Result<()> {
         })
         .join("mimepad/config.toml");
         let doc = fs::read_to_string(&path)?.parse::<toml::Table>()?;
+        assert_eq!(doc["base_url"].as_str(), Some("http://127.0.0.1:8467"));
         assert_eq!(doc["projects_dir"].as_str(), home.join("projects").to_str());
         assert_eq!(
             doc["repository_path"].as_str(),

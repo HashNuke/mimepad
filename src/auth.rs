@@ -16,15 +16,16 @@ use std::{
 };
 use url::Url;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub struct OAuth {
+    #[serde(default)]
     pub resource: String,
     issuer: Option<String>,
     introspection_url: Option<String>,
     client_id: Option<String>,
     client_metadata_url: Option<String>,
-    owner_password_hash: Option<String>,
+    pub owner_password_hash: Option<String>,
 }
 #[derive(Clone)]
 pub struct Guard {
@@ -46,6 +47,7 @@ enum Backend {
 }
 #[derive(Clone)]
 pub struct ToolAccess {
+    pub user_id: i64,
     pub notes: bool,
     pub agents: bool,
     pub metadata_url: String,
@@ -80,6 +82,45 @@ pub(crate) fn resource_url(raw: &str) -> Result<Url> {
     Ok(resource)
 }
 
+impl OAuth {
+    pub fn external(&self) -> bool {
+        self.issuer.is_some() || self.introspection_url.is_some() || self.client_id.is_some()
+    }
+    pub fn configure(&mut self, base: Option<&str>) -> Result<()> {
+        if let Some(base) = base {
+            let url = endpoint(base)?;
+            ensure!(
+                url.path() == "/" && url.query().is_none(),
+                "base_url must be an origin"
+            );
+            let expected = url.join("/mcp")?;
+            if self.resource.is_empty() {
+                self.resource = expected.to_string();
+            }
+            ensure!(
+                resource_url(&self.resource)? == expected,
+                "base_url conflicts with oauth.resource"
+            );
+        }
+        resource_url(&self.resource)?;
+        if self.external() {
+            ensure!(
+                self.owner_password_hash.is_none() && self.client_metadata_url.is_none(),
+                "cannot mix external and built-in OAuth"
+            );
+            ensure!(
+                self.client_id.is_some()
+                    && self.issuer.is_some()
+                    && self.introspection_url.is_some(),
+                "incomplete external OAuth settings"
+            );
+        }
+        if let Some(hash) = &self.owner_password_hash {
+            crate::password::validate(hash)?;
+        }
+        Ok(())
+    }
+}
 impl Guard {
     pub fn new(
         config: OAuth,
@@ -119,14 +160,17 @@ impl Guard {
                 }
                 (None, None, None) => {
                     let issuer = resource.origin().ascii_serialization();
-                    if let Some(hash) = config.owner_password_hash {
+                    if repo.connect()?.query_row(
+                        "SELECT password_hash IS NOT NULL FROM users WHERE id=1",
+                        [],
+                        |r| r.get::<_, bool>(0),
+                    )? {
                         let local = crate::issuer::Issuer::new(
                             repo,
                             client,
                             issuer.clone(),
                             config.resource.clone(),
                             config.client_metadata_url,
-                            hash,
                         )?;
                         (issuer, Backend::Builtin(local.clone()), local.routes())
                     } else {
@@ -160,15 +204,16 @@ impl Guard {
         )
     }
 
-    async fn dispatch(&self, mut req: Request, next: Next, scope: &str) -> Response {
+    async fn dispatch(&self, mut req: Request, next: Next, scope: &str, user_id: i64) -> Response {
         let has = |permission| scope.split_ascii_whitespace().any(|s| s == permission);
         let notes = has(NOTES);
         // Older external issuers granted agent access with the combined scope.
-        let agents = has(AGENTS) || (notes && has("coding"));
+        let agents = user_id == 1 && (has(AGENTS) || (notes && has("coding")));
         if !notes && !agents {
             return self.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
         }
         req.extensions_mut().insert(ToolAccess {
+            user_id,
             notes,
             agents,
             metadata_url: self.metadata_url.clone(),
@@ -216,8 +261,8 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
     let (client, url, id, secret) = match &guard.backend {
         Backend::Locked => return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
         Backend::Builtin(local) => {
-            return match local.accepts(token.to_owned()).await {
-                Ok(Some(scope)) => guard.dispatch(req, next, &scope).await,
+            return match local.accepts(token).await {
+                Ok(Some(grant)) => guard.dispatch(req, next, &grant.scope, grant.user_id).await,
                 Ok(None) => guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
                 Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             };
@@ -266,6 +311,6 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
         return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token");
     }
     guard
-        .dispatch(req, next, info.scope.as_deref().unwrap_or_default())
+        .dispatch(req, next, info.scope.as_deref().unwrap_or_default(), 1)
         .await
 }

@@ -1,3 +1,4 @@
+mod app;
 mod auth;
 mod codex;
 mod init;
@@ -10,7 +11,7 @@ mod search;
 mod tools;
 
 use anyhow::{Context, Result};
-use axum::{Router, middleware, routing::get};
+use axum::{Extension, Router, middleware};
 use clap::Parser;
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
@@ -32,14 +33,20 @@ struct Cli {
 enum Command {
     /// Create a starter configuration and walk through the basic settings.
     Init,
-    /// Prompt for an owner password and save its hash in the configuration file.
-    Password,
+    /// Set a local user's password and revoke their existing grants.
+    Password {
+        #[arg(default_value = "owner")]
+        username: String,
+    },
+    /// Create a private notebook account and set its password.
+    AddUser { username: String },
 }
 
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Config {
     repository_path: Option<PathBuf>,
+    base_url: Option<String>,
     listen: Option<SocketAddr>,
     #[serde(default)]
     codex: codex::Config,
@@ -51,6 +58,7 @@ struct Config {
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     let cli = Cli::parse();
     let home = || {
         env::var_os("HOME")
@@ -71,10 +79,8 @@ async fn main() -> Result<()> {
             base.join("mimepad/config.toml")
         }
     };
-    match cli.command {
-        Some(Command::Init) => return init::run(&config_file),
-        Some(Command::Password) => return password::prompt(&config_file),
-        None => {}
+    if matches!(cli.command, Some(Command::Init)) {
+        return init::run(&config_file);
     }
     let config: Config = match fs::read_to_string(&config_file) {
         Ok(source) => {
@@ -83,15 +89,31 @@ async fn main() -> Result<()> {
         Err(e) if !explicit && e.kind() == std::io::ErrorKind::NotFound => Config::default(),
         Err(e) => return Err(e).with_context(|| format!("read {}", config_file.display())),
     };
-    let oauth = config
-        .oauth
-        .context("configure [oauth] before serving notes")?;
+    let mut oauth = config.oauth.unwrap_or_default();
+    anyhow::ensure!(
+        !oauth.resource.is_empty() || config.base_url.is_some(),
+        "configure base_url or oauth.resource before serving notes"
+    );
+    oauth.configure(config.base_url.as_deref())?;
     let resource = url::Url::parse(&oauth.resource)?;
     let repository_path = match config.repository_path {
         Some(path) => path,
         None => notes::default_directory(&home()?)?,
     };
-    let repo = Arc::new(notes::Repository::open(&repository_path)?);
+    let (repo, app) = notes::Repository::open(&repository_path, &resource).await?;
+    if let Some(hash) = oauth.owner_password_hash.take() {
+        password::import(&config_file, &repo, &hash)?;
+    }
+    if let Some(command) = cli.command {
+        anyhow::ensure!(!oauth.external(), "passwords apply only to built-in OAuth");
+        let (name, create) = match command {
+            Command::AddUser { username } => (username, true),
+            Command::Password { username } => (username, false),
+            Command::Init => unreachable!(),
+        };
+        return password::prompt(&repo, &name, create);
+    }
+    let repo = Arc::new(repo);
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
     let listener = tokio::net::TcpListener::bind(
         config
@@ -123,17 +145,17 @@ async fn main() -> Result<()> {
             .with_legacy_session_mode(false)
             .with_json_response(true),
     );
-    let guard_metadata = guard.clone();
-    let metadata = get(async move || guard_metadata.metadata());
-    let app = Router::new()
+    let protocol = Router::new()
         .route_service("/mcp", server)
-        .route_layer(middleware::from_fn_with_state(guard, auth::authorize))
-        .route(
-            "/.well-known/oauth-protected-resource/mcp",
-            metadata.clone(),
-        )
-        .route("/.well-known/oauth-protected-resource", metadata);
-    let app = app.merge(issuer_routes);
+        .route_layer(middleware::from_fn_with_state(
+            guard.clone(),
+            auth::authorize,
+        ))
+        .merge(issuer_routes);
+    let app = app
+        .into_router()
+        .layer(Extension(guard))
+        .layer(Extension(protocol));
     eprintln!("MimePad listening on {}", local_address);
     axum::serve(listener, app).await?;
     Ok(())

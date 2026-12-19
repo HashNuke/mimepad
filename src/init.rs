@@ -82,7 +82,8 @@ pub fn run(config: &Path) -> Result<()> {
         "http://127.0.0.1:8467/mcp",
         interactive,
     )?;
-    crate::auth::resource_url(&resource)?;
+    let mcp = crate::auth::resource_url(&resource)?;
+    doc["base_url"] = value(mcp.origin().ascii_serialization());
     doc["oauth"] = Table::new().into();
     doc["oauth"]["resource"] = value(resource);
     let parent = path.parent().context("expected config directory")?;

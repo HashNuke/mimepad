@@ -1,4 +1,4 @@
-use crate::notes::{Repository, validate_folder};
+use crate::notes::{Notebook, validate_folder};
 use anyhow::{Result, ensure};
 use clap::Parser;
 use ignore::overrides::OverrideBuilder;
@@ -29,7 +29,7 @@ struct Search {
     note_ids: Vec<i64>,
 }
 
-pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -> Result<Value> {
+pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> Result<Value> {
     let opts = Search::try_parse_from(std::iter::once("grep_notes".to_string()).chain(args))?;
     let pattern = if opts.fixed_strings {
         regex::escape(&opts.pattern)
@@ -44,8 +44,8 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
         validate_folder(name)?;
         ensure!(
             db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM folders WHERE name=?)",
-                [name],
+                "SELECT EXISTS(SELECT 1 FROM folders WHERE name=? AND user_id=?)",
+                rusqlite::params![name, repo.user_id],
                 |r| r.get::<_, bool>(0)
             )?,
             "unknown folder"
@@ -62,9 +62,9 @@ pub fn grep(repo: &Repository, folder_filter: Option<&str>, args: Vec<String>) -
     let after = opts.after_context.or(opts.context).unwrap_or(default);
     let mut hits = Vec::new();
     let mut query = db.prepare(
-        "SELECT folder,id,content,title FROM notes WHERE ?1 IS NULL OR folder=?1 ORDER BY folder,id",
+        "SELECT folder,id,content,title FROM notes WHERE user_id=?2 AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
     )?;
-    let mut rows = query.query([folder_filter])?;
+    let mut rows = query.query(rusqlite::params![folder_filter, repo.user_id])?;
     while let Some(row) = rows.next()? {
         let folder: String = row.get(0)?;
         let note_id: i64 = row.get(1)?;

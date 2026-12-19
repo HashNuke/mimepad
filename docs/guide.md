@@ -18,7 +18,25 @@ mimepad --config ./mimepad.toml password
 mimepad --config ./mimepad.toml
 ```
 
-See the [sample configuration](../config.example.toml) for a server behind an HTTPS reverse proxy. Set `oauth.resource` to your own MCP URL. Keep `base_url` commented until the server supports it.
+See the [sample configuration](../config.example.toml) for a server behind an HTTPS reverse proxy. Set `base_url` to the public origin without a path. The MCP URL is that origin plus `/mcp`. Existing configurations with only `oauth.resource` still work. If both settings are present they must agree. The `listen` address remains independent.
+
+### Accounts and upgrades
+
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 7 to version 8 using compiled Laravel migrations. Existing folders, notes and grants belong to `owner`. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
+
+If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
+
+With built-in OAuth, run these commands locally as the service operator. Each prompts for a password.
+
+```sh
+mimepad password
+mimepad add-user alice
+mimepad password alice
+```
+
+The first command sets the owner password. The second creates a user with a private notebook. The third resets that user's password. Resetting a password revokes that user's existing grants. Start or restart the server after initial owner setup. Other users can sign in by replacing `owner` on the approval form and choosing **Notes**. Only the owner can approve **Agents**. Host agents have the service account's filesystem access, so grant this permission only to trusted clients.
+
+External introspection retains single-owner behavior. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
 
 ### Storage
 

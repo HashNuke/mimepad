@@ -8,7 +8,9 @@ use axum::{
     routing::{get, post},
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use laravel::db;
 use reqwest::Client;
+
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,6 +23,26 @@ use std::{
 use tokio::sync::Semaphore;
 use url::Url;
 
+#[derive(db::FromRow)]
+pub struct Grant {
+    pub scope: String,
+    pub user_id: i64,
+}
+
+#[derive(db::FromRow)]
+struct Account {
+    id: i64,
+    password_hash: String,
+}
+
+async fn account(name: &str) -> laravel::Result<Option<Account>> {
+    db::query!(
+        "SELECT id,password_hash FROM users WHERE username={name} AND password_hash IS NOT NULL"
+    )
+    .select_one_as()
+    .await
+}
+
 const ACCESS_LIFETIME: i64 = 3600;
 const REFRESH_LIFETIME: i64 = 30 * 24 * 3600;
 
@@ -31,7 +53,7 @@ pub struct Issuer {
     origin: String,
     resource: String,
     metadata_url: Option<String>,
-    owner_hash: Arc<str>,
+    attempts: Arc<std::sync::Mutex<std::collections::VecDeque<std::time::Instant>>>,
     password_checks: Arc<Semaphore>,
 }
 
@@ -109,7 +131,6 @@ impl Issuer {
         origin: String,
         resource: String,
         metadata_url: Option<String>,
-        owner_password_hash: String,
     ) -> Result<Self> {
         if let Some(configured) = &metadata_url {
             let url = endpoint(configured)?;
@@ -119,14 +140,14 @@ impl Issuer {
                 "public server requires HTTPS client metadata"
             );
         }
-        crate::password::validate(&owner_password_hash)?;
+
         Ok(Self {
             repo,
             client,
             origin,
             resource,
             metadata_url,
-            owner_hash: owner_password_hash.into(),
+            attempts: Default::default(),
             password_checks: Arc::new(Semaphore::new(2)),
         })
     }
@@ -146,22 +167,17 @@ impl Issuer {
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || f(&mut repo.connect()?)).await?
     }
-    pub async fn accepts(&self, token: String) -> Result<Option<String>> {
-        let resource = self.resource.clone();
-        let client = self.metadata_url.clone();
-        self.database(move |db| {
-            let valid = db
-                .query_row(
-                    "SELECT g.scope FROM oauth_tokens t
+    pub async fn accepts(&self, token: &str) -> laravel::Result<Option<Grant>> {
+        let resource = &self.resource;
+        let client = self.metadata_url.as_deref();
+        let digest = hash(token);
+        db::query!(
+            "SELECT g.scope,g.user_id FROM oauth_tokens t
                  JOIN oauth_grants g ON g.id=t.grant_id
-                 WHERE t.hash=? AND t.kind='access' AND t.expires>unixepoch()
-                   AND g.resource=?2 AND (?3 IS NULL OR g.client=?3)",
-                    params![hash(&token), resource, client],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            Ok(valid)
-        })
+                 WHERE t.hash={digest} AND t.kind='access' AND t.expires>unixepoch()
+                   AND g.resource={resource} AND ({client} IS NULL OR g.client={client})"
+        )
+        .select_one_as()
         .await
     }
 }
@@ -298,7 +314,8 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 <p><label><input type="checkbox" name="notes" value="allow"> Notes</label></p>
 <p><label><input type="checkbox" name="agents" value="allow"> Agents</label></p>
 </fieldset>{}
-<label>Owner password <input name="owner_secret" type="password" autocomplete="current-password"></label>
+<label>Username <input name="username" value="owner" autocomplete="username"></label>
+<label>Password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
 </form></main></body></html>"#,
@@ -321,6 +338,7 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 }
 #[derive(Deserialize)]
 struct Decision {
+    username: Option<String>,
     decision: String,
     owner_secret: Option<String>,
     agents: Option<String>,
@@ -366,26 +384,56 @@ async fn consent(
             let Ok(permit) = s.password_checks.clone().try_acquire_owned() else {
                 return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
             };
-            let encoded = s.owner_hash.clone();
+            {
+                let mut attempts = s.attempts.lock().unwrap();
+                attempts.retain(|t| t.elapsed() < Duration::from_secs(60));
+                if attempts.len() >= 30 {
+                    return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
+                }
+                attempts.push_back(std::time::Instant::now());
+            }
+            let name = form.username.as_deref().unwrap_or("owner");
+            let (user, known) = match account(name).await {
+                Ok(Some(user)) => (user, true),
+                // Do equivalent password work for an unknown account.
+                Ok(None) => match account("owner").await {
+                    Ok(Some(owner)) => (owner, false),
+                    _ => return unavailable(),
+                },
+                Err(_) => return unavailable(),
+            };
             let verified = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
-                crate::password::matches(&encoded, &form.owner_secret.unwrap_or_default())
+                let valid = crate::password::matches(
+                    &user.password_hash,
+                    &form.owner_secret.unwrap_or_default(),
+                );
+                (valid && known && (user.id == 1 || scope == "notes")).then_some(user)
             })
             .await;
-            match verified {
-                Ok(true) => (),
-                Ok(false) => return failure(StatusCode::FORBIDDEN, "access_denied"),
+            let Account {
+                id: user_id,
+                password_hash: encoded,
+            } = match verified {
+                Ok(Some(user)) => user,
+                Ok(None) => return failure(StatusCode::FORBIDDEN, "access_denied"),
                 Err(_) => return unavailable(),
-            }
-            let code=s.database(move |db|{
-                let code=secret()?;
-                let tx=db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            };
+            let code = s.database(move |db| {
+                let code = secret()?;
+                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+                // A password reset between verification and grant issuance invalidates this consent.
+                let current = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",
+                    params![user_id,encoded], |r|r.get::<_,bool>(0)
+                )?;
+                ensure!(current,"password changed");
                 tx.execute("DELETE FROM oauth_grants WHERE code_exp<=unixepoch() AND NOT EXISTS(
                         SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch()
                     )", [])?;
-                tx.execute("INSERT INTO oauth_grants(client,resource,redirect,challenge,code_hash,scope,code_exp)
-                    VALUES(?,?,?,?,?,?,unixepoch()+300)",
-                    params![q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),scope])?;
+                tx.execute("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,scope,code_exp)
+                    VALUES(?,?,?,?,?,?,?,unixepoch()+300)",
+                    params![user_id,q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),scope])?;
                 tx.commit()?;
                 Ok(code)
             }).await;

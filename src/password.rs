@@ -30,62 +30,86 @@ pub fn matches(encoded: &str, password: &str) -> bool {
     })
 }
 
-pub fn prompt(path: &Path) -> Result<()> {
-    let password = rpassword::prompt_password("New owner password: ")?;
-    ensure!(!password.is_empty(), "enter a password");
-    let confirm = rpassword::prompt_password("Confirm owner password: ")?;
-    ensure!(password == confirm, "passwords differ");
-    save(path, &hash(&password)?)
-        .with_context(|| format!("save owner password in {}", path.display()))?;
-    eprintln!(
-        "Password saved in {}. Restart MimePad to apply it.",
-        path.display()
+use crate::notes::Repository;
+use rusqlite::{TransactionBehavior, params};
+
+pub fn prompt(repo: &Repository, name: &str, create: bool) -> Result<()> {
+    ensure!(
+        (1..=64).contains(&name.len())
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
+        "invalid username"
     );
+    let password = rpassword::prompt_password(format!("New password for {name}: "))?;
+    ensure!(!password.is_empty(), "enter a password");
+    ensure!(
+        password == rpassword::prompt_password("Confirm password: ")?,
+        "passwords differ"
+    );
+    save(repo, name, &hash(&password)?, create)?;
+    eprintln!("Password saved for {name}. Restart after initial owner setup.");
     Ok(())
 }
 
-fn save(path: &Path, hash: &str) -> Result<()> {
-    use toml_edit::{DocumentMut, Item, Table, value};
-
-    let path = if path.exists() || path.is_symlink() {
-        path.canonicalize()?
+pub fn save(repo: &Repository, name: &str, encoded: &str, create: bool) -> Result<()> {
+    let mut db = repo.connect()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if create {
+        tx.execute(
+            "INSERT INTO users(username,password_hash) VALUES(?,?)",
+            params![name, encoded],
+        )?;
     } else {
-        std::path::absolute(path)?
-    };
-    let parent = path
-        .parent()
-        .context("config path needs a parent directory")?;
-    fs::create_dir_all(parent)?;
+        let id: i64 = tx
+            .query_row(
+                "UPDATE users SET password_hash=? WHERE username=? RETURNING id",
+                params![encoded, name],
+                |r| r.get(0),
+            )
+            .context("unknown user")?;
+        tx.execute("DELETE FROM oauth_grants WHERE user_id=?", [id])?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+pub fn import(path: &Path, repo: &Repository, encoded: &str) -> Result<()> {
+    let path = path.canonicalize()?;
+    let parent = path.parent().context("missing config directory")?;
     let directory = fs::File::open(parent)?;
     directory.lock()?;
-    let source = match fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.into()),
-    };
+    let source = fs::read_to_string(&path)?;
     let mut doc = source
-        .parse::<DocumentMut>()
-        .map_err(|_| anyhow!("invalid TOML configuration"))?;
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|_| anyhow!("invalid config"))?;
     let oauth = doc
-        .entry("oauth")
-        .or_insert(Item::Table(Table::new()))
-        .as_table_like_mut()
-        .context("expected an oauth table")?;
+        .get_mut("oauth")
+        .and_then(|v| v.as_table_like_mut())
+        .context("missing oauth config")?;
     ensure!(
-        !["issuer", "introspection_url", "client_id"]
-            .iter()
-            .any(|key| oauth.contains_key(key)),
-        "owner passwords apply only to built-in OAuth"
+        oauth.get("owner_password_hash").and_then(|v| v.as_str()) == Some(encoded),
+        "configuration changed during import, restart"
     );
-    let mut entry = value(hash);
-    if let Some(old) = oauth.get("owner_password_hash").and_then(Item::as_value) {
-        *entry.as_value_mut().unwrap().decor_mut() = old.decor().clone();
-    }
-    oauth.insert("owner_password_hash", entry);
+    // A crash between these two writes leaves identical hashes. Never restore an old password.
+    let changed=repo.connect()?.execute(
+        "UPDATE users SET password_hash=?1 WHERE id=1 AND (password_hash IS NULL OR password_hash=?1)",
+        [encoded],
+    )?;
+    ensure!(
+        changed == 1,
+        "database owner password differs, remove the obsolete owner_password_hash from config"
+    );
+    oauth.remove("owner_password_hash");
     let mut temp = tempfile::NamedTempFile::new_in(parent)?;
     temp.write_all(doc.to_string().as_bytes())?;
     temp.as_file().sync_all()?;
-    temp.persist(&path)?;
+    ensure!(
+        fs::read_to_string(&path)? == source,
+        "configuration changed during import"
+    );
+    temp.persist(&path)
+        .context("could not remove migrated owner_password_hash")?;
     directory.sync_all()?;
     Ok(())
 }
@@ -93,27 +117,35 @@ fn save(path: &Path, hash: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
-
-    #[test]
-    fn save_replaces_only_the_hash_and_keeps_config_private() -> Result<()> {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
-        fs::create_dir_all(&root)?;
-        let dir = tempfile::tempdir_in(root)?;
-        let path = dir.path().join("config.toml");
-        let initial =
-            "# network\nlisten = '127.0.0.1:8467'\n[oauth]\nresource = 'https://example.org/mcp'\n";
-        fs::write(&path, initial)?;
-        save(&path, "first")?;
-        save(&path, "second")?;
+    #[tokio::test]
+    async fn retry_cleanup_cannot_revert_a_changed_password() -> Result<()> {
+        let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&scratch)?;
+        let dir = tempfile::tempdir_in(scratch)?;
+        let config = dir.path().join("config.toml");
+        let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+            .await?
+            .0;
+        let old = hash("test password")?;
+        let initial = "# network\n[oauth]\nresource='https://example.com/mcp'\n";
+        let stale = format!("{initial}owner_password_hash='{old}'\n");
+        fs::write(&config, &stale)?;
+        save(&repo, "owner", &old, false)?;
+        import(&config, &repo, &old)?;
+        assert_eq!(fs::read_to_string(&config)?, initial);
+        fs::write(&config, &stale)?;
+        let new = hash("different password")?;
+        save(&repo, "owner", &new, false)?;
+        assert!(import(&config, &repo, &old).is_err());
+        assert_eq!(fs::read_to_string(&config)?, stale);
         assert_eq!(
-            fs::read_to_string(&path)?,
-            format!("{initial}owner_password_hash = \"second\"\n")
+            repo.connect()?
+                .query_row("SELECT password_hash FROM users WHERE id=1", [], |r| r
+                    .get::<_, String>(
+                    0
+                ))?,
+            new
         );
-        assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
-        fs::write(&path, "[invalid")?;
-        assert!(save(&path, "third").is_err());
-        assert_eq!(fs::read_to_string(&path)?, "[invalid");
         Ok(())
     }
 }

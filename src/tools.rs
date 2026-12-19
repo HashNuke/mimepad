@@ -359,12 +359,16 @@ impl NotesServer {
     async fn run(
         &self,
         parts: Parts,
-        action: impl FnOnce(&Repository) -> anyhow::Result<Value> + Send + 'static,
+        action: impl FnOnce(&crate::notes::Notebook) -> anyhow::Result<Value> + Send + 'static,
     ) -> Result<CallToolResult, String> {
         if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
             return Ok(error);
         }
-        let repo = self.repo.clone();
+        let access = parts
+            .extensions
+            .get::<crate::auth::ToolAccess>()
+            .ok_or("missing authorization")?;
+        let repo = self.repo.for_user(access.user_id);
         tokio::task::spawn_blocking(move || action(&repo))
             .await
             .map_err(|e| e.to_string())?

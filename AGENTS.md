@@ -1,6 +1,6 @@
 # MimePad
 
-MimePad is a Rust MCP server for notes. Store Markdown text in SQLite. The public tools use flat folders. Use the database-generated integer `notes.id` as the public `note_id` for creation results, search hits, reads, and edits.
+MimePad is a Laravel Rust MCP server for notes. Store Markdown text in SQLite. The public tools use flat folders. Use the database-generated integer `notes.id` as the public `note_id` for creation results, search hits, reads, and edits. Only operate on a notebook scoped to the authenticated user. Never accept a user ID from a tool caller.
 
 ## Git workflow
 
@@ -42,4 +42,8 @@ Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Oth
 
 ## Authorization
 
-Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization accepts public HTTPS client ID metadata documents, validates client identity and callback, and requires explicit owner approval, S256 PKCE, and hashed opaque credentials. Store the salted Argon2id owner password hash under `[oauth]` in the same TOML configuration. Existing deployments may use an external issuer with token introspection. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization accepts public HTTPS client ID metadata documents, validates client identity and callback, and requires explicit user approval, S256 PKCE, and hashed opaque credentials. Store salted Argon2id hashes in SQLite. Import the old TOML owner hash on upgrade. Only the owner can authorize host agents. Existing deployments may use an external issuer with token introspection in single-owner mode. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+
+## Database migrations
+
+Keep `src/schema.sql` as the v7 bootstrap. Add forward-only Laravel migrations in `database/migrations/`. Preserve released migrations and advance the SQLite compatibility version when an older binary would misinterpret the data. Test new and upgraded databases, retries, and account isolation.
