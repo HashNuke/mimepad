@@ -10,9 +10,13 @@ Markdown notes and Excalidraw drawings are the first two document types. A drawi
 | --- | --- | --- |
 | Markdown | `create_note`, `read_note`, `edit_note`, `grep_notes` | Preserve existing signatures and Markdown behavior. |
 | Excalidraw | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` | Create returns a `drawing_id`. Read and edit address a drawing by that ID. Search returns drawing hits. |
-| Images | `upload_image`, `read_image` | Store or retrieve image bytes under the Notes grant. Upload returns `attachment_id`, `mime_type` and `size_bytes`. |
+| Image upload | `upload_image_as_base64` | Accept `data_base64` and `mime_type`. Decode the image and verify its type. |
+| Image import | `upload_image_from_url` | Accept `url`. Fetch the image once and store a local copy. |
+| Image retrieval | `read_image` | Return the stored image by `attachment_id`. |
 
-The browser sends an authenticated `multipart/form-data` request with a binary `file` part. For MCP, the proposed `upload_image` tool accepts `data_base64` and `mime_type` in its [JSON arguments](https://modelcontextprotocol.io/specification/latest/server/tools#calling-tools). Both paths validate and store the same image bytes. Neither accepts nor returns Markdown.
+All three MCP image tools require the Notes grant. The browser continues to send an authenticated `multipart/form-data` request with a binary `file` part. Both MCP uploads and browser uploads validate the image bytes, enforce size limits, deduplicate in SQLite and return `attachment_id`, `mime_type` and `size_bytes`. Uploads neither accept nor return Markdown.
+
+For URL imports, accept only public HTTPS destinations. Reject embedded credentials, non-public network addresses and redirects. Connect only to a validated address, use a bounded timeout and stop reading at the size limit. Never forward MimePad credentials. Opening the document later uses the stored bytes even if the source URL expires.
 
 Placement belongs to the document editor or calling client. Build a Markdown image link from the attachment ID for `create_note` or `edit_note`, or pass the ID and canvas coordinates to `create_drawing` or `edit_drawing`. Browser paste handles both steps in one gesture. Unused uploads follow the same cleanup policy as other unreferenced attachments.
 
