@@ -18,6 +18,8 @@ mimepad --config ./mimepad.toml password
 mimepad --config ./mimepad.toml
 ```
 
+See the [sample configuration](../config.example.toml) for a server behind an HTTPS reverse proxy. Set `oauth.resource` to your own MCP URL. Keep `base_url` commented until the server supports it.
+
 ### Storage
 
 On first startup MimePad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. New installs default to `~/.mimepad/mimepad.sqlite3`. An explicit `repository_path` takes precedence. On upgrade, if the only default-location database is `~/notes/mimepad.sqlite3`, MimePad continues using it. New databases start empty using `src/schema.sql`. On restart, MimePad opens its existing database. An incompatible database causes startup to fail.

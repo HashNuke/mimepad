@@ -1,0 +1,14 @@
+# Copy to ~/.config/mimepad/config.toml and run mimepad password.
+listen = "127.0.0.1:8467"
+
+# Optional absolute paths for local projects and data.
+# projects_dir = "/home/alex/projects"
+# repository_path = "/home/alex/.mimepad"
+
+# Planned setting. Keep commented until MimePad supports base_url.
+# base_url = "https://mimepad.example.com"
+
+[oauth]
+# Use the exact MCP URL entered in your client. For local-only access,
+# replace the example below with "http://127.0.0.1:8467/mcp".
+resource = "https://mimepad.example.com/mcp"
