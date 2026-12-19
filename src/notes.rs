@@ -77,21 +77,26 @@ impl Repository {
             tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                matches!(version, 7 | 8) && app == 1296649537,
+                matches!(version, 7..=9) && app == 1296649537,
                 "unrecognized MimePad database version"
             );
         }
-        if version == 8 {
+        if version >= 8 {
             let baseline: i64 = tx.query_row(
                 "SELECT count(*) FROM migrations WHERE migration='2026_12_19_000001_private_notebooks'",
                 [], |r|r.get(0)
             )?;
             ensure!(baseline == 1, "missing migration history");
+            let migrated:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM migrations WHERE migration='2026_12_19_000002_notebook')",[],|r|r.get(0))?;
+            ensure!(
+                migrated == (version == 9),
+                "inconsistent notebook migration history"
+            );
         }
         tx.commit()?;
         let app = crate::app::boot(&repo.path, resource).await?;
         ensure!(
-            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 8,
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 9,
             "incomplete migrations"
         );
         ensure!(
@@ -224,6 +229,51 @@ impl Notebook {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn notebook_schema_survives_restart() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&root)?;
+        let dir = tempfile::tempdir_in(root)?;
+        let url = url::Url::parse("https://example.com/mcp")?;
+        for _ in 0..2 {
+            let (repo, _) = Repository::open(dir.path(), &url).await?;
+            let db = repo.connect()?;
+            assert_eq!(
+                db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+                9
+            );
+            db.prepare("SELECT scene, revision, trash_id FROM drawings")?;
+            db.prepare("SELECT revision,auto_title,starred,trash_id FROM notes")?;
+            db.prepare("SELECT digest,bytes FROM attachments")?;
+            db.prepare("SELECT time_zone FROM users")?;
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn retry_v8_cutover_keeps_private_notes() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&root)?;
+        let dir = tempfile::tempdir_in(root)?;
+        let url = url::Url::parse("https://example.com/mcp")?;
+        let db = Connection::open(dir.path().join("mimepad.sqlite3"))?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch("CREATE TABLE attachments(blocker TEXT)")?;
+        assert!(Repository::open(dir.path(), &url).await.is_err());
+        assert_eq!(
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?,
+            8
+        );
+        db.execute_batch("DROP TABLE attachments; INSERT INTO users(username) VALUES('alice');
+         INSERT INTO folders VALUES(2,'shared'); INSERT INTO notes VALUES(77,2,'shared','title','body',11,22)")?;
+        let repo = Repository::open(dir.path(), &url).await?.0;
+        assert!(repo.for_user(1).read(77, 1, 1).is_err());
+        let note = repo.for_user(2).read(77, 1, 1)?;
+        assert_eq!(note["content"], "1\tbody\n");
+        assert_eq!(note["updatedAt"], 22);
+        Ok(())
+    }
 
     #[tokio::test]
     async fn reject_older_format_without_changing_database() -> Result<()> {
