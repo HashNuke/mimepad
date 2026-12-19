@@ -84,6 +84,25 @@ Derive search results and MCP responses from the saved scene. The native scene r
 
 Exclude deleted elements from search and ordinary reads. After a save, browser search and MCP reads must agree with the updated board. Rendered board snapshots, OCR and automatic image descriptions are possible extensions.
 
+## Base URL and MCP links
+
+Set the top-level `base_url` to the origin users visit in their browsers. Keep `listen` independent so a reverse proxy can serve HTTPS while MimePad binds to loopback.
+
+```toml
+listen = "127.0.0.1:8467"
+base_url = "https://mimepad.example.com"
+```
+
+Default new local installations to `http://127.0.0.1:8467`. Derive the OAuth resource by appending `/mcp`. If only the legacy `[oauth].resource` is configured, preserve it and use its origin for links. If both settings are present, require them to agree and report a clear configuration error on mismatch. Keep external issuer settings independent.
+
+Include an absolute `url` alongside existing IDs and metadata in MCP create, read and edit results and individual search hits for notes and drawings. Both image upload tools also return the stored attachment URL. Keep native MCP image content in `read_image`. Build links from the configured origin, never from request headers. Keep links inside stored Markdown relative so a host change does not require rewriting notes.
+
+| MCP result | Example `url` |
+| --- | --- |
+| Note 42 | `https://mimepad.example.com/notes/42` |
+| Drawing 12 | `https://mimepad.example.com/drawings/12` |
+| Attachment 7 | `https://mimepad.example.com/api/attachments/7` |
+
 ## Delivery and access
 
 Serve the app at `/` alongside `/mcp` on the existing Axum listener. Preserve OAuth discovery and existing issuer configurations. Require authenticated access to documents, search and attachments. A copied attachment URL alone grants no access.
