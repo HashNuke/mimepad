@@ -30,6 +30,12 @@ Commit completed project changes as part of each task.
 - Include the built assets in the published crate and embed them in every release binary. Users must be able to install from crates.io and run the UI without Node.js, a separate frontend server, an external asset directory or a CDN. Keep Storybook and its fixtures out of the production bundle.
 - Verify releases by starting the packaged binary from a clean directory under `tmp/` with disposable configuration and storage. Confirm the UI loads its assets and can read a test note without access to the frontend checkout.
 
+## Canvas notes
+
+- Use the `@excalidraw/excalidraw` React package for the canvas editor. Develop the production editor view in Storybook first and bundle its runtime assets, including fonts, in the Rust binary.
+- Persist the native Excalidraw scene JSON and referenced image data in SQLite. Preserve element IDs, bindings and layout across edits. Verify that a saved canvas reopens with editable text, connected shapes and pasted images.
+- Derive a machine-readable view for MCP and search from the saved scene. Include visible text, element IDs, groups, explicit connections and image references. Distinguish bound arrows from elements that merely appear close together. Test that edits update the derived view.
+
 ## Configuration and storage
 
 Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Otherwise use `$HOME/.config/mimepad/config.toml` on both Linux and macOS. The `repository_path` setting names the data directory and defaults to `$HOME/.mimepad` for new installations. Initialize an empty `mimepad.sqlite3` there from `src/schema.sql`. Use SQLite exclusively for notes. Keep notes and OAuth credentials in separate tables. Run tests against disposable directories under the project's gitignored `tmp/`.
