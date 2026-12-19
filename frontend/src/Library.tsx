@@ -1,9 +1,11 @@
+import { Trash } from "./Trash";
 import { ItemMenu, ItemDialog, type ItemDialogState } from "./ItemMenu";
 import styles from "./Library.module.css";
 import { useText } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   PanelLeft,
+  Trash2,
   Plus,
   ChevronDown,
   Search,
@@ -42,8 +44,23 @@ const collections = {
 };
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
+function resultPreview(text: string, term: string, fallback: string) {
+  const index = term ? text.toLowerCase().indexOf(term) : -1;
+  if (index < 0) return fallback;
+  const start = Math.max(0, index - 24);
+  const end = index + term.length;
+  return (
+    <>
+      {start > 0 ? "…" : ""}
+      {text.slice(start, index)}
+      <mark>{text.slice(index, end)}</mark>
+      {text.slice(end, end + 100)}
+    </>
+  );
+}
 export function Library({
   folders,
+  trash,
   documents,
   selected,
   query,
@@ -131,13 +148,13 @@ export function Library({
       document.removeEventListener("click", close);
     };
   }, [create]);
-  const occupied = new Set(documents.map((d) => d.folder));
+  const [trashOpen, showTrash] = useState(false);
+  const term = query.trim().toLowerCase();
   const visible = documents.filter((d) =>
-    query.trim()
-      ? [d.title, d.searchText ?? d.snippet, d.folder]
-          .join(" ")
-          .toLowerCase()
-          .includes(query.trim().toLowerCase())
+    term
+      ? d.title.toLowerCase().includes(term) ||
+        (d.kind === "note" &&
+          (d.searchText ?? d.snippet).toLowerCase().includes(term))
       : "folder" in scope
         ? d.folder === scope.folder
         : scope.collection === "All documents" ||
@@ -201,53 +218,67 @@ export function Library({
             </div>
           )}
         </div>
-        {Object.entries(collections).map(([label, Glyph]) => (
-          <button
-            key={label}
-            aria-current={"collection" in scope && title === label && !query}
-            onClick={() =>
-              go({ collection: label as keyof typeof collections })
-            }
-          >
-            <Glyph />
-            {labels[label as keyof typeof labels]}
-          </button>
-        ))}
-        <div className={"row " + styles.folders}>
-          {t("library.folders")}
-          <IconButton
-            label={t("library.new.folder")}
-            onClick={() => open("folder")}
-          >
-            <Plus />
-          </IconButton>
-        </div>
-        <div className={styles.folderList}>
-          {folders.map((name) => (
-            <ItemMenu
-              key={name}
-              folder={name}
-              portal={portal}
-              color={colors.get(name) ?? "slate"}
-              empty={!occupied.has(name)}
-              actions={actions}
-              onDialog={setDialog}
-              onOpen={() => go({ folder: name })}
-              onCreate={(kind) => open(kind, name)}
+        <div className={styles.navigation}>
+          {Object.entries(collections).map(([label, Glyph]) => (
+            <button
+              key={label}
+              aria-current={
+                term
+                  ? label === "All documents"
+                  : "collection" in scope && title === label
+              }
+              onClick={() =>
+                go({ collection: label as keyof typeof collections })
+              }
             >
-              <button
-                aria-current={"folder" in scope && name === title && !query}
-                onClick={() => go({ folder: name })}
-              >
-                <FolderClosed
-                  data-color={colors.get(name) ?? "slate"}
-                  className={styles.folder}
-                />
-                <span className="truncate">{name}</span>
-              </button>
-            </ItemMenu>
+              <Glyph />
+              {labels[label as keyof typeof labels]}
+            </button>
           ))}
+          <div className={"row " + styles.folders}>
+            {t("library.folders")}
+            <IconButton
+              label={t("library.new.folder")}
+              onClick={() => open("folder")}
+            >
+              <Plus />
+            </IconButton>
+          </div>
+          <div className={styles.folderList}>
+            {folders.map((name) => (
+              <ItemMenu
+                key={name}
+                folder={name}
+                portal={portal}
+                color={colors.get(name) ?? "slate"}
+                actions={actions}
+                onDialog={setDialog}
+                onOpen={() => go({ folder: name })}
+                onCreate={(kind) => open(kind, name)}
+              >
+                <button
+                  aria-current={"folder" in scope && name === title && !query}
+                  onClick={() => go({ folder: name })}
+                >
+                  <FolderClosed
+                    data-color={colors.get(name) ?? "slate"}
+                    className={styles.folder}
+                  />
+                  <span className="truncate">{name}</span>
+                </button>
+              </ItemMenu>
+            ))}
+          </div>
         </div>
+        <button
+          className={styles.trash}
+          aria-haspopup="dialog"
+          onClick={() => showTrash(true)}
+        >
+          <Trash2 />
+          {t("trash.title")}
+          {trash.length > 0 && <span>{trash.length}</span>}
+        </button>
         <div className={styles.pop + " " + styles.account}>
           {menu === "account" && (
             <div className={styles.popup}>
@@ -290,7 +321,7 @@ export function Library({
               <Menu />
             </IconButton>
             <h2 className="truncate">
-              {query
+              {term
                 ? t("library.results")
                 : "folder" in scope
                   ? scope.folder
@@ -366,10 +397,19 @@ export function Library({
               )}
               {!visible.length && (
                 <div className={styles.empty} role="status">
-                  <Files />
-                  {query ? t("library.none") : t("library.empty")}
-                  <button onClick={() => (query ? onSearch("") : open("note"))}>
-                    {query ? t("library.clear") : t("library.new.note")}
+                  {term ? <Search /> : <Files />}
+                  {term ? (
+                    <>
+                      <strong>
+                        {t("library.none", { query: query.trim() })}
+                      </strong>
+                      <span>{t("library.searchHint")}</span>
+                    </>
+                  ) : (
+                    t("library.empty")
+                  )}
+                  <button onClick={() => (term ? onSearch("") : open("note"))}>
+                    {term ? t("library.clear") : t("library.new.note")}
                   </button>
                 </div>
               )}
@@ -399,7 +439,7 @@ export function Library({
                       <button
                         className={styles.entry}
                         aria-current={
-                          !!selected && keyOf(d) === keyOf(selected)
+                          !term && !!selected && keyOf(d) === keyOf(selected)
                         }
                         onClick={() => {
                           onSelect(d);
@@ -419,7 +459,15 @@ export function Library({
                             />
                           )}
                         </strong>
-                        <span className={styles.snippet}>{d.snippet}</span>
+                        <span className={styles.snippet}>
+                          {term && d.kind === "note"
+                            ? resultPreview(
+                                d.searchText ?? d.snippet,
+                                term,
+                                d.snippet,
+                              )
+                            : d.snippet}
+                        </span>
                         <small>
                           {d.date}
                           <span>·</span>
@@ -519,9 +567,17 @@ export function Library({
         </DocumentActionSlot.Provider>
       </main>
       <div className={styles.portal} ref={portal} />
+      {trashOpen && (
+        <Trash
+          entries={trash}
+          actions={actions}
+          onClose={() => showTrash(false)}
+        />
+      )}
       {actions && dialog && (
         <ItemDialog
           dialog={dialog}
+          documents={documents}
           folders={folders}
           actions={actions}
           onClose={() => setDialog(undefined)}

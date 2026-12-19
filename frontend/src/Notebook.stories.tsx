@@ -41,7 +41,30 @@ export const Source: Story = {
 export const Drawing: Story = { args: { drawing: true } };
 export const InsertTable: Story = { args: { drawing: true, insert: true } };
 export const Search: Story = { args: { query: "sync" } };
-export const NoMatches: Story = { args: { query: "paper airplane" } };
+export const NoMatches: Story = {
+  args: { query: "remote API" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.getByText(/No results for|Sin resultados para/),
+    ).toBeVisible();
+    await expect(
+      c.queryByText("Sync architecture", { selector: "strong span" }),
+    ).toBeNull();
+  },
+};
+export const NoteBodySearch: Story = {
+  args: { query: "OPERATION_ID" },
+  play: async ({ canvasElement }) => {
+    await expect(
+      within(canvasElement).getByText("operation_id", { selector: "mark" }),
+    ).toBeVisible();
+    const c = within(canvasElement);
+    await expect(
+      c.getByText("Offline sync strategy", { selector: "strong span" }),
+    ).toBeVisible();
+  },
+};
 export const MobileFolders: Story = { args: { pane: "nav" } };
 export const Empty: Story = { args: { empty: true } };
 export const Loading: Story = { args: { status: "loading" } };
@@ -100,6 +123,9 @@ export const FindDrawing: Story = {
       canvas.getByText("Sync architecture", { selector: "strong span" }),
     ).toBeVisible();
     await expect(canvas.queryByText("Interview notes")).toBeNull();
+    await expect(
+      canvas.getByText("Offline sync strategy", { selector: "strong span" }),
+    ).toBeVisible();
     await userEvent.click(
       canvas.getByText("Sync architecture", { selector: "strong span" }),
     );
@@ -194,7 +220,7 @@ export const FolderMenu: Story = {
     );
     await expect(
       await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
-    ).toHaveAttribute("aria-disabled", "true");
+    ).not.toHaveAttribute("aria-disabled", "true");
     await expect(c.getAllByRole("menuitemradio")).toHaveLength(6);
   },
 };
@@ -301,5 +327,86 @@ export const FolderColor: Story = {
     await expect(
       await c.findByRole("menuitemradio", { name: /Blue|Azul/ }),
     ).toHaveAttribute("aria-checked", "true");
+  },
+};
+
+async function confirmFolder(canvasElement: HTMLElement) {
+  const c = within(canvasElement);
+  await userEvent.click(
+    c.getByRole("button", { name: /^(Actions for|Acciones de) Engineering/ }),
+  );
+  await userEvent.click(
+    await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
+  );
+  const dialog = await c.findByRole("dialog");
+  await expect(dialog).toHaveTextContent(
+    /1 note and 1 drawing|1 nota y 1 dibujo/,
+  );
+  return dialog;
+}
+export const DeleteFolder: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    await confirmFolder(canvasElement);
+  },
+};
+export const EmptyTrash: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
+    await expect(await c.findByRole("dialog")).toHaveTextContent(
+      /Trash is empty|papelera está vacía/,
+    );
+  },
+};
+async function openTrash(canvasElement: HTMLElement) {
+  const c = within(canvasElement);
+  const dialog = await confirmFolder(canvasElement);
+  await userEvent.click(
+    within(dialog).getByRole("button", {
+      name: /Move to Trash|Mover a la papelera/,
+    }),
+  );
+  await expect(c.queryByRole("button", { name: "Engineering" })).toBeNull();
+  await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
+  const trash = await c.findByRole("dialog");
+  await expect(trash).toHaveTextContent("Engineering");
+  return within(trash);
+}
+export const Trash: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    await openTrash(canvasElement);
+  },
+};
+export const PermanentDelete: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const trash = await openTrash(canvasElement);
+    await userEvent.click(
+      trash.getByRole("button", {
+        name: /Delete permanently|Eliminar definitivamente/,
+      }),
+    );
+    await expect(
+      await within(canvasElement).findByRole("dialog", {
+        name: /Delete permanently|Eliminar definitivamente/,
+      }),
+    ).toHaveTextContent(/cannot be undone|no se puede deshacer/i);
+  },
+};
+export const RestoreFolder: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const trash = await openTrash(canvasElement);
+    await userEvent.click(
+      trash.getByRole("button", { name: /Restore|Restaurar/ }),
+    );
+    await userEvent.click(trash.getByRole("button", { name: /Close|Cerrar/ }));
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: "Engineering" }));
+    await expect(c.getByText("Sync architecture")).toBeVisible();
+    await expect(c.getAllByText("Offline sync strategy")[0]).toBeVisible();
   },
 };

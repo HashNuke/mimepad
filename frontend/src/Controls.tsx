@@ -65,6 +65,7 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
+    el.querySelector("[data-initial-focus]")?.setAttribute("autofocus", "");
     el.showModal();
     return () => el.close();
   }, []);

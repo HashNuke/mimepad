@@ -11,7 +11,7 @@ Markdown notes and Excalidraw drawings are the first two document types. A drawi
 | Scope | Tools | Contract |
 | --- | --- | --- |
 | Markdown | `create_note`, `read_note`, `edit_note`, `grep_notes` | Preserve existing signatures and Markdown behavior. |
-| Excalidraw | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` | Create returns a `drawing_id`. Read and edit address a drawing by that ID. Search returns drawing hits. |
+| Excalidraw | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` | Create returns a `drawing_id`. Read and edit address a drawing by that ID. Search matches drawing titles only. |
 | Image upload | `upload_image_as_base64` | Accept `data_base64` and `mime_type`. Decode the image and verify its type. |
 | Image import | `upload_image_from_url` | Accept `url`. Fetch the image once and store a local copy. |
 | Image retrieval | `read_image` | Return the stored image by `attachment_id`. |
@@ -31,7 +31,7 @@ Existing notes are available immediately after upgrade. Preserve every row in `n
 | Operation | Browser | Existing MCP contract |
 | --- | --- | --- |
 | Create | Write a Markdown note in a folder and open it at a stable URL. | `create_note` returns the database-generated `note_id`. |
-| Find | Browse by folder or search across notes and canvases. Label each result by type. | `grep_notes` continues to search Markdown and return note hits. |
+| Find | Search note titles and full Markdown bodies, and drawing titles only. Label hits by type. Show an explicit no-results message and a clear action for unmatched queries. | `grep_notes` continues to search Markdown and return note hits. |
 | Read | Render Markdown and offer the original source for editing. | `read_note` retains line numbering and pagination. |
 | Edit | Save Markdown source back to the same row. | `edit_note` continues to apply patches by `note_id`. |
 
@@ -49,7 +49,7 @@ Drag a Markdown note onto a board to place a card linked by `note_id`. Opening t
 
 ## Rendered content within a drawing
 
-Insert an image or paste source into a preview editor. For generated content, persist the format and original source with the element so the owner can reopen it, edit the source and regenerate the preview in place. Expose that source through `read_drawing` and index it for search. Keep the last good preview and the draft if rendering fails.
+Insert an image or paste source into a preview editor. For generated content, persist the format and original source with the element so the owner can reopen it, edit the source and regenerate the preview in place. Expose that source through `read_drawing` and keep it outside the drawing title index. Keep the last good preview and the draft if rendering fails.
 
 | Input | Canvas behavior |
 | --- | --- |
@@ -78,15 +78,25 @@ Pasting the same screenshot into a Markdown note inserts an ordinary image link 
 
 Removing an image releases only that document's reference once its last use is gone. Retain unreferenced bytes for a recovery period before cleanup and recheck all references before deletion. Thirty days is a proposed default. Preserve undo during an active editing session.
 
+## Trash and retention
+
+Keep Trash pinned above the account menu. Confirm moving a folder and all its active documents as one recoverable group. Show note and drawing counts and explain how to keep selected documents outside the group. Individually deleted documents keep their own deadlines.
+
+Store the owner, deletion group and UTC deletion time transactionally in SQLite. Exclude trashed items from regular browsing, reads and search. Restore the group together within 30 days or permanently delete it sooner after explicit confirmation. Preserve referenced attachments throughout recovery.
+
+Run a background cleanup on server startup and hourly thereafter. Use the server clock and a 30 × 24 hour deadline. Once due, hide the entry and reject restore even between runs. Process expired groups in bounded batches. Recheck owner, group and deadline in the deletion transaction so a restore or a later deletion cannot be overwritten by stale work. Retry failed batches on the next run. Release attachment references only for purged documents and retain any shared bytes still in use.
+
+Test with a controlled clock just before and at expiry, after downtime, across users, with shared images, and across restore and repeated deletion.
+
 ## Machine-readable canvases
 
-Derive search results and MCP responses from the saved scene. The native scene remains authoritative. Keep canvas operations separate from existing Markdown tools and require the Notes grant for MCP access.
+Search drawings by title only. Derive machine-readable MCP reads from the saved scene. The native scene remains authoritative. Keep canvas operations separate from existing Markdown tools and require the Notes grant for MCP access.
 
 - A compact read exposes visible text, labels, element IDs, groups, linked note IDs, image references and explicit arrow connections. For example, report “Frontend → Backend” only when the arrow binds those elements. Preserve unbound endpoints as such.
 - A structured read exposes geometry, styling and bindings for precise edits. Agents can create, search and edit canvases by stable IDs without rewriting unrelated elements.
 - An authorized client can request image bytes separately. An image reference identifies the file. It does not describe the pixels or transcribe handwriting.
 
-Exclude deleted elements from search and ordinary reads. After a save, browser search and MCP reads must agree with the updated board. Rendered board snapshots, OCR and automatic image descriptions are possible extensions.
+Exclude deleted elements from ordinary reads. After a save, MCP reads must reflect the updated board and search must reflect the updated title. Rendered board snapshots, OCR and automatic image descriptions are possible extensions.
 
 ## Base URL and MCP links
 

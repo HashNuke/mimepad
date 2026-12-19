@@ -23,9 +23,21 @@ Open [the notebook](http://localhost:6006/?path=/story/mimepad-notebook-workspac
 Right-click a row, press Shift+F10 on a focused row, or tap its ellipsis. Actions apply to that row even when another document is open.
 
 - Open, favorite, rename, move, duplicate or delete a note or drawing. Confirm before deleting. Copies get their own document IDs.
-- Create a note or drawing in a folder, rename the folder, or pick one of six theme colors. Renaming retains the color and updates the documents in the folder. Move documents out before deleting a folder.
+- Create a note or drawing in a folder, rename the folder, or pick one of six theme colors. Renaming retains the color and updates the documents in the folder.
 - In the header, the star, source toggle and expand control follow the save indicator. The **Heading** menu in the formatting row offers Paragraph and Heading 1–6. Hover, focus or tap the edited date for the creation date.
 - Pasted and selected images use the same asynchronous upload callback. The fixture keeps files in browser memory and returns sample attachment paths. SQLite persistence and authenticated uploads remain part of the integration milestone.
+
+## Search
+
+Match notes by title or full Markdown body and drawings by title alone. A folder name or drawing description alone cannot produce a hit. For an unmatched query, show the query with **No results** and a clear action.
+
+## Trash
+
+Trash stays above the account menu while folders scroll. The count includes one entry per deleted folder, even when it contains several documents. Deleting a folder shows how many notes and drawings will move with it. Move anything you want to keep active to another folder before confirming.
+
+Restore brings back a folder with its color and contents. If the name is taken, the restored folder gets a numeric suffix. Restoring a single document recreates its original folder if needed. Trash shows the time remaining in the 30-day recovery window. Deleting permanently before then requires separate confirmation.
+
+The workspace keeps these changes in memory until reload. After design approval, store Trash per user in SQLite and exclude trashed documents from active collections and search.
 
 ## CodeMirror 6 trial
 
@@ -50,6 +62,7 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Drawing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--drawing)
 - [Insert Table](http://localhost:6006/?path=/story/mimepad-notebook-workspace--insert-table)
 - [Search](http://localhost:6006/?path=/story/mimepad-notebook-workspace--search)
+- [Note Body Search](http://localhost:6006/?path=/story/mimepad-notebook-workspace--note-body-search)
 - [No Matches](http://localhost:6006/?path=/story/mimepad-notebook-workspace--no-matches)
 - [Mobile Folders](http://localhost:6006/?path=/story/mimepad-notebook-workspace--mobile-folders)
 - [Empty](http://localhost:6006/?path=/story/mimepad-notebook-workspace--empty)
@@ -71,6 +84,12 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Folder Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--folder-menu)
 - [Move Document](http://localhost:6006/?path=/story/mimepad-notebook-workspace--move-document)
 - [Delete Document](http://localhost:6006/?path=/story/mimepad-notebook-workspace--delete-document)
+- [Delete Folder](http://localhost:6006/?path=/story/mimepad-notebook-workspace--delete-folder)
+- [Trash](http://localhost:6006/?path=/story/mimepad-notebook-workspace--trash)
+- [Empty Trash](http://localhost:6006/?path=/story/mimepad-notebook-workspace--empty-trash)
+- [Mixed Items](http://localhost:6006/?path=/story/mimepad-notebook-components-trash--mixed-items)
+- [Restore Folder](http://localhost:6006/?path=/story/mimepad-notebook-workspace--restore-folder)
+- [Permanent Delete](http://localhost:6006/?path=/story/mimepad-notebook-workspace--permanent-delete)
 - [Rename Folder](http://localhost:6006/?path=/story/mimepad-notebook-workspace--rename-folder)
 - [Headings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--headings)
 - [Created Date](http://localhost:6006/?path=/story/mimepad-notebook-workspace--created-date)

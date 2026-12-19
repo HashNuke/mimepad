@@ -46,7 +46,7 @@ Commit completed project changes as part of each task.
 
 - Use the `@excalidraw/excalidraw` React package for the canvas editor. Develop the production editor view in Storybook first and bundle its runtime assets, including fonts, in the Rust binary.
 - Persist the native Excalidraw scene JSON and referenced image data in SQLite. Preserve element IDs, bindings and layout across edits. Verify that a saved canvas reopens with editable text, connected shapes and pasted images.
-- Derive a machine-readable view for MCP and search from the saved scene. Include visible text, element IDs, groups, explicit connections and image references. Distinguish bound arrows from elements that merely appear close together. Test that edits update the derived view.
+- Search notes by title and Markdown body. Search drawings by title only. Derive a machine-readable view for MCP reads from the saved scene. Include visible text, element IDs, groups, explicit connections and image references. Distinguish bound arrows from elements that merely appear close together. Test that edits update the derived view.
 
 ## Configuration and storage
 

@@ -16,6 +16,7 @@ import { SignIn } from "./SignIn";
 import {
   folderColors,
   type FolderColor,
+  type TrashEntry,
   keyOf,
   type LibraryProps,
   type DocumentItem,
@@ -58,6 +59,7 @@ export function Workspace({
       .timeZone.replace(/^UTC$/, "Etc/UTC"),
   );
   const [items, setItems] = useState(empty ? [] : docs);
+  const [trash, setTrash] = useState<TrashEntry[]>([]);
   const [groups, setGroups] = useState(folders);
   const [colors, setColors] = useState(
     () =>
@@ -118,6 +120,34 @@ export function Workspace({
     );
     return () => clearTimeout(id);
   }, [state, drafts]);
+  function moveToTrash(folder: string, document?: DocumentItem) {
+    const base = {
+      id: crypto.randomUUID(),
+      daysRemaining: 30,
+      folder,
+      color: colors.get(folder) ?? "slate",
+    };
+    const entry: TrashEntry = document
+      ? {
+          ...base,
+          kind: "document",
+          documents: [items.find((d) => keyOf(d) === keyOf(document))!],
+        }
+      : {
+          ...base,
+          kind: "folder",
+          documents: items.filter((d) => d.folder === folder),
+        };
+    setTrash((all) => [entry, ...all]);
+    setItems(items.filter((d) => !entry.documents.includes(d)));
+    if (entry.documents.some((d) => keyOf(d) === key)) {
+      select("");
+      setState("saved");
+    }
+  }
+  function removeEntry(entry: TrashEntry) {
+    setTrash((all) => all.filter((e) => e.id !== entry.id));
+  }
   function open(d: DocumentItem) {
     select(keyOf(d));
     setState(initial === "readonly" ? "readonly" : "saved");
@@ -170,6 +200,7 @@ export function Workspace({
                 ),
         }))}
         folders={groups}
+        trash={trash}
         scope={scope}
         selected={item}
         query={search}
@@ -230,19 +261,35 @@ export function Workspace({
                   open(copy);
                 },
                 deleteDocument(d) {
-                  const id = keyOf(d);
-                  setItems((all) => all.filter((x) => keyOf(x) !== id));
-                  scenes.delete(id);
-                  files.delete(id);
-                  setDrafts((all) => {
-                    const next = { ...all };
-                    delete next[id];
-                    return next;
-                  });
-                  if (id === key) {
-                    select("");
-                    setState("saved");
+                  moveToTrash(d.folder, d);
+                },
+                restore(entry) {
+                  let folder = entry.folder;
+                  if (entry.kind === "folder") {
+                    let suffix = 2;
+                    while (groups.includes(folder))
+                      folder = entry.folder + " (" + suffix++ + ")";
                   }
+                  if (!groups.includes(folder)) {
+                    setGroups((all) => [...all, folder]);
+                    setColors((old) => new Map(old).set(folder, entry.color));
+                  }
+                  setItems((all) => [
+                    ...entry.documents.map((d) => ({ ...d, folder })),
+                    ...all,
+                  ]);
+                  removeEntry(entry);
+                },
+                purge(entry) {
+                  const next = { ...drafts };
+                  for (const d of entry.documents) {
+                    const id = keyOf(d);
+                    scenes.delete(id);
+                    files.delete(id);
+                    delete next[id];
+                  }
+                  setDrafts(next);
+                  removeEntry(entry);
                 },
                 renameFolder(folder, name) {
                   setGroups((all) => all.map((f) => (f === folder ? name : f)));
@@ -264,7 +311,7 @@ export function Workspace({
                   setColors((old) => new Map(old).set(folder, color));
                 },
                 deleteFolder(folder) {
-                  if (items.some((d) => d.folder === folder)) return;
+                  moveToTrash(folder);
                   setGroups((all) => all.filter((f) => f !== folder));
                   setColors((old) => {
                     const next = new Map(old);

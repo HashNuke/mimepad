@@ -27,7 +27,18 @@ export const folderColors = [
   "slate",
 ] as const;
 export type FolderColor = (typeof folderColors)[number];
+export type TrashEntry = {
+  daysRemaining: number;
+  id: string;
+  folder: string;
+  color: FolderColor;
+} & (
+  | { kind: "folder"; documents: DocumentItem[] }
+  | { kind: "document"; documents: [DocumentItem] }
+);
 export type LibraryActions = {
+  restore: (entry: TrashEntry) => void;
+  purge: (entry: TrashEntry) => void;
   renameDocument: (doc: DocumentItem, title: string) => void;
   moveDocument: (doc: DocumentItem, folder: string) => void;
   duplicateDocument: (doc: DocumentItem) => void;
@@ -37,6 +48,7 @@ export type LibraryActions = {
   deleteFolder: (folder: string) => void;
 };
 export type LibraryProps = {
+  trash: TrashEntry[];
   folders: string[];
   colors: ReadonlyMap<string, FolderColor>;
   actions?: LibraryActions;

@@ -39,8 +39,7 @@
   box-shadow: var(--shadow);
   outline: none;
 }
-.label,
-.hint {
+.label {
   color: var(--sub);
   font-size: 12px;
   padding: 7px 10px 5px;
@@ -50,10 +49,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.hint {
-  padding-top: 0;
-  line-height: 1.45;
 }
 .item {
   display: flex;
@@ -136,6 +131,7 @@
   background: none;
 }
 .detail {
+  line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .destination {
@@ -152,6 +148,8 @@
   color: white;
   padding: 0 16px;
   min-height: 38px;
+  height: auto;
+  white-space: normal;
 }
 :global(.mp) button.remove:hover {
   background: #8c2635;

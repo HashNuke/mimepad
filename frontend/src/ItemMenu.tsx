@@ -1,3 +1,4 @@
+import { useContentsLabel } from "./Trash";
 import { Menu } from "@base-ui/react/menu";
 import {
   ArrowUpRight,
@@ -39,7 +40,6 @@ type Props = {
   | {
       folder: string;
       color: FolderColor;
-      empty: boolean;
       onCreate: (kind: Kind) => void;
     }
 );
@@ -54,7 +54,6 @@ export function ItemMenu(props: Props) {
   const [anchor, setAnchor] = useState<{
     getBoundingClientRect: () => DOMRect;
   }>();
-  const blocked = "folder" in props && !props.empty;
   function show(x?: number, y?: number) {
     setAnchor(
       x === undefined
@@ -203,15 +202,11 @@ export function ItemMenu(props: Props) {
                   <Menu.Separator className={styles.rule} />
                   <Menu.Item
                     className={styles.item + " " + styles.danger}
-                    disabled={blocked}
                     onClick={() => onDialog({ action: "delete", target })}
                   >
                     <Trash2 />
                     {t("menu.delete")}
                   </Menu.Item>
-                  {blocked && (
-                    <div className={styles.hint}>{t("menu.notEmpty")}</div>
-                  )}
                 </>
               )}
             </Menu.Popup>
@@ -224,11 +219,13 @@ export function ItemMenu(props: Props) {
 
 export function ItemDialog({
   dialog,
+  documents,
   folders,
   actions,
   onClose,
 }: {
   dialog: ItemDialogState;
+  documents: DocumentItem[];
   folders: string[];
   actions: LibraryActions;
   onClose: () => void;
@@ -236,6 +233,8 @@ export function ItemDialog({
   const t = useText();
   const { target, action } = dialog;
   const folder = typeof target === "string";
+  const contentsLabel = useContentsLabel();
+  const contents = folder ? documents.filter((d) => d.folder === target) : [];
   const title = folder ? target : target.title;
   const [name, setName] = useState(title);
   const next = name.trim();
@@ -306,26 +305,30 @@ export function ItemDialog({
             </label>
           </>
         ) : (
-          <p className={styles.detail}>{t("menu.confirm", { name: title })}</p>
+          <p className={styles.detail}>
+            {contents.length
+              ? t("trash.folder", {
+                  name: title,
+                  contents: contentsLabel(contents),
+                })
+              : t("menu.confirm", { name: title })}
+          </p>
         )}
         <div className="modal-footer">
           <button
             type="button"
-            autoFocus={action === "delete"}
+            data-initial-focus={action === "delete" ? "" : undefined}
             onClick={onClose}
           >
             {t("shared.cancel")}
           </button>
-          <button
-            className={action === "delete" ? styles.remove : "primary"}
-            disabled={disabled}
-          >
+          <button className="primary" disabled={disabled}>
             {t(
               action === "move"
                 ? "menu.moveConfirm"
                 : action === "rename"
                   ? "menu.rename"
-                  : "menu.delete",
+                  : "trash.move",
             )}
           </button>
         </div>

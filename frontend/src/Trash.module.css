@@ -1,0 +1,73 @@
+.list {
+  margin: 18px 0 0;
+  padding: 0;
+  max-height: 55dvh;
+  overflow: auto;
+}
+.list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 3px;
+  border-top: 1px solid var(--line);
+}
+.list li > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.list strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.list small {
+  display: block;
+  color: var(--sub);
+  margin-top: 4px;
+}
+.list li > svg {
+  color: var(--folder-color, var(--sub));
+  margin-right: 5px;
+}
+:global(.mp) .list button:not(:global(.icon)) {
+  color: var(--accent);
+  font-size: 14px;
+}
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 38px 0;
+  color: var(--sub);
+}
+@media (max-width: 440px) {
+  .list li {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .list li > div {
+    flex-basis: calc(100% - 38px);
+  }
+}
+
+.warning {
+  margin-top: 16px;
+}
+
+.retention {
+  margin: 12px 0 0;
+  color: var(--sub);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.soon {
+  font-weight: 650;
+  color: var(--ink);
+}
+@media (max-width: 780px) {
+  :global(.mp) .list button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
