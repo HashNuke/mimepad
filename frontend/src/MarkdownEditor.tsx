@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Compartment, Transaction, type ChangeSet } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -28,6 +28,7 @@ export interface EditorProps {
   onImage: (file: File) => string;
   resolve: ResolveImage;
   initialSourceMode?: boolean;
+  renderDocument?: (body: ReactNode) => ReactNode;
 }
 
 // CodeMirror counts each line break as one position. Apply only changed
@@ -179,36 +180,39 @@ export function MarkdownEditor(props: EditorProps) {
     [t("note.tasks"), ListChecks, "- [ ] ", ""],
     [t("note.link"), Link2, "[", "](https://)"],
   ] as const;
+  const body = <div ref={host} className={raw ? styles.source : styles.live} />;
   return (
     <>
-      <div className={styles.format} aria-label={t("note.format")}>
-        {buttons.map(([name, Icon, a, b]) => (
+      <div role="group" className={styles.format} aria-label={t("note.format")}>
+        <div className={styles.tools}>
+          {buttons.map(([name, Icon, a, b]) => (
+            <IconButton
+              label={name}
+              key={name}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => format(editor.current!, a, b)}
+            >
+              <Icon />
+            </IconButton>
+          ))}
           <IconButton
-            label={name}
-            key={name}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => format(editor.current!, a, b)}
+            label={t("note.image")}
+            onClick={() => file.current?.click()}
           >
-            <Icon />
+            <ImagePlus />
           </IconButton>
-        ))}
-        <IconButton
-          label={t("note.image")}
-          onClick={() => file.current?.click()}
-        >
-          <ImagePlus />
-        </IconButton>
-        <input
-          type="file"
-          hidden
-          accept="image/*"
-          ref={file}
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            if (f) insertImage(editor.current!, f, props.onImage);
-            e.target.value = "";
-          }}
-        />
+          <input
+            type="file"
+            hidden
+            accept="image/*"
+            ref={file}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) insertImage(editor.current!, f, props.onImage);
+              e.target.value = "";
+            }}
+          />
+        </div>
         <button
           className={styles.toggle}
           type="button"
@@ -220,7 +224,7 @@ export function MarkdownEditor(props: EditorProps) {
           {t(raw ? "note.visual" : "note.raw")}
         </button>
       </div>
-      <div ref={host} className={raw ? styles.source : styles.live} />
+      {props.renderDocument ? props.renderDocument(body) : body}
     </>
   );
 }

@@ -9,6 +9,7 @@ export type DocumentItem = {
   date: string;
   group: string;
   starred?: boolean;
+  autoTitle?: boolean;
 };
 export type Scope =
   | { folder: string }
@@ -24,6 +25,7 @@ export type LibraryProps = {
   query: string;
   onSearch: (query: string) => void;
   onScope: (scope: Scope) => void;
+  onRename?: (title: string) => void;
   onSelect: (doc: DocumentItem) => void;
   onCreate: (kind: Kind | "folder", name: string, folder?: string) => void;
   onStar: (doc: DocumentItem) => void;

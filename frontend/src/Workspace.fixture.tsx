@@ -1,3 +1,4 @@
+import { firstLineTitle } from "./noteTitle";
 import { useIntl } from "react-intl";
 import { useText } from "./i18n";
 import { Settings } from "./Settings";
@@ -114,12 +115,25 @@ export function Workspace({
   }
   const latest = markdown + "\n\nUse a separate queue for each account.";
   const source = drafts[key] ?? item?.snippet ?? "";
+  function markEdited() {
+    if (!["failed", "conflict"].includes(state)) setState("editing");
+  }
   function update(value: string) {
     setDrafts((all) => ({ ...all, [key]: value }));
     setItems((all) =>
-      all.map((d) => (keyOf(d) === key ? { ...d, snippet: value } : d)),
+      all.map((d) =>
+        keyOf(d) === key
+          ? {
+              ...d,
+              snippet: value,
+              title: d.autoTitle
+                ? firstLineTitle(value) || t("library.untitled")
+                : d.title,
+            }
+          : d,
+      ),
     );
-    if (!["failed", "conflict"].includes(state)) setState("editing");
+    markEdited();
   }
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
   return (
@@ -152,6 +166,18 @@ export function Workspace({
         onSearch={find}
         onScope={setScope}
         onSelect={open}
+        onRename={
+          state === "readonly"
+            ? undefined
+            : (title) => {
+                setItems((all) =>
+                  all.map((d) =>
+                    keyOf(d) === key ? { ...d, title, autoTitle: false } : d,
+                  ),
+                );
+                markEdited();
+              }
+        }
         onSignOut={() => login(false)}
         username="Mira Patel"
         status={load}
@@ -161,8 +187,8 @@ export function Workspace({
         }}
         startPane={pane ?? (query || !item ? "list" : "page")}
         onStar={(d) =>
-          setItems(
-            items.map((x) =>
+          setItems((all) =>
+            all.map((x) =>
               keyOf(x) === keyOf(d) ? { ...x, starred: !x.starred } : x,
             ),
           )
@@ -178,7 +204,8 @@ export function Workspace({
           }
           const doc = {
             kind,
-            title,
+            title: title || t("library.untitled"),
+            autoTitle: kind === "note" && !title,
             folder: group,
             id: Date.now(),
             date: "Just now",

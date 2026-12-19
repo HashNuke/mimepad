@@ -1,12 +1,24 @@
 .format {
   display: flex;
   align-items: center;
+  flex: none;
+  padding: 0 24px;
+  gap: 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.tools {
+  display: flex;
+  align-items: center;
   gap: 3px;
-  border-block: 1px solid var(--line);
-  padding: 6px 0;
-  flex-wrap: wrap;
+  padding: 7px 4px;
+  margin-left: -4px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
 .format .toggle {
+  flex: none;
+  white-space: nowrap;
   margin-left: auto;
   color: var(--accent);
   font-size: 13px;
@@ -14,7 +26,7 @@
 }
 .live,
 .source {
-  padding-top: 16px;
+  padding-top: 4px;
   color: var(--body);
 }
 .live :global(.cm-scroller) {
@@ -51,7 +63,10 @@
   color: var(--ink);
 }
 .live .large {
-  font-size: 28px;
+  font-size: clamp(28px, 2.7vw, 39px);
+  font-weight: 690;
+  line-height: 1.2;
+  letter-spacing: -0.038em;
 }
 .strong {
   font-weight: 700;
@@ -95,7 +110,15 @@
 }
 @media (max-width: 780px) {
   .format {
+    padding-inline: 12px;
+    gap: 4px;
+  }
+  .tools {
     gap: 0;
+  }
+  :global(.mp) .tools :global(button.icon) {
+    width: 32px;
+    min-width: 32px;
   }
   .live :global(.cm-scroller) {
     font-size: 17px;

@@ -75,7 +75,9 @@ export const docs: DocumentItem[] = [
     group: "Past 7 days",
   },
 ];
-export const markdown = `Changes should feel instant, even on a slow or unreliable connection. Write to the local store first and sync in the background when the network returns.
+export const markdown = `# Designing for offline use
+
+Changes should feel instant, even on a slow or unreliable connection. Write to the local store first and sync in the background when the network returns.
 
 ## How it works
 

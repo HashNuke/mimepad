@@ -20,6 +20,10 @@ Open [the reader](http://localhost:6006/?path=/story/mimepad-notebook-workspace-
 
 ## CodeMirror 6 trial
 
+The editable note title lives in the top bar. The formatting controls occupy a fixed second row while the document scrolls. A heading inside the document belongs to the Markdown itself.
+
+Choose **New note** inside a folder to start writing immediately. From a collection, choose a folder and leave the title blank for automatic naming. The first line supplies up to 100 characters of title text, omitting a leading Markdown heading marker. Click the title and press Enter or click away to override it. Escape cancels the rename. Existing notes keep their saved titles.
+
 1. Open [Edit](http://localhost:6006/iframe.html?id=mimepad-notebook-workspace--editing&viewMode=story). Type `## Heading` or `**strong**` and move the caret away to hide the markers. Click a task to toggle it. The editor previews local images and drawings. Tables, footnotes and unfamiliar syntax remain editable as source.
 2. Choose **Source** to see all markup in the same editor. Switch back to **Live preview**, then undo. Both views share the selection, document and undo history. Choose **Read** for the separate Markdown reader.
 3. Try [Preserve Markdown](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--preserve-markdown). It checks that editing a phrase preserves surrounding frontmatter, underscores, whitespace, mixed line endings, a table and a footnote.
@@ -50,6 +54,7 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Retry Save](http://localhost:6006/?path=/story/mimepad-notebook-workspace--retry-save)
 - [Find Drawing](http://localhost:6006/?path=/story/mimepad-notebook-workspace--find-drawing)
 - [New Note](http://localhost:6006/?path=/story/mimepad-notebook-workspace--new-note)
+- [First Line Title](http://localhost:6006/?path=/story/mimepad-notebook-workspace--first-line-title)
 - [Settings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--settings)
 - [Account Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--account-menu)
 - [Time Zone](http://localhost:6006/?path=/story/mimepad-notebook-workspace--time-zone)

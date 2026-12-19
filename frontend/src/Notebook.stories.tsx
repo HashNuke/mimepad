@@ -13,7 +13,7 @@ export const Reading: Story = {
   play: async ({ canvasElement }) => {
     await expect(
       within(canvasElement).getByRole("heading", {
-        name: "Offline sync strategy",
+        name: "Designing for offline use",
       }),
     ).toBeVisible();
   },
@@ -98,7 +98,7 @@ export const NewNote: Story = {
     );
     await expect(
       canvas.getByRole("button", { name: /Create note|Crear nota/ }),
-    ).toBeDisabled();
+    ).toBeEnabled();
   },
 };
 
@@ -124,5 +124,29 @@ export const TimeZone: Story = {
     await expect(
       c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
     ).toBeEnabled();
+  },
+};
+
+export const FirstLineTitle: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /^(New|Nuevo)$/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /New note|Nueva nota/ }),
+    );
+    await userEvent.click(
+      c.getByRole("button", { name: /Create note|Crear nota/ }),
+    );
+    const editor = EditorView.findFromDOM(
+      c.getByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+    )!;
+    const body = "# Field notes\n\nObservations from the train.";
+    editor.dispatch({ changes: { from: 0, insert: body } });
+    const title = await c.findByDisplayValue("Field notes");
+    await userEvent.clear(title);
+    await userEvent.type(title, "Kyoto trip{Enter}");
+    await expect(await c.findByDisplayValue("Kyoto trip")).toBeVisible();
+    await expect(editor.state.doc.toString()).toBe(body);
   },
 };

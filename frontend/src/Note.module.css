@@ -16,7 +16,9 @@
   flex-wrap: wrap;
   font-size: 12.5px;
   color: var(--sub);
-  margin: 14px 0 29px;
+  margin: 36px 0 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 .meta span {
   display: inline-flex;
@@ -34,6 +36,11 @@
   color: var(--body);
   overflow-wrap: anywhere;
   letter-spacing: 0;
+}
+.prose h1 {
+  font-family: "Inter Variable", sans-serif;
+  color: var(--ink);
+  margin-bottom: 22px;
 }
 .prose p {
   margin: 0 0 18px !important;
@@ -157,7 +164,7 @@
   .meta {
     gap: 12px;
     font-size: 12px;
-    margin: 12px 0 22px;
+    margin: 26px 0 0;
   }
   .prose {
     font-size: 17px;

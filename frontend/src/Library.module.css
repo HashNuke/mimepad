@@ -254,6 +254,7 @@
   gap: 14px;
 }
 .crumb {
+  flex: 1;
   min-width: 0;
   gap: 9px;
   font-size: 13px;
@@ -394,5 +395,30 @@
   }
   :global(.mp) .rail button:not(:global(.icon)) {
     min-height: 42px;
+  }
+}
+
+:global(.mp) .crumb .title {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  padding: 7px;
+  border-radius: 6px;
+  text-overflow: ellipsis;
+}
+:global(.mp) .crumb .title:is(:hover, :focus) {
+  background: var(--rail);
+}
+:global(.mp) .crumb .title:focus {
+  text-overflow: clip;
+  outline: 2px solid var(--accent);
+}
+@media (max-width: 780px) {
+  :global(.mp) .crumb .title {
+    font-size: 16px;
+    padding-inline: 3px;
   }
 }

@@ -9,7 +9,7 @@ const meta = {
     created: "Dec 12, 2026",
     modified: "2 hours ago",
     source:
-      "Use a short measure for long passages and leave space around figures.\n\n## Reading rhythm\n\nAvoid long sequences of bold words. **Highlight the decision** and let the rest of the sentence explain it.",
+      "# Choosing a typeface\n\nUse a short measure for long passages and leave space around figures.\n\n## Reading rhythm\n\nAvoid long sequences of bold words. **Highlight the decision** and let the rest of the sentence explain it.",
     state: "saved",
     editing: false,
     onEdit: fn(),
@@ -24,8 +24,8 @@ type Story = StoryObj<typeof meta>;
 export const Article: Story = {};
 export const LongTitle: Story = {
   args: {
-    title:
-      "How we choose type for narrow screens, long technical documents and interactive diagrams",
+    source:
+      "# How we choose type for narrow screens, long technical documents and interactive diagrams\n\nUse a short measure for long passages.",
   },
 };
 

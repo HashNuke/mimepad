@@ -45,6 +45,7 @@ export function Library({
   onScope,
   onCreate,
   onSelect,
+  onRename,
   onRetry,
   onStar,
   onSettings,
@@ -80,6 +81,11 @@ export function Library({
     setMenu(undefined);
     rename("");
     choose("folder" in scope ? scope.folder : (folders[0] ?? ""));
+    if (kind === "note" && "folder" in scope) {
+      onCreate(kind, "", scope.folder);
+      setPane("page");
+      return;
+    }
     setCreate(kind);
   }
   useEffect(() => {
@@ -411,7 +417,31 @@ export function Library({
                   {selected.folder}
                 </button>
                 <ChevronRight />
-                <span className="truncate">{selected.title}</span>
+                {selected.kind === "note" && onRename ? (
+                  <input
+                    key={keyOf(selected) + ":" + selected.title}
+                    className={styles.title}
+                    aria-label={t("library.noteTitle")}
+                    title={selected.title}
+                    defaultValue={selected.title}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onKeyDown={(e) => {
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Escape")
+                        e.currentTarget.value = selected.title;
+                      if (e.key === "Enter" || e.key === "Escape")
+                        e.currentTarget.blur();
+                    }}
+                    onBlur={(e) => {
+                      const name =
+                        e.currentTarget.value.trim() || selected.title;
+                      e.currentTarget.value = name;
+                      if (name !== selected.title) onRename(name);
+                    }}
+                  />
+                ) : (
+                  <span className="truncate">{selected.title}</span>
+                )}
               </div>
               <div className={styles.actions}>
                 {tools}
@@ -445,7 +475,8 @@ export function Library({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (!name.trim() || invalid || duplicate) return;
+              if ((create !== "note" && !name.trim()) || invalid || duplicate)
+                return;
               onCreate(create, name.trim(), folder);
               collapse(false);
               setPane(create === "folder" ? "list" : "page");
@@ -458,7 +489,10 @@ export function Library({
                 : t("library.title")}
               <input
                 autoFocus
-                required
+                required={create !== "note"}
+                placeholder={
+                  create === "note" ? t("library.autoTitle") : undefined
+                }
                 value={name}
                 onChange={(e) => rename(e.target.value)}
               />
@@ -484,7 +518,7 @@ export function Library({
             <button
               className="primary"
               disabled={
-                !name.trim() ||
+                (create !== "note" && !name.trim()) ||
                 invalid ||
                 duplicate ||
                 (create !== "folder" && !folder.trim())

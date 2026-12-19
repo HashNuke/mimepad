@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useText } from "./i18n";
 import { MarkdownEditor } from "./MarkdownEditor";
 import styles from "./Note.module.css";
@@ -76,7 +77,7 @@ export function Note({
   resolveImage,
 }: NoteProps) {
   const t = useText();
-  return (
+  const renderDocument = (body: ReactNode) => (
     <section className={styles.paper}>
       {(state === "failed" || state === "conflict") && (
         <div className={styles.notice} role="alert">
@@ -86,8 +87,8 @@ export function Note({
           </button>
         </div>
       )}
-      <article className={editing ? "editing" : ""}>
-        <h1>{title}</h1>
+      <article aria-label={title}>
+        {body}
         <div className={styles.meta}>
           <span>
             <CalendarDays />
@@ -98,61 +99,64 @@ export function Note({
             {t("note.edited", { when: modified })}
           </span>
         </div>
-        {editing ? (
-          <MarkdownEditor
-            source={source}
-            onChange={onChange}
-            onImage={onImage}
-            resolve={(url) => figure?.(url)?.previewURL ?? resolveImage?.(url)}
-          />
-        ) : (
-          <div className={styles.prose}>
-            <Markdown
-              remarkPlugins={[gfm]}
-              components={{
-                img: ({ src, alt }) => {
-                  if (typeof src !== "string") return null;
-                  const item = figure?.(src);
-                  if (item)
-                    return (
-                      <button className={styles.figure} onClick={item.open}>
-                        <span className={styles.preview}>
-                          <img
-                            src={item.previewURL || undefined}
-                            alt={alt ?? item.label}
-                          />
-                        </span>
-                        <span className={styles.caption}>
-                          <PenTool />
-                          {item.label}
-                          <ArrowUpRight />
-                        </span>
-                      </button>
-                    );
-                  return src.startsWith("/api/attachments/") ? (
-                    <img src={resolveImage?.(src) ?? src} alt={alt ?? ""} />
-                  ) : (
-                    <span>{alt}</span>
-                  );
-                },
-                input: ({ checked }) => (
-                  <span
-                    className={styles.task}
-                    role="checkbox"
-                    aria-checked={!!checked}
-                    aria-disabled="true"
-                  >
-                    {checked && <Check />}
-                  </span>
-                ),
-              }}
-            >
-              {source}
-            </Markdown>
-          </div>
-        )}
       </article>
     </section>
+  );
+  if (editing)
+    return (
+      <MarkdownEditor
+        source={source}
+        onChange={onChange}
+        onImage={onImage}
+        resolve={(url) => figure?.(url)?.previewURL ?? resolveImage?.(url)}
+        renderDocument={renderDocument}
+      />
+    );
+  return renderDocument(
+    <div className={styles.prose}>
+      <Markdown
+        remarkPlugins={[gfm]}
+        components={{
+          img: ({ src, alt }) => {
+            if (typeof src !== "string") return null;
+            const item = figure?.(src);
+            if (item)
+              return (
+                <button className={styles.figure} onClick={item.open}>
+                  <span className={styles.preview}>
+                    <img
+                      src={item.previewURL || undefined}
+                      alt={alt ?? item.label}
+                    />
+                  </span>
+                  <span className={styles.caption}>
+                    <PenTool />
+                    {item.label}
+                    <ArrowUpRight />
+                  </span>
+                </button>
+              );
+            return src.startsWith("/api/attachments/") ? (
+              <img src={resolveImage?.(src) ?? src} alt={alt ?? ""} />
+            ) : (
+              <span>{alt}</span>
+            );
+          },
+          input: ({ checked }) => (
+            <span
+              className={styles.task}
+              role="checkbox"
+              aria-checked={!!checked}
+              aria-disabled="true"
+            >
+              {checked && <Check />}
+            </span>
+          ),
+        }}
+      >
+        {source}
+      </Markdown>
+    </div>,
   );
 }
 export function CompareVersions({
