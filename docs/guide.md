@@ -29,6 +29,21 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 - To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the owning account.
 - Moving a folder to Trash includes its contents. Restore it within 30 days. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
 
+#### Markdown tables
+
+Live table previews require a build newer than the v1.1.0 release. Earlier builds show the Markdown source.
+
+Type or paste a pipe table on its own lines, with a blank line before and after it. Use a colon at the right end of a divider to right-align numbers.
+
+```markdown
+| Item | Quantity |
+| --- | ---: |
+| Pens | 12 |
+| Paper | 3 |
+```
+
+Move the caret outside the table to see the preview. Click a cell to edit its Markdown, or focus the table and press **Enter**. Wide tables scroll sideways. Use **Source** to see the entire note as Markdown.
+
 ### Drawing inserts
 
 Choose **Insert** on a drawing and select a format. To edit a generated image, select exactly one and choose **Insert** again. The dialog opens its original source. **Update selection** keeps the element ID and width, resets any crop and adjusts the height. Pasted images and converted shapes have no source editor. A failed preview leaves the previous image intact. The source is available through `read_drawing` in the element's `customData`.

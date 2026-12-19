@@ -16,7 +16,7 @@ Give people and MCP clients access to the same documents. Preserve Markdown sour
 
 ## Operating Context
 
-The web app will ship inside the Rust binary. Browser accounts have separate libraries. The UI review uses fictional fixtures in Storybook. See [the notebook milestone](docs/milestones/notebook-and-canvases.md) for planned capabilities.
+The web app ships inside the Rust binary. Browser accounts have separate libraries. The UI review uses fictional fixtures in Storybook. See the [browser notebook guide](docs/guide.md#browser-notebook) for everyday use.
 
 ## Product Principles
 

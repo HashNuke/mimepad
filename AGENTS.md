@@ -2,6 +2,10 @@
 
 MimePad is a Laravel Rust MCP server for notes. Store Markdown text in SQLite. The public tools use flat folders. Use the database-generated integer `notes.id` as the public `note_id` for creation results, search hits, reads, and edits. Only operate on a notebook scoped to the authenticated user. Never accept a user ID from a tool caller.
 
+## Documentation
+
+Keep `docs/` for user-facing guides. Store implementation plans in `~/notes/mimepad/milestones/` and track their order and acceptance in `~/notes/mimepad/milestones/index.md`. Follow `~/notes/AGENTS.md` and use `~/notes/bin/create-labnotes mimepad "<task name>"` for timestamped checkpoints in `~/notes/mimepad/labnotes/`. Commit these records in the notes repository separately from the project. Keep public documentation usable without the notes checkout.
+
 ## Git workflow
 
 Commit completed changes in small, independently reviewed chunks.
@@ -32,7 +36,7 @@ Commit completed changes in small, independently reviewed chunks.
 - Use shared loading skeletons that match the affected layout. Preserve entered values and keep unaffected controls usable. Prevent duplicate submissions and clear pending states on success, failure or cancellation.
 - Use production localization and formatting. Announce loading status, mark busy regions, hide decorative placeholders from assistive technology and respect reduced motion.
 - Support light and dark themes for every page and component. Default to light regardless of operating system settings. Use the Storybook toolbar to review both themes on phone and desktop. Check keyboard navigation, visible focus, contrast, long text and overlays.
-- Run `npm run storybook` and `npm run build-storybook` from the directory containing the frontend package scripts. Share links to every affected story and wait for explicit user design approval before integration. Record the approved scope and revision in the relevant document under `docs/milestones/`. Return material UI changes for approval.
+- Run `npm run storybook` and `npm run build-storybook` from the directory containing the frontend package scripts. Share links to every affected story and wait for explicit user design approval before integration. Record the approved scope and revision in the relevant document under `~/notes/mimepad/milestones/`. Return material UI changes for approval.
 - For milestones with no visible changes, document that finding and confirm scope with the user at the same checkpoint. Keep design approval separate from implementation acceptance and verification of the running app.
 
 ### UI and browser verification
