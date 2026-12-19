@@ -17,7 +17,8 @@ export type Scope =
   | { collection: "All documents" | "Notes" | "Drawings" | "Favorites" };
 export type SaveState =
   "saved" | "editing" | "saving" | "failed" | "conflict" | "readonly";
-export const keyOf = (item: DocumentItem) => item.kind + "-" + item.id;
+export const keyOf = (item: Pick<DocumentItem, "kind" | "id">) =>
+  item.kind + "-" + item.id;
 export const folderColors = [
   "violet",
   "orange",
