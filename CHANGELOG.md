@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.0 - 2026-12-19
+
+- **Back up the database and configuration together before upgrading.** Stop the old service first. The first startup or account command migrates SQLite versions 5–7 to version 8. Older binaries cannot open the upgraded database. See the [upgrade guide](docs/guide.md#accounts-and-upgrades).
+- Give each local user private Markdown notes and folders. Run `mimepad add-user alice` to create an account or `mimepad password alice` to reset its password and revoke its grants. Only the owner can authorize coding agents.
+- Preserve existing note IDs, Markdown, timestamps and OAuth grants under the owner account. Import the built-in owner's Argon2id hash from TOML into SQLite. External OAuth introspection remains single-owner.
+- Run the MCP service on Laravel Rust with embedded migrations. Configure the public origin with `base_url` or keep using `oauth.resource`.
+
 ## 0.3.1 - 2026-12-08
 
 - Refresh the README with a quick start, a copyable background-service setup prompt, and a concise overview of the MCP tools.
