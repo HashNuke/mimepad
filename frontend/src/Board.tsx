@@ -1,24 +1,26 @@
 import { useMemo, useEffect, useRef, useState } from "react";
-import {
-  exportToBlob,
-  restoreElements,
-  convertToExcalidrawElements,
-  viewportCoordsToSceneCoords,
-} from "@excalidraw/excalidraw";
+
 import type {
   BinaryFileData,
   BinaryFiles,
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import { Drawing } from "./Drawing";
+
 import { useText } from "./i18n";
 import { Skeleton } from "./Controls";
 import { captureSession, upload } from "./api";
 import type { Draft } from "./draft";
-import { cardText, refreshCards, drawingIds, packScene } from "./scene";
+import {
+  Drawing,
+  BoardInsert,
+  insertNoteCard,
+  restoreBoard,
+  boardThumbnail,
+  drawingIds,
+  packScene,
+} from "./drawings";
 import type { DocumentItem } from "./types";
-import { BoardInsert } from "./BoardInsert";
 
 type Scene = ExcalidrawInitialDataState & {
   attachments?: Record<string, number>;
@@ -123,19 +125,12 @@ export function useThumbnails(
           const files = new BoardFiles();
           await files.load(raw);
           if (disposed) return;
-          const blob = await exportToBlob({
-            elements: restoreElements(
-              refreshCards(raw.elements ?? [], documents, missing),
-              null,
-              { refreshDimensions: true },
-            ),
-            files: files.assets,
-            appState: {
-              viewBackgroundColor: raw.appState?.viewBackgroundColor,
-            },
-            mimeType: "image/png",
-            maxWidthOrHeight: 720,
-          });
+          const blob = await boardThumbnail(
+            raw,
+            files.assets,
+            documents,
+            missing,
+          );
           if (disposed) return;
           generated.set(id, URL.createObjectURL(blob));
           setUrls(new Map(generated));
@@ -182,16 +177,9 @@ export function Board({
     try {
       const raw: Scene = JSON.parse(draft.content);
       await files.load(raw);
-      setScene({
-        ...raw,
-        elements: restoreElements(
-          refreshCards(raw.elements ?? [], documents, t("drawing.unavailable")),
-          null,
-          { refreshDimensions: true },
-        ),
-        files: files.assets,
-        scrollToContent: true,
-      });
+      setScene(
+        restoreBoard(raw, files.assets, documents, t("drawing.unavailable")),
+      );
     } catch {
       fail(true);
     }
@@ -199,21 +187,6 @@ export function Board({
   useEffect(() => {
     void load();
   }, [files]);
-  function add(
-    text: string,
-    x: number,
-    y: number,
-    customData?: Record<string, unknown>,
-    link?: string,
-  ) {
-    const board = api.current;
-    if (!board) return;
-    const elements = convertToExcalidrawElements([
-      { type: "text", x, y, text, fontFamily: 3, customData, link },
-    ]);
-    board.updateScene({ elements: [...board.getSceneElements(), ...elements] });
-    board.scrollToContent(elements);
-  }
   if (failed) return <button onClick={load}>{t("library.retry")}</button>;
   if (!scene) return <Skeleton label={t("library.load")} />;
   return (
@@ -239,11 +212,7 @@ export function Board({
           if (!note || !api.current) return;
           e.preventDefault();
           e.stopPropagation();
-          const { x, y } = viewportCoordsToSceneCoords(
-            e,
-            api.current.getAppState(),
-          );
-          add(cardText(note), x, y, { noteId: id }, "/notes/" + id);
+          insertNoteCard(api.current, note, e);
         }}
       >
         <Drawing

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvSvg, plantLines, checkMermaid } from "../src/render.ts";
+import { csvSvg, plantLines, checkMermaid } from "../src/drawings/render.ts";
 test("table keeps quoted newlines, leading zeros and empty cells", () => {
   const data = csvSvg('ID,Text,Cost\n009,"red,\nblue",\n010,<script>,10');
   for (const part of ["009", "red,", "blue", "&lt;script&gt;"])

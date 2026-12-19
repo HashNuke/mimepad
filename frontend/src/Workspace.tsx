@@ -4,7 +4,7 @@ import { Library } from "./Library";
 import { Note, CompareVersions } from "./Note";
 import { Settings } from "./Settings";
 import { SaveStatus } from "./Controls";
-import { DrawingTools } from "./Drawing";
+import { DrawingTools } from "./drawings";
 import { Board, BoardFiles, useThumbnails } from "./Board";
 import { useText } from "./i18n";
 import { keyOf, type DocumentItem, type Scope, type TrashEntry } from "./types";

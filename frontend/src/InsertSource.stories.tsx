@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within } from "storybook/test";
-import { InsertSource } from "./Drawing";
+import { renderSource, InsertSource } from "./drawings";
 import { csv } from "./fixtures";
 
 const meta = {
@@ -116,7 +116,6 @@ export const Rendering: Story = {
   },
 };
 
-import { renderSource } from "./renderSource";
 export const LocalPreviews: Story = {
   args: {
     format: "CSV",

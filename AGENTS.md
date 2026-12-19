@@ -49,6 +49,8 @@ Commit completed changes in small, independently reviewed chunks.
 
 ## Canvas notes
 
+Maintain drawing extensions in the internal TypeScript module `frontend/src/drawings/`. Import them through its `index.ts` public API. Keep Excalidraw element operations and local rendering there. The application supplies authorized documents, navigation, session handling, uploads and persistence through containers. Keep upstream Excalidraw unmodified.
+
 - Use the `@excalidraw/excalidraw` React package for the canvas editor. Develop the production editor view in Storybook first and bundle its runtime assets, including fonts, in the Rust binary.
 - Persist the native Excalidraw scene JSON and referenced image data in SQLite. Preserve element IDs, bindings and layout across edits. Verify that a saved canvas reopens with editable text, connected shapes and pasted images.
 - Search notes by title and Markdown body. Search drawings by title only. Derive a machine-readable view for MCP reads from the saved scene. Include visible text, element IDs, groups, explicit connections and image references. Distinguish bound arrows from elements that merely appear close together. Test that edits update the derived view.

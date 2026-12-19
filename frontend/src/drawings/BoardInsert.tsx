@@ -13,7 +13,7 @@ import type {
 import { InsertSource, type Format } from "./Drawing";
 import { renderSource } from "./renderSource";
 import { selectedSource, placeInsert } from "./scene";
-import { useText } from "./i18n";
+import { useText } from "../i18n";
 
 export function BoardInsert({
   api,

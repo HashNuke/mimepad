@@ -1,14 +1,14 @@
 import styles from "./Drawing.module.css";
-import { useText } from "./i18n";
+import { useText } from "../i18n";
 import { Plus } from "lucide-react";
-import { Skeleton, SaveStatus } from "./Controls";
-import type { SaveState } from "./types";
+import { Skeleton, SaveStatus } from "../Controls";
+import type { SaveState } from "../types";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import type { ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useRef, type ReactNode, useState } from "react";
 import { parseTable } from "./render";
-import { Modal } from "./Controls";
+import { Modal } from "../Controls";
 export function Drawing({
   initialData,
   theme,

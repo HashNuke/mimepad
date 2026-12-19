@@ -9,7 +9,7 @@ await build({
     emptyOutDir: true,
     minify: "esbuild",
     lib: {
-      entry: "src/plantFrame.ts",
+      entry: "src/drawings/plantFrame.ts",
       name: "PlantFrame",
       formats: ["iife"],
       fileName: () => "frame.js",

@@ -3,13 +3,13 @@ import { useIntl } from "react-intl";
 import { useText } from "./i18n";
 import { Settings } from "./Settings";
 import { useEffect, useRef, useState } from "react";
-import { BoardInsert } from "./BoardInsert";
+
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import { Library } from "./Library";
 import { SaveStatus } from "./Controls";
 import { Note, CompareVersions } from "./Note";
-import { Drawing, DrawingTools } from "./Drawing";
+import { BoardInsert, Drawing, DrawingTools } from "./drawings";
 import { SignIn } from "./SignIn";
 
 import {

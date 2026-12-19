@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Drawing } from "./Drawing";
+import { Drawing } from "./drawings";
 import { diagram } from "./scene.fixture";
 const meta = {
   title: "MimePad/Drawings/Board",

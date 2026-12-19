@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { packScene } from "../src/scene.ts";
+import { packScene } from "../src/drawings/scene.ts";
 test("retain active mappings across moves, omit file bytes and unused references", async () => {
   const image = { id: "img", type: "image", fileId: "f1", x: 12 };
   let calls = 0;
@@ -27,7 +27,7 @@ test("retain active mappings across moves, omit file bytes and unused references
 });
 
 test("linked cards refresh only from matching active notes without mutating saved text", async () => {
-  const { refreshCards, drawingIds } = await import("../src/scene.ts");
+  const { refreshCards, drawingIds } = await import("../src/drawings/scene.ts");
   const card = {
     type: "text",
     link: "/notes/4",
@@ -53,7 +53,7 @@ test("linked cards refresh only from matching active notes without mutating save
 });
 
 test("update only a single selected source image, never arbitrary shapes", async () => {
-  const { selectedSource } = await import("../src/scene.ts");
+  const { selectedSource } = await import("../src/drawings/scene.ts");
   const image = {
     id: "source",
     type: "image",
@@ -75,7 +75,7 @@ test("update only a single selected source image, never arbitrary shapes", async
 });
 
 test("place diagrams near viewport center without covering earlier inserts", async () => {
-  const { placeInsert } = await import("../src/scene.ts");
+  const { placeInsert } = await import("../src/drawings/scene.ts");
   const rect = { x: 10, y: 15, width: 80, height: 70 };
   assert.deepEqual(placeInsert(50, 50, 80, 70, []), { x: 10, y: 15 });
   assert.ok(placeInsert(50, 50, 80, 70, [rect]).x >= 90);
