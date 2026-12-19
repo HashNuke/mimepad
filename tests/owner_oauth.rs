@@ -494,3 +494,84 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn notebook_browser_sessions() -> Result<()> {
+    laravel_core::tls::install_crypto_provider();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+    fs::create_dir_all(&root)?;
+    let dir = tempfile::tempdir_in(root)?;
+    let socket = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let addr = socket.local_addr()?;
+    let origin = format!("http://{addr}");
+    let config = dir.path().join("config.toml");
+    let data = dir.path().join("data");
+    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
+    let salt = SaltString::encode_b64(b"browser-test-salt").unwrap();
+    let hash = Argon2::default()
+        .hash_password(OWNER.as_bytes(), &salt)
+        .unwrap();
+    fs::write(
+        &config,
+        format!(
+            "listen='{addr}'\nrepository_path={data:?}\nbase_url='{origin}'\n[oauth]\nowner_password_hash='{hash}'\n"
+        ),
+    )?;
+    drop(socket);
+    let _server = start(&config)?;
+    let client = Client::new();
+    let session = format!("{origin}/api/session");
+    let profile = || client.get(&session);
+    let credentials = json!({"username":"owner","password":OWNER});
+    assert_eq!(profile().send().await?.status(), 401);
+    assert_eq!(
+        client
+            .post(&session)
+            .json(&credentials)
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    let login = client
+        .post(&session)
+        .header("Origin", &origin)
+        .json(&credentials)
+        .send()
+        .await?;
+    assert_eq!(login.status(), 200);
+    let cookie = login.headers()["set-cookie"].to_str()?.to_owned();
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    let cookie = cookie.split(';').next().unwrap();
+    let current = || profile().header("Cookie", cookie);
+    assert_eq!(
+        current().send().await?.json::<Value>().await?["username"],
+        "owner"
+    );
+    let db = Connection::open(data.join("mimepad.sqlite3"))?;
+    db.execute("UPDATE browser_sessions SET expires=unixepoch()-1", [])?;
+    assert_eq!(current().send().await?.status(), 401);
+    db.execute("UPDATE browser_sessions SET expires=unixepoch()+100", [])?;
+    assert_eq!(current().send().await?.status(), 200);
+    let logout = || client.delete(&session).header("Cookie", cookie);
+    assert_eq!(logout().send().await?.status(), 403);
+    assert_eq!(
+        logout().header("Origin", &origin).send().await?.status(),
+        204
+    );
+    assert_eq!(current().send().await?.status(), 401);
+    let relogin = client
+        .post(&session)
+        .header("Origin", &origin)
+        .json(&credentials)
+        .send()
+        .await?;
+    assert_eq!(relogin.status(), 200);
+    db.execute("UPDATE users SET password_hash=NULL WHERE id=1", [])?;
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM browser_sessions", [], |row| row
+            .get::<_, i64>(0))?,
+        0
+    );
+    Ok(())
+}

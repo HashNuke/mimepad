@@ -1,0 +1,137 @@
+mod repository;
+mod service;
+
+use crate::{issuer::hash, notes::Repository};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Request, State},
+    http::{HeaderMap, StatusCode, header},
+    middleware::{self, Next},
+    response::{IntoResponse, Response},
+    routing::get,
+};
+use serde::Deserialize;
+use service::Sessions;
+use std::sync::Arc;
+
+#[derive(Clone)]
+struct Web {
+    sessions: Sessions,
+    origin: String,
+    host: String,
+    secure: bool,
+}
+
+type Http<T> = Result<T, StatusCode>;
+
+pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Router {
+    let web = Web {
+        sessions: Sessions::new(repo, enabled),
+        origin: resource.origin().ascii_serialization(),
+        host: resource[url::Position::BeforeHost..url::Position::AfterPort].to_owned(),
+        secure: resource.scheme() == "https",
+    };
+    Router::new()
+        .route("/api/session", get(profile).post(login).delete(logout))
+        .layer(DefaultBodyLimit::max(16384))
+        .layer(middleware::from_fn_with_state(web.clone(), protect))
+        .with_state(web)
+}
+
+async fn protect(State(web): State<Web>, req: Request, next: Next) -> Http<Response> {
+    let headers = req.headers();
+    if headers.get(header::HOST).and_then(|v| v.to_str().ok()) != Some(web.host.as_str())
+        || (req.method() != "GET"
+            && headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+                != Some(web.origin.as_str()))
+    {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let mut response = next.run(req).await;
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
+    response
+        .headers_mut()
+        .insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    Ok(response)
+}
+
+impl Web {
+    fn cookie_name(&self) -> &'static str {
+        if self.secure {
+            "__Host-mimepad"
+        } else {
+            "mimepad"
+        }
+    }
+    fn cookie(&self, token: &str, age: u32) -> String {
+        format!(
+            "{}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}{}",
+            self.cookie_name(),
+            if self.secure { "; Secure" } else { "" }
+        )
+    }
+    fn digest(&self, h: &HeaderMap) -> Http<String> {
+        h.get_all(header::COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|s| s.split(';'))
+            .filter_map(|pair| pair.trim().split_once('='))
+            .find(|(k, _)| *k == self.cookie_name())
+            .map(|(_, value)| hash(value))
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+    async fn user(&self, h: &HeaderMap) -> Http<(i64, String, Option<String>)> {
+        let digest = self.digest(h)?;
+        let sessions = self.sessions.clone();
+        blocking(move || sessions.current(&digest))
+            .await?
+            .ok_or(StatusCode::UNAUTHORIZED)
+    }
+}
+
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> Http<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Login {
+    username: String,
+    password: String,
+}
+async fn login(State(web): State<Web>, Json(data): Json<Login>) -> Http<Response> {
+    let token = web
+        .sessions
+        .login(data.username, data.password)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    Ok((
+        [(header::SET_COOKIE, web.cookie(&token, 86400))],
+        Json(serde_json::json!({"ok":true})),
+    )
+        .into_response())
+}
+async fn profile(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
+    let (_, username, zone) = web.user(&h).await?;
+    Ok(Json(
+        serde_json::json!({"username":username,"timeZone":zone}),
+    ))
+}
+async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {
+    let digest = web.digest(&h)?;
+    let sessions = web.sessions.clone();
+    blocking(move || sessions.logout(&digest)).await?;
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, web.cookie("", 0))],
+    )
+        .into_response())
+}

@@ -220,7 +220,7 @@ Include an absolute `url` alongside existing IDs and metadata in MCP create, rea
 
 ## Delivery and access
 
-Serve the app at `/` alongside `/mcp` on the existing Axum listener. Preserve OAuth discovery and existing issuer configurations. Require authenticated access to documents, search and attachments. A copied attachment URL alone grants no access.
+Serve the app at `/` alongside `/mcp` on the existing Axum listener. Preserve OAuth discovery and existing issuer configurations. Require authenticated access to documents, search and attachments. A copied attachment URL alone grants no access. Browser sign-in uses local accounts. External introspection deployments retain MCP access and have no browser password login.
 
 Follow the [Storybook-first workflow](../../AGENTS.md#storybook-first-frontend-development) for the production views. Bundle the compiled app, Excalidraw assets and fonts in the Rust binary for both Cargo installs and release downloads. Running MimePad needs no Node.js, Storybook server, frontend checkout or CDN.
 

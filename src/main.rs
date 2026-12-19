@@ -9,6 +9,7 @@ mod password;
 mod patch;
 mod search;
 mod tools;
+mod web;
 
 use anyhow::{Context, Result};
 use axum::{Extension, Router, middleware};
@@ -113,6 +114,7 @@ async fn main() -> Result<()> {
         return password::prompt(&repo, &name, create);
     }
     let repo = Arc::new(repo);
+    let browser = web::router(repo.clone(), &resource, !oauth.external());
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
     let listener = tokio::net::TcpListener::bind(
         config
@@ -156,6 +158,6 @@ async fn main() -> Result<()> {
         .layer(Extension(guard))
         .layer(Extension(protocol));
     eprintln!("MimePad listening on {}", local_address);
-    axum::serve(listener, app).await?;
+    axum::serve(listener, browser.fallback_service(app)).await?;
     Ok(())
 }
