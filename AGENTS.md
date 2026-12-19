@@ -6,6 +6,11 @@ MimePad is a Laravel Rust MCP server for notes. Store Markdown text in SQLite. T
 
 Commit completed project changes as part of each task.
 
+## Testing and review
+
+- Follow test-driven development for features and fixes. Start with a focused test that fails for the intended reason. Make it pass, refactor and rerun the relevant suites. Use Storybook interaction tests for UI behavior.
+- Before committing, have Astra review the changes at xhigh reasoning effort. Address findings, rerun affected checks and request another review for material revisions. Report any unavailable review or unresolved finding explicitly.
+
 ## Storybook-first frontend development
 
 - Build every frontend component and assembled page in Storybook first. Use one project-wide catalogue as the UI source of truth across milestones. Keep the design system, shared controls, feature components and pages together.

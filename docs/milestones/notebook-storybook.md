@@ -1,6 +1,6 @@
 # Notebook design review
 
-**Awaiting design approval.** This is the first Storybook catalogue for the [notebook milestone](notebook-and-canvases.md). Use the [implementation checklist and checkpoints](notebook-and-canvases.md#implementation-tasks-and-checkpoints) to track delivery and record design approval. This page describes the interactive preview.
+**Approved for integration at `3c7a365`.** This is the first Storybook catalogue for the [notebook milestone](notebook-and-canvases.md). Use the [implementation checklist and checkpoints](notebook-and-canvases.md#implementation-tasks-and-checkpoints) to track delivery and record design approval. This page describes the interactive preview.
 
 Start Storybook locally from the repository root.
 

@@ -1,6 +1,6 @@
 # Milestone: Markdown notebook and Excalidraw canvases
 
-**Design review pending.** [Browse the Storybook designs and interaction checks](notebook-storybook.md). Record the approved scope and revision here before integration.
+**Design approved for integration at `3c7a365`.** [Browse the Storybook designs and interaction checks](notebook-storybook.md). The user approved the current notebook designs, including the revised sign-in states, on 2026-12-19.
 
 **Proposed scope.** Open MimePad in a browser to read and edit the same Markdown notes that assistants use through MCP. Choose **New note** to write Markdown or **New drawing** to arrange text, images, drawings and links to notes on an infinite board. All document types live in the existing flat folders and appear together in browser search.
 
@@ -24,7 +24,7 @@ Use this checklist to track production delivery. The sections below specify the 
 - [ ] Review desktop and phone layouts in light and dark themes, English and Spanish. Check keyboard navigation, visible focus, contrast, long text, touch controls, dialogs and reduced motion. Verify loading, refreshing, validation, empty, error, retry, disabled and read-only states.
 - [ ] From `frontend/`, run `npm run storybook`, `npm run typecheck` and `npm run build-storybook`. Exercise interactions in Chromium with `agent-browser` and share the [story links](notebook-storybook.md#all-stories).
 
-**Checkpoint 0.** Approval is pending. Record explicit user approval, revision, scope and any exceptions here before integrating the views, API or migrations. Return material design changes for review.
+**Checkpoint 0.** The user approved the full catalogue at `3c7a365` for integration. This covers presentation and interactions only. Return material design changes for review.
 
 ### 1. Private storage and API foundations
 
