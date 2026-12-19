@@ -20,9 +20,20 @@ mimepad --config ./mimepad.toml
 
 See the [sample configuration](../config.example.toml) for a server behind an HTTPS reverse proxy. Set `base_url` to the public origin without a path. The MCP URL is that origin plus `/mcp`. Existing configurations with only `oauth.resource` still work. If both settings are present they must agree. The `listen` address remains independent.
 
+### Browser notebook
+
+Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
+
+- Open the account menu and choose **Settings** to change the time zone. Search checks note titles and Markdown bodies, plus drawing titles.
+- Type directly into a note or switch to source. Images pasted or selected in the editor are stored in SQLite. PNG, JPEG, WebP and GIF uploads are limited to 8 MiB each and must pass decoder size checks.
+- To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the owning account.
+- Moving a folder to Trash includes its contents. Restore it within 30 days. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
+
+For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `frontend/` before building with Cargo. Repeat after changing the lockfile. The build script bundles the UI. Before packaging, run `npm run build` in `frontend/` so that the archive includes current assets. Packaged builds use those assets directly.
+
 ### Accounts and upgrades
 
-Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 7 to version 8 using compiled Laravel migrations. Existing folders, notes and grants belong to `owner`. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 8 to version 9 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Version 8 installations retain their existing account ownership. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 

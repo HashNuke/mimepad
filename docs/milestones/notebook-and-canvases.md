@@ -8,9 +8,11 @@
 
 Use this checklist to track production delivery. The sections below specify the storage, editor and MCP contracts. The [Storybook catalogue](notebook-storybook.md#all-stories) is the visual reference. For production tasks, check off each item once its behavior works in the running app and its tests pass. Record the revision and verification evidence at each checkpoint.
 
-**Current state.** The [Laravel Rust milestone](laravel-rust.md) supplies private notebooks, authentication, migrations, Markdown tools and base URL configuration. The Storybook preview at `4451102` uses temporary data. Its 70 stories passed a Chromium run, type checking and the Storybook build. Saving, permissions and account changes are simulated. The CSV preview uses entered data. MathML, Mermaid and PlantUML use sample output. Linked note previews and board thumbnails still need live data.
+**Browser integration.** The app at `9b27533` includes the signed-in workspace, Markdown editing, image uploads, editable boards and linked previews. The [updated insert dialog](notebook-storybook.md#drawings--components--insertsource) at `f1a54ae` is awaiting design approval. Production rendering for stage 7 remains open.
 
-**Integration progress.** The server now has a v9 upgrade path (`ea31e22`), local browser sessions (`6650b28`), owner-scoped library commands and revision checks (`ff94d68`), Trash recovery and expiry (`baee7ef`), validated image delivery (`bcb1eb5`) and reference tracking (`4529a16`). Existing HTTP and SQLite tests cover these paths. Browser integration and end-to-end checkpoint verification are tracked separately.
+**Integration progress.** The server now has a v9 upgrade path (`ea31e22`), local browser sessions (`6650b28`), owner-scoped library commands and revision checks (`ff94d68`), Trash recovery and expiry (`baee7ef`), validated image delivery (`bcb1eb5`) and reference tracking (`4529a16`). Existing HTTP and SQLite tests cover these paths. Drawing tools landed in `73794c9`. All 16 Rust tests passed, including upgrade, ownership, revision, OAuth and MCP checks. All nine frontend tests passed. Rust formatting and Clippy with warnings denied passed.
+
+**Browser evidence at `9b27533`.** Chromium verified sign-in, a time-zone change, a Markdown note, a pasted PNG and a CSV board across reloads. Built an extracted Cargo package offline and ran it with an empty executable search path against a restored SQLite backup. On a phone viewport the note loaded its image and drawing thumbnail, which opened the board. On desktop, checked sign-out, a direct drawing link through login, body and drawing-title hits, and misses for folder names and scene text. With search filtered, deleting the folder counted both documents. Trash showed one group and 30 days remaining. Permanent deletion focused Cancel, Escape returned to Trash, and restoring the folder survived reload. In two tabs, a concurrent edit opened the comparison dialog. **Keep my draft** preserved the local change across reload. The package measured 15.9 MiB compressed with all local fonts. Release publication and the remaining acceptance checks are pending.
 
 **Order.** Complete 0–3 first. Develop the editor in 4 alongside the upload API in 5. Connect uploads to the editor before starting 6. Stage 7 uses the board from 6. Stage 8 can start after 6 while renderer work continues. Finish 9 after both 7 and 8.
 
@@ -31,15 +33,15 @@ Use this checklist to track production delivery. The sections below specify the 
 ### 1. Private storage and API foundations
 
 - [x] Add forward-only Laravel migrations in `database/migrations/`. Keep the v7 bootstrap intact. Cover [documents and attachments](#sqlite-storage-and-attachments), folder colors, favorites, automatic titles, revisions, user preferences and [Trash](#trash-and-retention). Advance SQLite compatibility when older binaries could misinterpret new data.
-- [ ] Scope every operation to the authenticated user. Keep IDs stable across edits, moves, Trash and restore. Authorize related documents, folder destinations, image references and linked notes as well as direct reads. Preserve public integer IDs and distinguish a note from a drawing with the same ID.
-- [ ] Use thin HTTP and MCP controllers, shared application services for policy and transactions, and owner-scoped repositories for persistence. Preserve existing Markdown tools and folder behavior. Define revision checks, validation failures, access rules and the [absolute links](#base-url-and-mcp-links) returned by each tool.
+- [x] Scope every operation to the authenticated user. Keep IDs stable across edits, moves, Trash and restore. Authorize related documents, folder destinations, image references and linked notes as well as direct reads. Preserve public integer IDs and distinguish a note from a drawing with the same ID.
+- [x] Use thin HTTP and MCP controllers, shared application services for policy and transactions, and owner-scoped repositories for persistence. Preserve existing Markdown tools and folder behavior. Define revision checks, validation failures, access rules and the [absolute links](#base-url-and-mcp-links) returned by each tool.
 
 **Checkpoint 1.** Test fresh installation, upgrades from supported databases and repeated startup in disposable repositories under `tmp/`. Compare existing Markdown bytes, IDs, folders, timestamps and ownership. Verify two users can have identically named folders without sharing data. Run existing OAuth and MCP regression tests.
 
 ### 2. Sign-in, settings and responsive workspace
 
-- [ ] Connect the React and TypeScript views to the authenticated app. Implement sign-in, pending and rejected sign-in, session expiry, and sign-out. Place left-aligned **Settings** and **Sign out** in the account menu.
-- [ ] Save each user's time zone from the searchable Settings picker. Support city, region and offset searches, local time, no matches, saving and retry. Apply the saved zone to timestamps and date groups without changing stored instants.
+- [x] Connect the React and TypeScript views to the authenticated app. Implement sign-in, pending and rejected sign-in, session expiry, and sign-out. Place left-aligned **Settings** and **Sign out** in the account menu.
+- [x] Save each user's time zone from the searchable Settings picker. Support city, region and offset searches, local time, no matches, saving and retry. Apply the saved zone to timestamps and date groups without changing stored instants.
 - [ ] Use shared controls, theme tokens, CSS Modules for layouts and animations, and the existing fonts. Localize strings, counts, dates and errors with React Intl from the first revision. Support English and Spanish, light by default and dark throughout.
 - [ ] Build the folder sidebar, document list and editor panes. Support collapsing the sidebar, expanding the editor, phone navigation and Back. Preserve the active document and draft while switching layouts. Open stable note and drawing URLs directly after authentication.
 - [ ] Use matching skeletons for async loads and keep existing content visible during refresh. Announce loading and errors, prevent duplicate submissions, preserve input on failure and clear pending states on completion or cancellation.
@@ -51,7 +53,7 @@ Use this checklist to track production delivery. The sections below specify the 
 - [ ] Provide **All documents**, **Notes**, **Drawings**, **Favorites** and flat folders. Show document type, title, preview, folder and date. Sort by recently edited or title. Distinguish an empty folder, no selection, a failed load and no search results.
 - [ ] Open the targeted row's menu by right-click, Shift+F10, the context menu key or the ellipsis. Support open, favorite or unfavorite, rename, move, duplicate and move to Trash. A duplicate gets a new ID and independent editable content. Respect read-only access.
 - [ ] Create and rename folders, choose one of six theme colors and create notes or drawings directly inside a folder. Validate invalid and duplicate names. Preserve contents and color when renaming. Wire deletion in stage 8 once recovery is available.
-- [ ] Focus search with Ctrl+K or ⌘K. Search across active documents, matching note titles and full Markdown bodies, and drawing titles only. Ignore folder names, drawing descriptions and scene text. Show matching body text with the match highlighted. Show **No results** with the query, search scope and **Clear search** when nothing matches. Clearing restores the previous scope.
+- [x] Focus search with Ctrl+K or ⌘K. Search across active documents, matching note titles and full Markdown bodies, and drawing titles only. Ignore folder names, drawing descriptions and scene text. Show matching body text with the match highlighted. Show **No results** with the query, search scope and **Clear search** when nothing matches. Clearing restores the previous scope.
 
 **Checkpoint 3.** Test actions on a row other than the open document. Reload to verify changes. Check a title-only hit, body-only hit, drawing title, drawing-only text, folder-only text and a miss. Verify note and folder actions here. Repeat with saved drawings after stage 6 and trashed documents after stage 8.
 
@@ -77,7 +79,7 @@ Use this checklist to track production delivery. The sections below specify the 
 
 - [ ] Connect the [Excalidraw editor](#canvas-experience) to native scene storage and attachment mappings. Restore editable elements, groups, bindings, images and persistent settings after reopening. Handle read-only access, autosave, retry and conflicts.
 - [ ] Drag a note onto a board, open the linked original and refresh its preview after edits. Show live drawing thumbnails in notes. Removing a card leaves the original note intact.
-- [ ] Implement `create_drawing`, `read_drawing`, `edit_drawing` and `search_drawings`. Support [compact and structured reads](#machine-readable-canvases), stable element IDs, targeted edits, title-only search and absolute links. Keep Markdown tools specific to notes.
+- [x] Implement `create_drawing`, `read_drawing`, `edit_drawing` and `search_drawings`. Support [compact and structured reads](#machine-readable-canvases), stable element IDs, targeted edits, title-only search and absolute links. Keep Markdown tools specific to notes.
 
 **Checkpoint 6.** Create a board in the browser, edit it through MCP and reopen it after restart. Verify bound and unbound arrows, editable text, linked notes and images. Confirm the search results change with the title. Remove one of two shared image references and verify the other still loads.
 
@@ -92,8 +94,8 @@ Use this checklist to track production delivery. The sections below specify the 
 
 ### 8. Trash, recovery and scheduled deletion
 
-- [ ] Pin Trash above the account menu while collections and folders scroll. Show the empty state, one count per deleted group or individual document, original folder or contents, and time remaining.
-- [ ] Confirm moving an individual document or an entire folder to Trash. For a populated folder, count all affected notes and drawings even when the list is filtered. Explain the 30-day window and how to move items out first.
+- [x] Pin Trash above the account menu while collections and folders scroll. Show the empty state, one count per deleted group or individual document, original folder or contents, and time remaining.
+- [x] Confirm moving an individual document or an entire folder to Trash. For a populated folder, count all affected notes and drawings even when the list is filtered. Explain the 30-day window and how to move items out first.
 - [ ] Restore folders with their colors and documents. Add a numeric suffix if the folder name is occupied. Recreate a missing original folder when restoring a single document. Require a separate permanent-delete confirmation. Focus Cancel and let Escape return to Trash.
 - [x] Implement the [retention job](#trash-and-retention) and enforce expiry on reads and restores. Keep shared attachments available to surviving documents.
 
