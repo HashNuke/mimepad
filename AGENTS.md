@@ -6,6 +6,24 @@ MimePad is a Rust MCP server for notes. Store Markdown text in SQLite. The publi
 
 Commit completed project changes as part of each task.
 
+## Storybook-first frontend development
+
+- Build every frontend component and assembled page in Storybook first. Before changing the UI, review existing stories and identify the components, pages, states and user flows the change affects. Complete the views and interaction checks in Storybook before wiring them into the app.
+- Keep one catalogue for shared controls, feature components and pages. Use `MimePad/shared/<Component>`, `MimePad/<Feature>/components/<Component>` and `MimePad/<Feature>/<Page>` for story titles.
+- Maintain one canonical `*.stories.tsx` file per component or page. Preserve story IDs, reuse typed fixtures and add stories for distinct states. Use toolbar controls for themes and viewports. Extend existing components with reusable variants and review affected pages when shared controls change.
+
+### Presentational views and containers
+
+- Import the same production views into Storybook and the app. Compose pages from shared and feature views. Keep markup, styling and local interaction state in the views. Give each view typed display props and callbacks for user actions.
+- Keep data fetching, persistence, navigation, permissions and business rules in app containers. For example, a note editor receives Markdown and an `onSave` callback. Its container loads the note by `note_id`, saves edits and passes saving or conflict states back to the view.
+- Limit stories to fixtures, callbacks, decorators and interaction checks. Never duplicate production markup or styles in stories, build parallel mock screens or require a running MimePad server to render a story.
+
+### Review and verification
+
+- Cover applicable loading, empty, populated, error, validation, disabled and permission states. Exercise important transitions such as filtering notes, saving edits and retrying a failed save. Check that entered text survives failures and pending actions cannot be submitted twice.
+- Run Storybook and its static build. Inspect affected stories in a browser on phone and desktop layouts in light and dark themes. Check keyboard navigation, visible focus, contrast, long content, overlays and accessible feedback for pending actions.
+- Share links to affected stories and obtain design approval before integrating the views. Return material visual changes for review. After integration, verify the same flows in the running app with real data from a disposable test repository. Report any checks that could not run.
+
 ## Configuration and storage
 
 Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Otherwise use `$HOME/.config/mimepad/config.toml` on both Linux and macOS. The `repository_path` setting names the data directory and defaults to `$HOME/.mimepad` for new installations. Initialize an empty `mimepad.sqlite3` there from `src/schema.sql`. Use SQLite exclusively for notes. Keep notes and OAuth credentials in separate tables. Run tests against disposable directories under the project's gitignored `tmp/`.
