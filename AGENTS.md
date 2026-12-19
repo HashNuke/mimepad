@@ -4,7 +4,7 @@ MimePad is a Laravel Rust MCP server for notes. Store Markdown text in SQLite. T
 
 ## Git workflow
 
-Commit completed project changes as part of each task.
+Commit completed changes in small, independently reviewed chunks.
 
 ## Testing and review
 
@@ -60,6 +60,11 @@ Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Oth
 ## Authorization
 
 Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization accepts public HTTPS client ID metadata documents, validates client identity and callback, and requires explicit user approval, S256 PKCE, and hashed opaque credentials. Store salted Argon2id hashes in SQLite. Import the old TOML owner hash on upgrade. Only the owner can authorize host agents. Existing deployments may use an external issuer with token introspection in single-owner mode. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
+
+## Secure implementation
+
+- Bind all runtime SQL values as parameters. Never splice input into SQL. Use static queries or select identifiers and sort directions from a closed set of trusted constants.
+- Verify ownership on every operation, including references and background jobs. Test cross-account isolation and literal handling of punctuation in stored and searched text. Keep credentials and document contents out of logs.
 
 ## Database migrations
 
