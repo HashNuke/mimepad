@@ -171,3 +171,47 @@ async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()>
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal() -> Result<()> {
+    use super::drawings::*;
+    let (_dir, repo) = fixture().await?;
+    let owner = Library(repo.for_user(1));
+    repo.for_user(2)
+        .create("private", None, "another user's note")?;
+    let folder = "Owner's 100%_notes";
+    let note = owner
+        .0
+        .create(folder, Some("A customer's order"), "updated body")?;
+    let id = note["note_id"].as_i64().unwrap();
+    let source = "Item,Quantity\nO'Reilly,001";
+    let created = create(
+        &owner.0,
+        serde_json::from_value(json!({
+            "folder":folder,"title":"Q1's plans","scene":{"elements":[
+                {"type":"text","id":"card","text":"old body","link":format!("/notes/{id}"),"customData":{"noteId":id}},
+                {"type":"text","id":"csv","text":"table","customData":{"format":"CSV","source":source}}
+            ]}
+        }))?,
+    )?;
+    let get = || {
+        read(
+            &owner.0,
+            Read {
+                drawing_id: created["drawing_id"].as_i64().unwrap(),
+                structured: false,
+            },
+        )
+    };
+    let view = get()?;
+    assert_eq!(view["elements"][1]["customData"]["source"], source);
+    assert_eq!(
+        view["elements"][0]["text"],
+        "A customer's order\nupdated body"
+    );
+    command(&owner, json!({"op":"trash","kind":"note","id":id}))?;
+    let hidden = get()?;
+    assert_eq!(hidden["elements"][0]["unavailable"], true);
+    assert!(hidden["elements"][0]["text"].is_null());
+    Ok(())
+}

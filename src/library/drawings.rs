@@ -122,7 +122,33 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
                 .and_then(|v| v.strip_prefix("/notes/"))
                 .and_then(|v| v.parse::<i64>().ok())
             {
-                if store.active_note(note)? {
+                let is_card =
+                    el["type"] == "text" && el["customData"]["noteId"].as_i64() == Some(note);
+                let active = if is_card {
+                    if let Some((title, content)) = store.card_preview(note)? {
+                        let excerpt = content
+                            .split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .chars()
+                            .take(60)
+                            .collect::<String>();
+                        item["text"] = json!(
+                            [title, excerpt]
+                                .into_iter()
+                                .filter(|v| !v.is_empty())
+                                .collect::<Vec<_>>()
+                                .join("\n")
+                        );
+                        true
+                    } else {
+                        item["text"] = Value::Null;
+                        false
+                    }
+                } else {
+                    store.active_note(note)?
+                };
+                if active {
                     item["note_id"] = json!(note);
                 } else {
                     item["link"] = Value::Null;

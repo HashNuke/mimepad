@@ -194,6 +194,13 @@ impl Store<'_> {
 }
 
 impl Store<'_> {
+    pub fn card_preview(&self, id: i64) -> Result<Option<(String, String)>> {
+        Ok(self.tx.query_row(
+            "SELECT title, substr(content,1,200) FROM notes WHERE user_id=? AND id=? AND trash_id IS NULL",
+            [self.user,id],|row|Ok((row.get(0)?,row.get(1)?)),
+        ).optional()?)
+    }
+
     pub fn active_note(&self, id: i64) -> Result<bool> {
         Ok(self.tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM notes WHERE user_id=? AND id=? AND trash_id IS NULL)",
