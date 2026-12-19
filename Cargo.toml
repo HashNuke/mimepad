@@ -1,4 +1,5 @@
 [package]
+include = ["/src/**", "/build.rs", "/database/migrations/**", "/frontend/dist/**", "/tests/**", "/README.md", "/LICENSE", "/NOTICE", "/config.example.toml", "/CHANGELOG.md"]
 name = "mimepad"
 version = "1.0.0"
 edition = "2024"

@@ -1,3 +1,4 @@
+mod assets;
 mod repository;
 mod service;
 
@@ -48,6 +49,7 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
         .route("/api/attachments/{id}", get(image))
         .layer(middleware::from_fn_with_state(web.clone(), protect))
         .with_state(web)
+        .merge(assets::routes())
 }
 
 async fn protect(State(web): State<Web>, req: Request, next: Next) -> Http<Response> {
@@ -92,6 +94,10 @@ impl Web {
             .filter_map(|pair| pair.trim().split_once('='))
             .find(|(k, _)| *k == self.cookie_name())
             .map(|(_, value)| hash(value))
+            .filter(|digest| {
+                h.get("x-mimepad-session")
+                    .is_none_or(|tag| tag.as_bytes() == hash(digest).as_bytes())
+            })
             .ok_or(StatusCode::UNAUTHORIZED)
     }
     async fn user(&self, h: &HeaderMap) -> Http<(i64, String, Option<String>)> {
@@ -134,7 +140,7 @@ async fn login(State(web): State<Web>, Json(data): Json<Login>) -> Http<Response
 async fn profile(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
     let (_, username, zone) = web.user(&h).await?;
     Ok(Json(
-        serde_json::json!({"username":username,"timeZone":zone}),
+        serde_json::json!({"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
     ))
 }
 async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {

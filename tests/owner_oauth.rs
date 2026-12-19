@@ -520,6 +520,37 @@ async fn notebook_browser_sessions() -> Result<()> {
     drop(socket);
     let _server = start(&config)?;
     let client = Client::new();
+    for path in ["/", "/notes/42", "/drawings/12"] {
+        let page = client
+            .get(format!("{origin}{path}"))
+            .send()
+            .await?
+            .error_for_status()?;
+        assert!(
+            page.headers()["content-security-policy"]
+                .to_str()?
+                .contains("default-src 'self'")
+        );
+        let html = page.text().await?;
+        assert!(html.contains("<title>MimePad</title>") && !html.contains("storybook"));
+        let script = html
+            .split("src=\"/assets/")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let asset = client
+            .get(format!("{origin}/assets/{script}"))
+            .send()
+            .await?
+            .error_for_status()?;
+        assert!(
+            asset.headers()["content-type"]
+                .to_str()?
+                .contains("javascript")
+        );
+    }
     let session = format!("{origin}/api/session");
     let profile = || client.get(&session);
     let credentials = json!({"username":"owner","password":OWNER});
@@ -547,6 +578,14 @@ async fn notebook_browser_sessions() -> Result<()> {
     assert_eq!(
         current().send().await?.json::<Value>().await?["username"],
         "owner"
+    );
+    assert_eq!(
+        current()
+            .header("X-Mimepad-Session", "previous-login")
+            .send()
+            .await?
+            .status(),
+        401
     );
     library_workflow(&client, &origin, cookie).await?;
     let db = Connection::open(data.join("mimepad.sqlite3"))?;

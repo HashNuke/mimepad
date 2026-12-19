@@ -5,3 +5,5 @@
 /frontend/storybook-static/
 /.impeccable/build/
 /.impeccable/review/
+
+/frontend/dist/
