@@ -15,9 +15,15 @@ export function Drawing({
   onChange,
   viewModeEnabled,
   excalidrawAPI,
+  onLinkOpen,
 }: Pick<
   ExcalidrawProps,
-  "initialData" | "theme" | "onChange" | "viewModeEnabled" | "excalidrawAPI"
+  | "initialData"
+  | "theme"
+  | "onChange"
+  | "viewModeEnabled"
+  | "excalidrawAPI"
+  | "onLinkOpen"
 >) {
   return (
     <div className="board">
@@ -27,6 +33,7 @@ export function Drawing({
         onChange={onChange}
         viewModeEnabled={viewModeEnabled}
         excalidrawAPI={excalidrawAPI}
+        onLinkOpen={onLinkOpen}
         UIOptions={{
           canvasActions: { loadScene: false, saveToActiveFile: false },
         }}

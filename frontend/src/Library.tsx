@@ -438,6 +438,14 @@ export function Library({
                     >
                       <button
                         className={styles.entry}
+                        draggable={d.kind === "note"}
+                        onDragStart={(event) => {
+                          if (d.kind === "note")
+                            event.dataTransfer.setData(
+                              "application/x-mimepad-note",
+                              String(d.id),
+                            );
+                        }}
                         aria-current={
                           !term && !!selected && keyOf(d) === keyOf(selected)
                         }
