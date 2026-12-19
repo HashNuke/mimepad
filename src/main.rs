@@ -3,6 +3,7 @@ mod auth;
 mod codex;
 mod init;
 mod issuer;
+mod library;
 mod notes;
 mod opencode;
 mod password;

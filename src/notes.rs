@@ -216,10 +216,10 @@ impl Notebook {
             .context("note does not exist")?;
         let updated = crate::patch::apply(&source, &hunks)?;
         tx.execute(
-            "UPDATE notes SET content=?1,
+            "UPDATE notes SET content=?1, revision=revision+1, title=CASE WHEN auto_title THEN ?4 ELSE title END,
              updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
              WHERE id=?2 AND user_id=?3 AND content<>?1",
-            params![updated, note_id, self.user_id],
+            params![updated, note_id, self.user_id,crate::library::first_line(&updated)],
         )?;
         tx.commit()?;
         Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
@@ -272,6 +272,31 @@ mod tests {
         let note = repo.for_user(2).read(77, 1, 1)?;
         assert_eq!(note["content"], "1\tbody\n");
         assert_eq!(note["updatedAt"], 22);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn mcp_edits_advance_browser_revision() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
+        fs::create_dir_all(&root)?;
+        let dir = tempfile::tempdir_in(root)?;
+        let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+            .await?
+            .0;
+        let owner = repo.for_user(1);
+        let id = owner.create("work", None, "before")?["note_id"]
+            .as_i64()
+            .unwrap();
+        repo.connect()?
+            .execute("UPDATE notes SET auto_title=1 WHERE id=?", [id])?;
+        owner.edit(id, "*** Begin Patch\n@@\n-before\n+after\n*** End Patch")?;
+        assert_eq!(owner.read(id, 1, 1)?["title"], "after");
+        assert_eq!(
+            repo.connect()?
+                .query_row("SELECT revision FROM notes WHERE id=?", [id], |r| r
+                    .get::<_, i64>(0))?,
+            2
+        );
         Ok(())
     }
 

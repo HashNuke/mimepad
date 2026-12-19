@@ -11,6 +11,7 @@ tower = { version = "0.5", features = ["util"] }
 # The programmatic Migrator is currently exposed by this Laravel component.
 laravel_database = { package = "laravel-rust-database", version = "=0.3.0", features = ["database-sqlite"] }
 laravel-rust = { version = "=0.3.0", default-features = false, features = ["database-sqlite"] }
+jiff = "0.2"
 anyhow = "1"
 axum = "0.8"
 reqwest = { version = "0.13.5", default-features = false, features = ["form", "json", "query", "rustls-no-provider"] }

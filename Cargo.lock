@@ -2433,6 +2433,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.3.4",
  "ignore",
+ "jiff 0.2.46",
  "laravel-rust",
  "laravel-rust-core",
  "laravel-rust-database",

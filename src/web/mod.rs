@@ -34,6 +34,12 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
     Router::new()
         .route("/api/session", get(profile).post(login).delete(logout))
         .layer(DefaultBodyLimit::max(16384))
+        .route(
+            "/api/library",
+            get(library)
+                .post(change)
+                .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
         .layer(middleware::from_fn_with_state(web.clone(), protect))
         .with_state(web)
 }
@@ -134,4 +140,30 @@ async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {
         [(header::SET_COOKIE, web.cookie("", 0))],
     )
         .into_response())
+}
+
+use crate::library::{Command, Conflict, Library};
+async fn library(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
+    let user = web.user(&h).await?.0;
+    let service = Library(web.sessions.repo.for_user(user));
+    blocking(move || service.snapshot()).await.map(Json)
+}
+async fn change(
+    State(web): State<Web>,
+    h: HeaderMap,
+    Json(command): Json<Command>,
+) -> Http<Json<serde_json::Value>> {
+    let user = web.user(&h).await?.0;
+    let service = Library(web.sessions.repo.for_user(user));
+    tokio::task::spawn_blocking(move || service.execute(command))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map(Json)
+        .map_err(|e| {
+            if e.is::<Conflict>() {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::BAD_REQUEST
+            }
+        })
 }

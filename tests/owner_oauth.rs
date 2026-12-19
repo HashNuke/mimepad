@@ -548,6 +548,7 @@ async fn notebook_browser_sessions() -> Result<()> {
         current().send().await?.json::<Value>().await?["username"],
         "owner"
     );
+    library_workflow(&client, &origin, cookie).await?;
     let db = Connection::open(data.join("mimepad.sqlite3"))?;
     db.execute("UPDATE browser_sessions SET expires=unixepoch()-1", [])?;
     assert_eq!(current().send().await?.status(), 401);
@@ -572,6 +573,102 @@ async fn notebook_browser_sessions() -> Result<()> {
         db.query_row("SELECT count(*) FROM browser_sessions", [], |row| row
             .get::<_, i64>(0))?,
         0
+    );
+    Ok(())
+}
+
+async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result<()> {
+    let api = format!("{origin}/api/library");
+    let get = || client.get(&api).header("Cookie", cookie);
+    let send = |body: Value| {
+        client
+            .post(&api)
+            .header("Origin", origin)
+            .header("Cookie", cookie)
+            .json(&body)
+    };
+    assert_eq!(client.get(&api).send().await?.status(), 401);
+    let empty = get()
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    assert_eq!(empty["documents"], json!([]));
+    let folder = "Alice's 100%_notes";
+    let title = "O'Reilly & friends";
+    let created = send(json!({"op":"create","kind":"note","folder":folder,"title":title}))
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let id = created["id"].as_i64().unwrap();
+    let save =
+        json!({"op":"save","kind":"note","id":id,"revision":1,"content":"# Hi\r\nuser_id\n"});
+    assert_eq!(send(save.clone()).send().await?.status(), 200);
+    assert_eq!(send(save).send().await?.status(), 409);
+    assert_eq!(
+        send(json!({"op":"star","kind":"note","id":id,"starred":true}))
+            .send()
+            .await?
+            .status(),
+        200
+    );
+    let snapshot = get().send().await?.json::<Value>().await?;
+    let doc = &snapshot["documents"][0];
+    assert_eq!(doc["folder"], folder);
+    assert_eq!(doc["content"], "# Hi\r\nuser_id\n");
+    assert_eq!(doc["title"], title);
+    assert_eq!(doc["starred"], true);
+    assert_eq!(doc["revision"], 2);
+    let unchanged =
+        send(json!({"op":"save","kind":"note","id":id,"revision":2,"content":doc["content"]}))
+            .send()
+            .await?
+            .json::<Value>()
+            .await?;
+    assert_eq!(unchanged["revision"], 2);
+    assert_eq!(
+        get().send().await?.json::<Value>().await?["documents"][0]["updated"],
+        doc["updated"]
+    );
+    for change in [
+        json!({"op":"folder","name":"Reading"}),
+        json!({"op":"color","folder":"Reading","color":"teal"}),
+        json!({"op":"move","kind":"note","id":id,"folder":"Reading"}),
+        json!({"op":"renameFolder","folder":"Reading","name":"Research"}),
+        json!({"op":"rename","kind":"note","id":id,"title":"Updated"}),
+        json!({"op":"duplicate","kind":"note","id":id,"title":"Copy"}),
+    ] {
+        send(change).send().await?.error_for_status()?;
+    }
+    let snapshot = get()
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let docs = snapshot["documents"].as_array().unwrap();
+    assert_eq!(docs.len(), 2);
+    assert_ne!(docs[0]["id"], docs[1]["id"]);
+    assert!(
+        docs.iter()
+            .all(|d| d["folder"] == "Research" && d["content"] == "# Hi\r\nuser_id\n")
+    );
+    assert_eq!(
+        send(json!({"op":"timeZone","zone":"Asia/Kolkata"}))
+            .send()
+            .await?
+            .status(),
+        200
+    );
+    assert_eq!(
+        send(json!({"op":"folder","name":folder,"user_id":2}))
+            .send()
+            .await?
+            .status(),
+        422
     );
     Ok(())
 }
