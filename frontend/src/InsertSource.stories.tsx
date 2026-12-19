@@ -1,0 +1,46 @@
+import type { Meta, StoryObj } from "@storybook/react-vite";
+import { fn } from "storybook/test";
+import { InsertSource } from "./Drawing";
+import { csv } from "./fixtures";
+
+const meta = {
+  title: "MimePad/Drawings/components/InsertSource",
+  component: InsertSource,
+  args: { onClose: fn(), onInsert: fn() },
+} satisfies Meta<typeof InsertSource>;
+export default meta;
+type Story = StoryObj<typeof meta>;
+export const Table: Story = { args: { format: "CSV", source: csv } };
+export const InvalidTable: Story = {
+  args: { format: "CSV", source: 'Item,Quantity\n"Soft pencil",2\nPaper,3,4' },
+};
+export const Empty: Story = { args: { format: "CSV", source: "" } };
+// Sample previews represent renderer outputs for known inputs only.
+const equation =
+  "<math><msup><mi>a</mi><mn>2</mn></msup><mo>+</mo><msup><mi>b</mi><mn>2</mn></msup><mo>=</mo><msup><mi>c</mi><mn>2</mn></msup></math>";
+const mermaid =
+  "flowchart LR\n  A[Local store] --> B[Sync queue]\n  B --> C[Remote API]";
+const plant =
+  "@startuml\nClient -> Server: Save\nServer --> Client: Saved\n@enduml";
+function sample(source: string, preview: string) {
+  return {
+    source,
+    renderPreview: (_: string, value: string) =>
+      value === source ? preview : null,
+  };
+}
+export const MathML: Story = {
+  args: { format: "MathML", ...sample(equation, "a² + b² = c²") },
+};
+export const Mermaid: Story = {
+  args: {
+    format: "Mermaid",
+    ...sample(mermaid, "Local store → Sync queue → Remote API"),
+  },
+};
+export const PlantUML: Story = {
+  args: {
+    format: "PlantUML",
+    ...sample(plant, "Client → Server (Save) · Server → Client (Saved)"),
+  },
+};

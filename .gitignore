@@ -1,2 +1,7 @@
 /target
 /tmp/
+
+/frontend/node_modules/
+/frontend/storybook-static/
+/.impeccable/build/
+/.impeccable/review/

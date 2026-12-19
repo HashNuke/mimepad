@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-19T11:34:45.759Z",
+  "title": "Design System: MimePad",
+  "extensions": {
+    "colorMeta": {
+      "bg": {
+        "displayName": "White paper",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0 0)",
+          "oklch(26% 0 0)",
+          "oklch(38% 0 0)",
+          "oklch(49% 0 0)",
+          "oklch(61% 0 0)",
+          "oklch(72% 0 0)",
+          "oklch(84% 0 0)",
+          "oklch(95% 0 0)"
+        ]
+      },
+      "rail": {
+        "displayName": "Cool gray",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.003 260)",
+          "oklch(26% 0.003 260)",
+          "oklch(38% 0.003 260)",
+          "oklch(49% 0.003 260)",
+          "oklch(61% 0.003 260)",
+          "oklch(72% 0.003 260)",
+          "oklch(84% 0.003 260)",
+          "oklch(95% 0.003 260)"
+        ]
+      },
+      "ink": {
+        "displayName": "Ink",
+        "role": "neutral",
+        "tonalRamp": [
+          "oklch(15% 0.017 274)",
+          "oklch(26% 0.017 274)",
+          "oklch(38% 0.017 274)",
+          "oklch(49% 0.017 274)",
+          "oklch(61% 0.017 274)",
+          "oklch(72% 0.017 274)",
+          "oklch(84% 0.017 274)",
+          "oklch(95% 0.017 274)"
+        ]
+      },
+      "accent": {
+        "displayName": "Violet",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.205 287)",
+          "oklch(26% 0.205 287)",
+          "oklch(38% 0.205 287)",
+          "oklch(49% 0.205 287)",
+          "oklch(61% 0.205 287)",
+          "oklch(72% 0.205 287)",
+          "oklch(84% 0.205 287)",
+          "oklch(95% 0.205 287)"
+        ]
+      },
+      "solid": {
+        "displayName": "Solid violet",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.219 287)",
+          "oklch(26% 0.219 287)",
+          "oklch(38% 0.219 287)",
+          "oklch(49% 0.219 287)",
+          "oklch(61% 0.219 287)",
+          "oklch(72% 0.219 287)",
+          "oklch(84% 0.219 287)",
+          "oklch(95% 0.219 287)"
+        ]
+      },
+      "select": {
+        "displayName": "Lilac",
+        "role": "primary",
+        "tonalRamp": [
+          "oklch(15% 0.035 295)",
+          "oklch(26% 0.035 295)",
+          "oklch(38% 0.035 295)",
+          "oklch(49% 0.035 295)",
+          "oklch(61% 0.035 295)",
+          "oklch(72% 0.035 295)",
+          "oklch(84% 0.035 295)",
+          "oklch(95% 0.035 295)"
+        ]
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "780px"
+      },
+      {
+        "name": "tablet",
+        "value": "1120px"
+      }
+    ],
+    "shadows": [
+      {
+        "name": "light",
+        "value": "0 10px 32px #14172e22",
+        "purpose": "Menus and floating panels"
+      },
+      {
+        "name": "dark",
+        "value": "0 12px 35px #08080b80",
+        "purpose": "Menus and floating panels"
+      }
+    ],
+    "motion": [
+      {
+        "name": "hover",
+        "value": "background 0.15s, color 0.15s",
+        "purpose": "Button feedback"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary action",
+      "kind": "button",
+      "refersTo": "primary",
+      "html": "<button class=\"ds-primary\">Sign in</button>",
+      "css": ".ds-primary{font:14px/1.5 \"Inter Variable\",sans-serif;letter-spacing:-.012em;color:#21232c;border:0;border-radius:7px;min-height:32px;padding:0 10px;background:transparent;cursor:pointer;transition:background .15s,color .15s;background:#6543da;color:white;font-weight:570;min-height:38px;}.ds-primary:hover{background:#5335bd}.ds-primary:focus-visible{outline:2px solid #6040cb;outline-offset:2px}"
+    },
+    {
+      "name": "Quiet action",
+      "kind": "button",
+      "refersTo": "button",
+      "html": "<button class=\"ds-button\">Cancel</button>",
+      "css": ".ds-button{font:14px/1.5 \"Inter Variable\",sans-serif;letter-spacing:-.012em;color:#21232c;border:0;border-radius:7px;min-height:32px;padding:0 10px;background:transparent;cursor:pointer;transition:background .15s,color .15s;}.ds-button:hover{background:#efeff5}.ds-button:focus-visible{outline:2px solid #6040cb;outline-offset:2px}"
+    },
+    {
+      "name": "Current folder",
+      "kind": "nav",
+      "refersTo": "folder",
+      "html": "<button class=\"ds-folder\" aria-current=\"true\">Research</button>",
+      "css": ".ds-folder{font:14px/1.5 \"Inter Variable\",sans-serif;letter-spacing:-.012em;color:#21232c;border:0;border-radius:7px;min-height:32px;padding:0 10px;background:transparent;cursor:pointer;transition:background .15s,color .15s;background:#eae5ff;color:#6040cb;font-weight:600;}.ds-folder:focus-visible{outline:2px solid #6040cb;outline-offset:2px}"
+    },
+    {
+      "name": "Text field",
+      "kind": "input",
+      "refersTo": "field",
+      "html": "<input class=\"ds-field\" aria-label=\"Username\" placeholder=\"Username\">",
+      "css": ".ds-field{font:14px/1.5 \"Inter Variable\",sans-serif;letter-spacing:-.012em;color:#21232c;border:1px solid #e5e6ed;background:#f7f8fa;padding:10px 12px;border-radius:7px;}.ds-field:focus-visible{outline:2px solid #6040cb;outline-offset:2px}"
+    },
+    {
+      "name": "Form panel",
+      "kind": "card",
+      "refersTo": "panel",
+      "html": "<div class=\"ds-panel\">Sign in</div>",
+      "css": ".ds-panel{font:14px/1.5 \"Inter Variable\",sans-serif;letter-spacing:-.012em;color:#21232c;background:#fff;border-radius:16px;padding:26px;box-shadow:0 10px 32px #14172e22;}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Technical Field Guide",
+    "overview": "MimePad pairs writing with annotated figures. Compact folder names and titles help readers scan the notebook before settling into a spacious column of text.\n\nThis snapshot describes the Storybook views in `frontend/src`. Design approval is pending.",
+    "keyCharacteristics": [
+      "Cool gray navigation and lilac selection",
+      "Serif paragraphs with sans-serif headings",
+      "Editable figures alongside the text they explain"
+    ],
+    "rules": [
+      {
+        "name": "Reading and editing.",
+        "body": "Use Source Serif 4 for paragraphs, Inter for navigation and headings, and monospace for Markdown source.",
+        "section": "typography"
+      },
+      {
+        "name": "Overlays.",
+        "body": "Keep reading panes flat. Use diffuse shadows for menus, dialogs and the sign-in panel.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do let long titles wrap on the reading page.",
+      "Do respect reduced motion when showing progress."
+    ],
+    "donts": [
+      "Don't rely on a change of hue alone to identify the current folder."
+    ]
+  }
+}

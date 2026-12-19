@@ -1,5 +1,7 @@
 # Milestone: Markdown notebook and Excalidraw canvases
 
+**Design review pending.** [Browse the Storybook designs and interaction checks](notebook-storybook.md). Record the approved scope and revision here before integration.
+
 **Proposed scope.** Open MimePad in a browser to read and edit the same Markdown notes that assistants use through MCP. Choose **New note** to write Markdown or **New drawing** to arrange text, images, drawings and links to notes on an infinite board. All document types live in the existing flat folders and appear together in browser search.
 
 ## Document types and proposed MCP tools
