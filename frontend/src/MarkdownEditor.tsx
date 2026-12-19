@@ -217,6 +217,7 @@ export function MarkdownEditor(props: EditorProps) {
       ],
     });
     editor.current = view;
+    if (!value.current) view.focus();
     return () => {
       pending.current = null;
       view.destroy();

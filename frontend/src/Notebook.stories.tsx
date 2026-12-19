@@ -187,6 +187,7 @@ export const FirstLineTitle: Story = {
     const editor = EditorView.findFromDOM(
       c.getByRole("textbox", { name: /Note body|Contenido de la nota/ }),
     )!;
+    await expect(editor.contentDOM).toHaveFocus();
     const body = "# Field notes\n\nObservations from the train.";
     editor.dispatch({ changes: { from: 0, insert: body } });
     const title = await c.findByDisplayValue("Field notes");
