@@ -1,26 +1,47 @@
-.login > div {
-  background: var(--bg);
-  color: var(--ink);
-  padding: 26px;
-  width: min(470px, 94%);
-  border: none;
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-}
 :global(.mp) .login {
   background: var(--rail);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   min-height: 100dvh;
+  padding: 16px;
 }
 .login > div {
-  width: min(380px, 94%);
-  padding: 32px;
+  background: var(--bg);
+  color: var(--ink);
+  padding: clamp(20px, 6vw, 32px);
+  padding-bottom: 16px;
+  width: min(380px, 100%);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
 }
 :global(.mp) .login h1 {
   font-size: 26px;
   margin-top: 28px;
 }
-:global(.mp) .login > div {
-  box-sizing: border-box;
+:global(.mp) .login :is(input, button) {
+  min-height: 44px;
+  min-width: 0;
+}
+:global(.mp) .login input {
+  font-size: 16px;
+}
+.actions {
+  display: grid;
+  gap: 12px;
+}
+:global(.mp) .actions button:disabled {
+  opacity: 1;
+  background: var(--solid);
+  color: white;
+  cursor: progress;
+}
+.feedback {
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.feedback[aria-hidden="true"] {
+  visibility: hidden;
 }

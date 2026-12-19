@@ -104,9 +104,12 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 
 ### Account / SignIn
 
+The card, heading, fields and submit button stay in place across all three states. Progress appears in the button. The translated error reserves its wrapped height below the button. The interaction check compares the actual element bounds after fonts load.
+
 - [Default](http://localhost:6006/?path=/story/mimepad-account-signin--default)
 - [Pending](http://localhost:6006/?path=/story/mimepad-account-signin--pending)
 - [Rejected](http://localhost:6006/?path=/story/mimepad-account-signin--rejected)
+- [Stable Layout](http://localhost:6006/?path=/story/mimepad-account-signin--stable-layout)
 
 ### Drawings / Board
 

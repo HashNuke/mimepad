@@ -1,6 +1,6 @@
 import styles from "./SignIn.module.css";
 import { useText } from "./i18n";
-import { Brand, Skeleton } from "./Controls";
+import { Brand } from "./Controls";
 export function SignIn({
   onSubmit,
   busy,
@@ -11,6 +11,7 @@ export function SignIn({
   error?: boolean;
 }) {
   const t = useText();
+  const rejected = error && !busy;
   return (
     <main className={styles.login}>
       <div>
@@ -41,12 +42,23 @@ export function SignIn({
               autoComplete="current-password"
             />
           </label>
-          {error && <span role="alert">{t("account.error")}</span>}
-          {busy && <Skeleton label={t("account.signing")} />}
-          <button disabled={busy} className="primary">
-            {busy ? t("account.signing") : t("account.signIn")}
-          </button>
+          <div className={styles.actions}>
+            <button disabled={busy} className="primary">
+              {busy ? t("account.signing") : t("account.signIn")}
+            </button>
+            {/* Keep the translated message in flow so its wrapped height is stable. */}
+            <span
+              className={styles.feedback}
+              role={rejected ? "alert" : undefined}
+              aria-hidden={!rejected}
+            >
+              {t("account.error")}
+            </span>
+          </div>
         </form>
+        <span className="sr" role="status">
+          {busy ? t("account.signing") : ""}
+        </span>
       </div>
     </main>
   );
