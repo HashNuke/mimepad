@@ -1,6 +1,7 @@
 import styles from "./Controls.module.css";
 import { useText } from "./i18n";
 import {
+  createContext,
   useEffect,
   useRef,
   type PropsWithChildren,
@@ -126,3 +127,5 @@ export function Skeleton({
     </div>
   );
 }
+
+export const DocumentActionSlot = createContext<HTMLElement | null>(null);

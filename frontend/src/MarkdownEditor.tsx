@@ -1,19 +1,30 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Menu } from "@base-ui/react/menu";
+import { createPortal } from "react-dom";
+import {
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Compartment, Transaction, type ChangeSet } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
+  CodeXml,
   Bold,
   Italic,
-  Heading2,
+  Heading,
+  ChevronDown,
+  Check,
   Code,
   List,
   ListChecks,
   Link2,
   ImagePlus,
 } from "lucide-react";
-import { IconButton } from "./Controls";
+import { IconButton, DocumentActionSlot, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import {
   livePreview,
@@ -25,9 +36,10 @@ import styles from "./MarkdownEditor.module.css";
 export interface EditorProps {
   source: string;
   onChange: (value: string) => void;
-  onImage: (file: File) => string;
+  onImage: (file: File) => string | Promise<string>;
   resolve: ResolveImage;
   initialSourceMode?: boolean;
+  toolbarEnd?: ReactNode;
   renderDocument?: (body: ReactNode) => ReactNode;
 }
 
@@ -55,6 +67,39 @@ function applyChanges(source: string, changes: ChangeSet) {
   });
   return output + source.slice(last);
 }
+function headingPrefix(text: string) {
+  return /^#{1,6}(?=\s|$)/.exec(text)?.[0] ?? "";
+}
+function changeHeading(view: EditorView, level: number) {
+  const { doc, selection } = view.state;
+  const { from, to } = selection.main;
+  const last = doc.lineAt(to > from ? to - 1 : to).number;
+  const changes = [];
+  for (let i = doc.lineAt(from).number; i <= last; i++) {
+    const line = doc.line(i);
+    if (line.length === 0 && from !== to) continue;
+    const old = headingPrefix(line.text);
+    const len =
+      old.length + Number(!!old && /[ \t]/.test(line.text[old.length] ?? ""));
+    changes.push({
+      from: line.from,
+      to: line.from + len,
+      insert: level ? "#".repeat(level) + " " : "",
+    });
+  }
+  const first = changes[0];
+  const cursor =
+    selection.main.empty && first && from <= first.to
+      ? { anchor: first.from + first.insert.length }
+      : undefined;
+  view.dispatch({
+    changes,
+    selection: cursor,
+    userEvent: "input",
+    scrollIntoView: true,
+  });
+  view.focus();
+}
 function format(view: EditorView, start: string, end = "") {
   const { from, to } = view.state.selection.main;
   const selected = view.state.sliceDoc(from, to);
@@ -69,23 +114,41 @@ function format(view: EditorView, start: string, end = "") {
   });
   view.focus();
 }
-function insertImage(
-  view: EditorView,
-  file: File,
-  onImage: EditorProps["onImage"],
-) {
-  const name = file.name.replace(/[\[\]\\\r\n]/g, " ");
-  view.dispatch(
-    view.state.replaceSelection("![" + name + "](" + onImage(file) + ")"),
-  );
-  view.focus();
-}
 export function MarkdownEditor(props: EditorProps) {
   const t = useText();
   const [raw, setRaw] = useState(!!props.initialSourceMode);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [level, setLevel] = useState(0);
   const host = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const editor = useRef<EditorView | null>(null);
+  const [upload, setUpload] = useState<"idle" | "pending" | "failed">("idle");
+  const pending = useRef<{ pos: number } | null>(null);
+  async function insertImage(view: EditorView, file: File) {
+    if (pending.current) return;
+    const request = { pos: view.state.selection.main.head };
+    pending.current = request;
+    setUpload("pending");
+    try {
+      const url = await current.current.onImage(file);
+      if (pending.current !== request) return;
+      const name = file.name.replace(/[\[\]\\\r\n]/g, " ");
+      const insert = "![" + name + "](" + url + ")";
+      const from = request.pos;
+      const cursor = view.state.selection.main.head;
+      view.dispatch({
+        changes: { from, insert },
+        selection:
+          cursor === from ? { anchor: from + insert.length } : undefined,
+        userEvent: "input",
+      });
+      setUpload("idle");
+    } catch {
+      if (pending.current === request) setUpload("failed");
+    } finally {
+      if (pending.current === request) pending.current = null;
+    }
+  }
   const mode = useRef(new Compartment());
   const current = useRef(props);
   const value = useRef(props.source);
@@ -125,7 +188,7 @@ export function MarkdownEditor(props: EditorProps) {
           paste(e, v) {
             const image = e.clipboardData?.files[0];
             if (!image?.type.startsWith("image/")) return false;
-            insertImage(v, image, current.current.onImage);
+            void insertImage(v, image);
             return true;
           },
         }),
@@ -135,6 +198,11 @@ export function MarkdownEditor(props: EditorProps) {
             update.transactions.some((tr) => tr.isUserEvent("external"))
           )
             return;
+          if (pending.current)
+            pending.current.pos = update.changes.mapPos(
+              pending.current.pos,
+              -1,
+            );
           value.current = value.current.includes("\r")
             ? applyChanges(value.current, update.changes)
             : update.state.doc.toString();
@@ -144,6 +212,7 @@ export function MarkdownEditor(props: EditorProps) {
     });
     editor.current = view;
     return () => {
+      pending.current = null;
       view.destroy();
       editor.current = null;
     };
@@ -151,6 +220,8 @@ export function MarkdownEditor(props: EditorProps) {
   useLayoutEffect(() => {
     const view = editor.current!;
     if (value.current === props.source) return;
+    pending.current = null;
+    setUpload("idle");
     value.current = props.source;
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value.current },
@@ -171,8 +242,21 @@ export function MarkdownEditor(props: EditorProps) {
   useLayoutEffect(() => {
     if (!raw) editor.current!.dispatch({ effects: refreshPreview.of(null) });
   }, [props.resolve, raw]);
+  const slot = useContext(DocumentActionSlot);
+  const sourceToggle = (
+    <IconButton
+      className={"icon " + styles.toggle}
+      label={t(raw ? "note.visual" : "note.raw")}
+      aria-pressed={raw}
+      onClick={() => {
+        setRaw(!raw);
+        editor.current?.focus();
+      }}
+    >
+      <CodeXml />
+    </IconButton>
+  );
   const buttons = [
-    [t("note.heading"), Heading2, "## ", ""],
     [t("note.bold"), Bold, "**", "**"],
     [t("note.italic"), Italic, "*", "*"],
     [t("note.code"), Code, "`", "`"],
@@ -183,8 +267,58 @@ export function MarkdownEditor(props: EditorProps) {
   const body = <div ref={host} className={raw ? styles.source : styles.live} />;
   return (
     <>
-      <div role="group" className={styles.format} aria-label={t("note.format")}>
+      <div
+        ref={toolbar}
+        role="group"
+        className={styles.format}
+        aria-label={t("note.format")}
+      >
         <div className={styles.tools}>
+          <Menu.Root
+            modal={false}
+            onOpenChange={(open) => {
+              if (open && editor.current) {
+                const { doc, selection } = editor.current.state;
+                setLevel(
+                  headingPrefix(doc.lineAt(selection.main.from).text).length,
+                );
+              }
+            }}
+          >
+            <Menu.Trigger
+              aria-label={t("note.heading")}
+              title={t("note.heading")}
+              className={styles.headingButton}
+            >
+              <Heading />
+              <ChevronDown />
+            </Menu.Trigger>
+            <Menu.Portal container={toolbar}>
+              <Menu.Positioner
+                positionMethod="fixed"
+                align="start"
+                sideOffset={5}
+                className={styles.position}
+              >
+                <Menu.Popup
+                  className={styles.menu}
+                  finalFocus={() => editor.current?.contentDOM}
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                    <Menu.Item
+                      className={styles.option}
+                      key={n}
+                      onClick={() => changeHeading(editor.current!, n)}
+                    >
+                      <span aria-hidden>{n ? "H" + n : "¶"}</span>
+                      {n ? t("note.level", { level: n }) : t("note.paragraph")}
+                      {n === level && <Check />}
+                    </Menu.Item>
+                  ))}
+                </Menu.Popup>
+              </Menu.Positioner>
+            </Menu.Portal>
+          </Menu.Root>
           {buttons.map(([name, Icon, a, b]) => (
             <IconButton
               label={name}
@@ -197,6 +331,8 @@ export function MarkdownEditor(props: EditorProps) {
           ))}
           <IconButton
             label={t("note.image")}
+            disabled={upload === "pending"}
+            aria-busy={upload === "pending"}
             onClick={() => file.current?.click()}
           >
             <ImagePlus />
@@ -208,22 +344,20 @@ export function MarkdownEditor(props: EditorProps) {
             ref={file}
             onChange={(e) => {
               const f = e.target.files?.[0];
-              if (f) insertImage(editor.current!, f, props.onImage);
+              if (f) void insertImage(editor.current!, f);
               e.target.value = "";
             }}
           />
         </div>
-        <button
-          className={styles.toggle}
-          type="button"
-          onClick={() => {
-            setRaw(!raw);
-            editor.current?.focus();
-          }}
-        >
-          {t(raw ? "note.visual" : "note.raw")}
-        </button>
+        {slot ? createPortal(sourceToggle, slot) : sourceToggle}
+        {props.toolbarEnd}
       </div>
+      {upload === "pending" && <Skeleton label={t("note.uploading")} />}
+      {upload === "failed" && (
+        <span role="alert" className={styles.failed}>
+          {t("note.failedUpload")}
+        </span>
+      )}
       {props.renderDocument ? props.renderDocument(body) : body}
     </>
   );

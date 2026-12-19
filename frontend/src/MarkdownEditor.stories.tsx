@@ -12,7 +12,7 @@ const meta = {
   args: {
     source: example,
     onChange: fn(),
-    onImage: fn(() => "/api/attachments/1"),
+    onImage: (): string | Promise<string> => "/api/attachments/1",
     resolve: () => undefined,
   },
   decorators: [
@@ -60,5 +60,59 @@ export const ToggleTask: Story = {
     await expect(args.onChange).toHaveBeenLastCalledWith(
       example.replace("[x]", "[ ]"),
     );
+  },
+};
+
+export const ReplaceHeading: Story = {
+  args: { onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Heading|Encabezado/ }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /Heading 4|Encabezado 4/ }),
+    );
+    await expect(
+      EditorView.findFromDOM(c.getByRole("textbox"))!.state.selection.main.head,
+    ).toBe(5);
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      example.replace("## ", "#### "),
+    );
+    await userEvent.click(
+      c.getByRole("button", { name: /Heading|Encabezado/ }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /Paragraph|Párrafo/ }),
+    );
+    await expect(args.onChange).toHaveBeenLastCalledWith(example.slice(3));
+  },
+};
+async function attach(canvas: HTMLElement) {
+  await userEvent.upload(
+    canvas.querySelector<HTMLInputElement>("input[type=file]")!,
+    new File(["fixture"], "diagram.png", { type: "image/png" }),
+  );
+}
+export const UploadingImage: Story = {
+  args: { onImage: () => new Promise<string>(() => {}) },
+  play: async ({ canvasElement }) => {
+    await attach(canvasElement);
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: /Attach image|Adjuntar imagen/,
+      }),
+    ).toBeDisabled();
+  },
+};
+export const UploadFailed: Story = {
+  args: {
+    onImage: async () => {
+      throw new Error("Offline");
+    },
+  },
+  play: async ({ canvasElement }) => {
+    await attach(canvasElement);
+    await expect(await within(canvasElement).findByRole("alert")).toBeVisible();
   },
 };

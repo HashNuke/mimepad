@@ -17,12 +17,11 @@
   scrollbar-width: thin;
 }
 .format .toggle {
-  flex: none;
-  white-space: nowrap;
   margin-left: auto;
+}
+:global(.mp) button.toggle[aria-pressed="true"] {
   color: var(--accent);
-  font-size: 13px;
-  font-weight: 550;
+  background: var(--light);
 }
 .live,
 .source {
@@ -59,7 +58,20 @@
   letter-spacing: -0.03em;
   color: var(--ink);
 }
-.live .large {
+.live .level3 {
+  font-size: 20px;
+}
+.live .level4 {
+  font-size: 18px;
+}
+.live .level5 {
+  font-size: 16px;
+}
+.live .level6 {
+  font-size: 15px;
+  color: var(--sub);
+}
+.live .level1 {
   font-size: clamp(28px, 2.7vw, 39px);
   font-weight: 690;
   line-height: 1.2;
@@ -120,9 +132,6 @@
   .live :global(.cm-scroller) {
     font-size: 17px;
   }
-  .format .toggle {
-    padding-inline: 4px;
-  }
 }
 
 :global(.mp) .live button.drawing {
@@ -137,4 +146,59 @@
 }
 .drawing:hover .figure {
   border-color: var(--accent);
+}
+
+:global(.mp) button.headingButton {
+  gap: 1px;
+  color: var(--sub);
+  padding-inline: 6px;
+  flex: none;
+}
+:global(.mp) .headingButton svg:last-child {
+  width: 12px;
+}
+.position {
+  z-index: 60;
+}
+.menu {
+  background: var(--bg);
+  color: var(--body);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 5px;
+  width: 192px;
+  max-height: var(--available-height);
+  overflow: auto;
+  box-shadow: var(--shadow);
+  outline: none;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 0 10px;
+  outline: none;
+}
+.option span {
+  width: 20px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--sub);
+}
+.option svg {
+  margin-left: auto;
+  color: var(--accent);
+}
+.option[data-highlighted] {
+  background: var(--light);
+  color: var(--accent);
+}
+
+.failed {
+  padding: 10px 24px;
+  color: var(--warning);
+  background: var(--light);
 }

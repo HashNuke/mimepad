@@ -170,3 +170,136 @@ export const FirstLineTitle: Story = {
     await expect(editor.state.doc.toString()).toBe(body);
   },
 };
+
+export const DocumentMenu: Story = {
+  args: { pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", {
+        name: /^(Actions for|Acciones de) Offline sync strategy/,
+      }),
+    );
+    await expect(
+      await c.findByRole("menuitem", { name: /Duplicate|Duplicar/ }),
+    ).toBeVisible();
+  },
+};
+export const FolderMenu: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Actions for|Acciones de) Engineering/ }),
+    );
+    await expect(
+      await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
+    ).toHaveAttribute("aria-disabled", "true");
+    await expect(c.getAllByRole("menuitemradio")).toHaveLength(6);
+  },
+};
+export const MoveDocument: Story = {
+  args: { pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", {
+        name: /^(Actions for|Acciones de) Interview notes/,
+      }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", {
+        name: /Move to folder|Mover a carpeta/,
+      }),
+    );
+    await expect(await c.findByRole("combobox")).toHaveValue("Engineering");
+  },
+};
+export const DeleteDocument: Story = {
+  args: { pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", {
+        name: /^(Actions for|Acciones de) Interview notes/,
+      }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
+    );
+    await expect(await c.findByRole("dialog")).toHaveTextContent(
+      "Interview notes",
+    );
+  },
+};
+export const RenameFolder: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Actions for|Acciones de) Research/ }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /Rename|Cambiar nombre/ }),
+    );
+    const input = await c.findByRole("textbox", {
+      name: /Folder name|Nombre de carpeta/,
+    });
+    await userEvent.clear(input);
+    await userEvent.type(input, "Design");
+    await expect(
+      within(c.getByRole("dialog")).getByRole("button", {
+        name: /Rename|Cambiar nombre/,
+      }),
+    ).toBeDisabled();
+  },
+};
+export const Headings: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Heading|Encabezado/ }),
+    );
+    await expect(
+      await c.findByRole("menuitem", { name: /Heading 6|Encabezado 6/ }),
+    ).toBeVisible();
+  },
+};
+export const CreatedDate: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.hover(c.getByRole("button", { name: /Edited|Editado/ }));
+    await expect(await c.findByRole("tooltip")).toBeVisible();
+  },
+};
+
+export const EmptyFolderMenu: Story = {
+  args: { pane: "nav", empty: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Actions for|Acciones de) Engineering/ }),
+    );
+    const del = await c.findByRole("menuitem", { name: /Delete|Eliminar/ });
+    await expect(del).not.toHaveAttribute("aria-disabled", "true");
+    await userEvent.click(del);
+    await expect(await c.findByRole("dialog")).toHaveTextContent("Engineering");
+  },
+};
+export const FolderColor: Story = {
+  args: { pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const menu = c.getByRole("button", {
+      name: /^(Actions for|Acciones de) Engineering/,
+    });
+    await userEvent.click(menu);
+    await userEvent.click(
+      await c.findByRole("menuitemradio", { name: /Blue|Azul/ }),
+    );
+    await userEvent.click(menu);
+    await expect(
+      await c.findByRole("menuitemradio", { name: /Blue|Azul/ }),
+    ).toHaveAttribute("aria-checked", "true");
+  },
+};

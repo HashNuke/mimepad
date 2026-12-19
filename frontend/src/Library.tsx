@@ -1,3 +1,4 @@
+import { ItemMenu, ItemDialog, type ItemDialogState } from "./ItemMenu";
 import styles from "./Library.module.css";
 import { useText } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -24,7 +25,13 @@ import {
   Menu,
   RotateCw,
 } from "lucide-react";
-import { Brand, IconButton, Modal, Skeleton } from "./Controls";
+import {
+  DocumentActionSlot,
+  Brand,
+  IconButton,
+  Modal,
+  Skeleton,
+} from "./Controls";
 import { keyOf, type Kind, type LibraryProps } from "./types";
 
 const collections = {
@@ -45,7 +52,8 @@ export function Library({
   onScope,
   onCreate,
   onSelect,
-  onRename,
+  actions,
+  colors,
   onRetry,
   onStar,
   onSettings,
@@ -67,6 +75,9 @@ export function Library({
     Drawings: t("library.drawings"),
     Favorites: t("library.favorites"),
   };
+  const portal = useRef<HTMLDivElement>(null);
+  const [sourceSlot, setSourceSlot] = useState<HTMLDivElement | null>(null);
+  const [dialog, setDialog] = useState<ItemDialogState>();
   const [pane, setPane] = useState(startPane);
   const [collapsed, collapse] = useState(false);
   const [focus, expand] = useState(false);
@@ -77,12 +88,18 @@ export function Library({
   const [folder, choose] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const title = "folder" in scope ? scope.folder : scope.collection;
-  function open(kind: NonNullable<typeof create>) {
+  function open(kind: NonNullable<typeof create>, destination?: string) {
     setMenu(undefined);
     rename("");
-    choose("folder" in scope ? scope.folder : (folders[0] ?? ""));
-    if (kind === "note" && "folder" in scope) {
-      onCreate(kind, "", scope.folder);
+    choose(
+      destination ?? ("folder" in scope ? scope.folder : (folders[0] ?? "")),
+    );
+    if (kind === "note" && (destination || "folder" in scope)) {
+      onCreate(
+        kind,
+        "",
+        destination ?? ("folder" in scope ? scope.folder : ""),
+      );
       setPane("page");
       return;
     }
@@ -114,6 +131,7 @@ export function Library({
       document.removeEventListener("click", close);
     };
   }, [create]);
+  const occupied = new Set(documents.map((d) => d.folder));
   const visible = documents.filter((d) =>
     query.trim()
       ? [d.title, d.searchText ?? d.snippet, d.folder]
@@ -205,15 +223,29 @@ export function Library({
           </IconButton>
         </div>
         <div className={styles.folderList}>
-          {folders.map((name, i) => (
-            <button
+          {folders.map((name) => (
+            <ItemMenu
               key={name}
-              aria-current={"folder" in scope && name === title && !query}
-              onClick={() => go({ folder: name })}
+              folder={name}
+              portal={portal}
+              color={colors.get(name) ?? "slate"}
+              empty={!occupied.has(name)}
+              actions={actions}
+              onDialog={setDialog}
+              onOpen={() => go({ folder: name })}
+              onCreate={(kind) => open(kind, name)}
             >
-              <FolderClosed className={styles.folder + " c" + (i % 5)} />
-              <span className="truncate">{name}</span>
-            </button>
+              <button
+                aria-current={"folder" in scope && name === title && !query}
+                onClick={() => go({ folder: name })}
+              >
+                <FolderClosed
+                  data-color={colors.get(name) ?? "slate"}
+                  className={styles.folder}
+                />
+                <span className="truncate">{name}</span>
+              </button>
+            </ItemMenu>
           ))}
         </div>
         <div className={styles.pop + " " + styles.account}>
@@ -352,34 +384,49 @@ export function Library({
                         {sort === "Title" ? t("library.byTitle") : d.group}
                       </div>
                     )}
-                    <button
-                      className={styles.entry}
-                      aria-current={!!selected && keyOf(d) === keyOf(selected)}
-                      onClick={() => {
+                    <ItemMenu
+                      doc={d}
+                      portal={portal}
+                      actions={actions}
+                      onDialog={setDialog}
+                      onOpen={() => {
                         onSelect(d);
                         setPane("page");
                       }}
+                      onStar={() => onStar(d)}
+                      canMove={folders.some((f) => f !== d.folder)}
                     >
-                      <strong>
-                        <Glyph
-                          aria-label={t(`library.${d.kind}`)}
-                          className={d.kind}
-                        />
-                        <span className="truncate">{d.title}</span>
-                        {d.starred && (
-                          <Star
-                            aria-label={t("library.favorite")}
-                            className="gold"
+                      <button
+                        className={styles.entry}
+                        aria-current={
+                          !!selected && keyOf(d) === keyOf(selected)
+                        }
+                        onClick={() => {
+                          onSelect(d);
+                          setPane("page");
+                        }}
+                      >
+                        <strong>
+                          <Glyph
+                            aria-label={t(`library.${d.kind}`)}
+                            className={d.kind}
                           />
-                        )}
-                      </strong>
-                      <span className={styles.snippet}>{d.snippet}</span>
-                      <small>
-                        {d.date}
-                        <span>·</span>
-                        <span className="truncate">{d.folder}</span>
-                      </small>
-                    </button>
+                          <span className="truncate">{d.title}</span>
+                          {d.starred && (
+                            <Star
+                              aria-label={t("library.favorite")}
+                              className="gold"
+                            />
+                          )}
+                        </strong>
+                        <span className={styles.snippet}>{d.snippet}</span>
+                        <small>
+                          {d.date}
+                          <span>·</span>
+                          <span className="truncate">{d.folder}</span>
+                        </small>
+                      </button>
+                    </ItemMenu>
                   </div>
                 );
               })}
@@ -399,13 +446,6 @@ export function Library({
           >
             <ArrowLeft />
           </IconButton>
-          <IconButton
-            className={"icon " + styles.wide}
-            label={focus ? t("library.expand") : t("library.focus")}
-            onClick={() => expand(!focus)}
-          >
-            {focus ? <Minimize2 /> : <Maximize2 />}
-          </IconButton>
           {selected && (
             <>
               <div className={styles.crumb}>
@@ -417,7 +457,7 @@ export function Library({
                   {selected.folder}
                 </button>
                 <ChevronRight />
-                {selected.kind === "note" && onRename ? (
+                {selected.kind === "note" && actions ? (
                   <input
                     key={keyOf(selected) + ":" + selected.title}
                     className={styles.title}
@@ -436,7 +476,8 @@ export function Library({
                       const name =
                         e.currentTarget.value.trim() || selected.title;
                       e.currentTarget.value = name;
-                      if (name !== selected.title) onRename(name);
+                      if (name !== selected.title)
+                        actions.renameDocument(selected, name);
                     }}
                   />
                 ) : (
@@ -454,19 +495,38 @@ export function Library({
                 >
                   <Star className={selected.starred ? "gold" : ""} />
                 </IconButton>
+                <div ref={setSourceSlot} className={styles.sourceSlot} />
+                <IconButton
+                  className={"icon " + styles.wide}
+                  label={focus ? t("library.expand") : t("library.focus")}
+                  onClick={() => expand(!focus)}
+                >
+                  {focus ? <Minimize2 /> : <Maximize2 />}
+                </IconButton>
               </div>
             </>
           )}
         </header>
-        {children ?? (
-          <div className={styles.blank}>
-            <FileText />
-            <h2>
-              {status === "loading" ? t("library.load") : t("library.select")}
-            </h2>
-          </div>
-        )}
+        <DocumentActionSlot.Provider value={sourceSlot}>
+          {children ?? (
+            <div className={styles.blank}>
+              <FileText />
+              <h2>
+                {status === "loading" ? t("library.load") : t("library.select")}
+              </h2>
+            </div>
+          )}
+        </DocumentActionSlot.Provider>
       </main>
+      <div className={styles.portal} ref={portal} />
+      {actions && dialog && (
+        <ItemDialog
+          dialog={dialog}
+          folders={folders}
+          actions={actions}
+          onClose={() => setDialog(undefined)}
+        />
+      )}
       {create && (
         <Modal
           title={t(`library.new.${create}`)}

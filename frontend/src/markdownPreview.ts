@@ -109,8 +109,7 @@ function decorate(view: EditorView, resolve: ResolveImage) {
       if (name.startsWith("ATXHeading") || name.startsWith("SetextHeading")) {
         ranges.push(
           Decoration.line({
-            class:
-              styles.heading + " " + (name.endsWith("1") ? styles.large : ""),
+            class: styles.heading + " " + styles["level" + name.slice(-1)],
           }).range(state.doc.lineAt(a).from),
         );
       }

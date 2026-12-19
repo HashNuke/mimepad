@@ -145,7 +145,6 @@ body {
   clip-path: inset(50%);
 }
 .mp .lucide.gold {
-  margin-left: auto;
   color: #cd8512 !important;
   fill: #f6b942;
   stroke-width: 1.5;
@@ -285,4 +284,39 @@ dialog pre {
 }
 .mp .status {
   white-space: nowrap;
+}
+
+.mp {
+  --violet: #7954ce;
+  --orange: #c46a27;
+  --teal: #248676;
+  --blue: #357ac1;
+  --rose: #bc4f82;
+  --slate: #677287;
+}
+.mp[data-theme="dark"] {
+  --violet: #b69afa;
+  --orange: #f5a85c;
+  --teal: #56c5ae;
+  --blue: #76baff;
+  --rose: #f18cb9;
+  --slate: #a7b3c9;
+}
+.mp [data-color="violet"] {
+  --folder-color: var(--violet);
+}
+.mp [data-color="orange"] {
+  --folder-color: var(--orange);
+}
+.mp [data-color="teal"] {
+  --folder-color: var(--teal);
+}
+.mp [data-color="blue"] {
+  --folder-color: var(--blue);
+}
+.mp [data-color="rose"] {
+  --folder-color: var(--rose);
+}
+.mp [data-color="slate"] {
+  --folder-color: var(--slate);
 }

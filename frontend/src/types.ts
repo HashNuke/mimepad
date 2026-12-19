@@ -7,6 +7,7 @@ export type DocumentItem = {
   snippet: string;
   searchText?: string;
   date: string;
+  modified?: string;
   group: string;
   starred?: boolean;
   autoTitle?: boolean;
@@ -17,15 +18,34 @@ export type Scope =
 export type SaveState =
   "saved" | "editing" | "saving" | "failed" | "conflict" | "readonly";
 export const keyOf = (item: DocumentItem) => item.kind + "-" + item.id;
+export const folderColors = [
+  "violet",
+  "orange",
+  "teal",
+  "blue",
+  "rose",
+  "slate",
+] as const;
+export type FolderColor = (typeof folderColors)[number];
+export type LibraryActions = {
+  renameDocument: (doc: DocumentItem, title: string) => void;
+  moveDocument: (doc: DocumentItem, folder: string) => void;
+  duplicateDocument: (doc: DocumentItem) => void;
+  deleteDocument: (doc: DocumentItem) => void;
+  renameFolder: (folder: string, name: string) => void;
+  changeColor: (folder: string, color: FolderColor) => void;
+  deleteFolder: (folder: string) => void;
+};
 export type LibraryProps = {
   folders: string[];
+  colors: ReadonlyMap<string, FolderColor>;
+  actions?: LibraryActions;
   documents: DocumentItem[];
   scope: Scope;
   selected?: DocumentItem;
   query: string;
   onSearch: (query: string) => void;
   onScope: (scope: Scope) => void;
-  onRename?: (title: string) => void;
   onSelect: (doc: DocumentItem) => void;
   onCreate: (kind: Kind | "folder", name: string, folder?: string) => void;
   onStar: (doc: DocumentItem) => void;

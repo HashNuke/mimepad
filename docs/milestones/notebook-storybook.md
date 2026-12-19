@@ -18,6 +18,15 @@ Open [the notebook](http://localhost:6006/?path=/story/mimepad-notebook-workspac
 - Markdown editing and the Excalidraw board are interactive. CSV previews use the entered data and insert aligned text. MathML, Mermaid and PlantUML show fixed sample outputs. The linked note and inline thumbnail illustrate the design without live synchronization.
 - The workspace fixture supplies navigation and data to the reusable views. Run `npm run typecheck` and `npm run build-storybook` from `frontend/` to verify the catalogue.
 
+## Document and folder actions
+
+Right-click a row, press Shift+F10 on a focused row, or tap its ellipsis. Actions apply to that row even when another document is open.
+
+- Open, favorite, rename, move, duplicate or delete a note or drawing. Confirm before deleting. Copies get their own document IDs.
+- Create a note or drawing in a folder, rename the folder, or pick one of six theme colors. Renaming retains the color and updates the documents in the folder. Move documents out before deleting a folder.
+- In the header, the star, source toggle and expand control follow the save indicator. The **Heading** menu in the formatting row offers Paragraph and Heading 1–6. Hover, focus or tap the edited date for the creation date.
+- Pasted and selected images use the same asynchronous upload callback. The fixture keeps files in browser memory and returns sample attachment paths. SQLite persistence and authenticated uploads remain part of the integration milestone.
+
 ## CodeMirror 6 trial
 
 The editable note title lives in the top bar. The formatting controls occupy a fixed second row while the document scrolls. A heading inside the document belongs to the Markdown itself.
@@ -58,6 +67,15 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Settings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--settings)
 - [Account Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--account-menu)
 - [Time Zone](http://localhost:6006/?path=/story/mimepad-notebook-workspace--time-zone)
+- [Document Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--document-menu)
+- [Folder Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--folder-menu)
+- [Move Document](http://localhost:6006/?path=/story/mimepad-notebook-workspace--move-document)
+- [Delete Document](http://localhost:6006/?path=/story/mimepad-notebook-workspace--delete-document)
+- [Rename Folder](http://localhost:6006/?path=/story/mimepad-notebook-workspace--rename-folder)
+- [Headings](http://localhost:6006/?path=/story/mimepad-notebook-workspace--headings)
+- [Created Date](http://localhost:6006/?path=/story/mimepad-notebook-workspace--created-date)
+- [Empty Folder Menu](http://localhost:6006/?path=/story/mimepad-notebook-workspace--empty-folder-menu)
+- [Folder Color](http://localhost:6006/?path=/story/mimepad-notebook-workspace--folder-color)
 
 ### Account / Settings
 
@@ -94,6 +112,9 @@ The editor uses CodeMirror’s state, view, language, Markdown and command packa
 - [Empty](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--empty)
 - [Preserve Markdown](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--preserve-markdown)
 - [Toggle Task](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--toggle-task)
+- [Replace Heading](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--replace-heading)
+- [Uploading Image](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--uploading-image)
+- [Upload Failed](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--upload-failed)
 
 ### Notebook / components / Note
 

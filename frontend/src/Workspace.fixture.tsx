@@ -14,6 +14,8 @@ import { Drawing, InsertSource, DrawingTools } from "./Drawing";
 import { SignIn } from "./SignIn";
 
 import {
+  folderColors,
+  type FolderColor,
   keyOf,
   type LibraryProps,
   type DocumentItem,
@@ -57,6 +59,15 @@ export function Workspace({
   );
   const [items, setItems] = useState(empty ? [] : docs);
   const [groups, setGroups] = useState(folders);
+  const [colors, setColors] = useState(
+    () =>
+      new Map<string, FolderColor>(
+        folders.map((name, i) => [name, folderColors[i % folderColors.length]]),
+      ),
+  );
+  const [files] = useState(
+    () => new Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>(),
+  );
   const [scope, setScope] = useState<Scope>({ collection: "All documents" });
   const [search, find] = useState(query);
   const [load, setLoad] = useState(status);
@@ -65,6 +76,7 @@ export function Workspace({
       ? ""
       : keyOf(docs[drawing ? 1 : 0]),
   );
+  const linkedDrawing = items.find((d) => keyOf(d) === "drawing-7");
   const item = items.find((d) => keyOf(d) === key);
   const [signedIn, login] = useState(true);
   const [drafts, setDrafts] = useState<Record<string, string>>({
@@ -123,6 +135,7 @@ export function Workspace({
           ? {
               ...d,
               snippet: value,
+              modified: new Date().toISOString(),
               title: d.autoTitle
                 ? firstLineTitle(value) || t("library.untitled")
                 : d.title,
@@ -163,16 +176,104 @@ export function Workspace({
         onSearch={find}
         onScope={setScope}
         onSelect={open}
-        onRename={
-          state === "readonly"
+        colors={colors}
+        actions={
+          initial === "readonly"
             ? undefined
-            : (title) => {
-                setItems((all) =>
-                  all.map((d) =>
-                    keyOf(d) === key ? { ...d, title, autoTitle: false } : d,
-                  ),
-                );
-                markEdited();
+            : {
+                renameDocument(d, title) {
+                  setItems((all) =>
+                    all.map((x) =>
+                      keyOf(x) === keyOf(d)
+                        ? {
+                            ...x,
+                            title,
+                            autoTitle: false,
+                            modified: new Date().toISOString(),
+                          }
+                        : x,
+                    ),
+                  );
+                  if (keyOf(d) === key) markEdited();
+                },
+                moveDocument(d, folder) {
+                  setItems((all) =>
+                    all.map((x) =>
+                      keyOf(x) === keyOf(d) ? { ...x, folder } : x,
+                    ),
+                  );
+                  if (keyOf(d) === key && "folder" in scope)
+                    setScope({ folder });
+                },
+                duplicateDocument(d) {
+                  const original = items.find((x) => keyOf(x) === keyOf(d))!;
+                  const copy = {
+                    ...original,
+                    title: t("menu.copy", { title: d.title }),
+                    autoTitle: false,
+                    id: Date.now(),
+                    date: "Just now",
+                    modified: new Date().toISOString(),
+                    group: "Today",
+                  };
+                  const src = keyOf(original),
+                    dest = keyOf(copy);
+                  if (d.kind === "drawing") {
+                    scenes.set(dest, structuredClone(scenes.get(src) ?? []));
+                    files.set(dest, structuredClone(files.get(src) ?? {}));
+                  } else
+                    setDrafts((all) => ({
+                      ...all,
+                      [dest]: all[src] ?? original.snippet,
+                    }));
+                  setItems((all) => [copy, ...all]);
+                  open(copy);
+                },
+                deleteDocument(d) {
+                  const id = keyOf(d);
+                  setItems((all) => all.filter((x) => keyOf(x) !== id));
+                  scenes.delete(id);
+                  files.delete(id);
+                  setDrafts((all) => {
+                    const next = { ...all };
+                    delete next[id];
+                    return next;
+                  });
+                  if (id === key) {
+                    select("");
+                    setState("saved");
+                  }
+                },
+                renameFolder(folder, name) {
+                  setGroups((all) => all.map((f) => (f === folder ? name : f)));
+                  setItems((all) =>
+                    all.map((d) =>
+                      d.folder === folder ? { ...d, folder: name } : d,
+                    ),
+                  );
+                  setColors((old) => {
+                    const next = new Map(old);
+                    next.set(name, old.get(folder) ?? "slate");
+                    next.delete(folder);
+                    return next;
+                  });
+                  if ("folder" in scope && scope.folder === folder)
+                    setScope({ folder: name });
+                },
+                changeColor(folder, color) {
+                  setColors((old) => new Map(old).set(folder, color));
+                },
+                deleteFolder(folder) {
+                  if (items.some((d) => d.folder === folder)) return;
+                  setGroups((all) => all.filter((f) => f !== folder));
+                  setColors((old) => {
+                    const next = new Map(old);
+                    next.delete(folder);
+                    return next;
+                  });
+                  if ("folder" in scope && scope.folder === folder)
+                    setScope({ collection: "All documents" });
+                },
               }
         }
         onSignOut={() => login(false)}
@@ -227,6 +328,7 @@ export function Workspace({
             theme={theme}
             initialData={{
               elements: scenes.get(key) ?? [],
+              files: files.get(key),
               scrollToContent: true,
               appState: {
                 zoom: {
@@ -239,7 +341,8 @@ export function Workspace({
             excalidrawAPI={(a) => {
               api.current = a;
             }}
-            onChange={(elements) => {
+            onChange={(elements, _, assets) => {
+              files.set(key, assets);
               scenes.set(key, [...elements]);
             }}
           />
@@ -249,31 +352,43 @@ export function Workspace({
             title={item.title}
             source={source}
             state={state}
-            created={intl.formatDate("2026-12-16T18:00:00Z", {
-              timeZone,
-              dateStyle: "medium",
-            })}
-            modified={intl.formatRelativeTime(-12, "minute", {
-              style: "short",
-            })}
+            created={intl.formatDate(
+              item.date === "Just now"
+                ? item.id
+                : Math.min(
+                    Date.parse(item.date),
+                    Date.parse("2026-12-16T18:00:00Z"),
+                  ),
+              {
+                timeZone,
+                dateStyle: "medium",
+              },
+            )}
+            modified={intl.formatDate(
+              item.modified ?? (item.date === "Just now" ? item.id : item.date),
+              { timeZone, dateStyle: "medium" },
+            )}
             onChange={update}
             onRetry={() => setState("saving")}
             onCompare={() => showCompare(true)}
             figure={(src) =>
-              src === "/drawings/7"
+              src === "/drawings/7" && linkedDrawing
                 ? {
-                    label: "Sync architecture",
+                    label: linkedDrawing.title,
                     previewURL: image,
-                    open: () => open(docs[1]),
+                    open: () => open(linkedDrawing),
                   }
                 : undefined
             }
-            onImage={(file) => {
+            onImage={async (file) => {
               const src = "/api/attachments/" + Date.now();
               uploads.set(src, URL.createObjectURL(file));
               return src;
             }}
-            resolveImage={(src) => uploads.get(src) ?? src}
+            resolveImage={(src) =>
+              uploads.get(src) ??
+              (src.startsWith("/api/attachments/") ? src : "")
+            }
           />
         )}
       </Library>

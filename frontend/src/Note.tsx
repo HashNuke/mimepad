@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { useText } from "./i18n";
 import { MarkdownEditor } from "./MarkdownEditor";
 import styles from "./Note.module.css";
@@ -23,7 +23,7 @@ export interface NoteProps {
   onChange: (value: string) => void;
   onRetry: () => void;
   onCompare: () => void;
-  onImage: (file: File) => string;
+  onImage: (file: File) => string | Promise<string>;
   resolveImage?: (src: string) => string;
   figure?: (
     src: string,
@@ -55,16 +55,18 @@ export function Note({
       )}
       <article aria-label={title}>
         {body}
-        <div className={styles.meta}>
-          <span>
-            <CalendarDays />
-            {created}
-          </span>
-          <span>
-            <Clock3 />
-            {t("note.edited", { when: modified })}
-          </span>
-        </div>
+        {state === "readonly" && (
+          <div className={styles.meta}>
+            <span>
+              <CalendarDays />
+              {created}
+            </span>
+            <span>
+              <Clock3 />
+              {t("note.edited", { when: modified })}
+            </span>
+          </div>
+        )}
       </article>
     </section>
   );
@@ -76,6 +78,7 @@ export function Note({
         onImage={onImage}
         resolve={(url) => figure?.(url) ?? resolveImage?.(url)}
         renderDocument={renderDocument}
+        toolbarEnd={<EditedDate created={created} modified={modified} />}
       />
     );
   return renderDocument(
@@ -152,5 +155,40 @@ export function CompareVersions({
         </button>
       </div>
     </Modal>
+  );
+}
+
+function EditedDate({
+  created,
+  modified,
+}: Pick<NoteProps, "created" | "modified">) {
+  const t = useText(),
+    id = useId();
+  const [show, setShow] = useState(false);
+  return (
+    <div
+      className={styles.edited}
+      onMouseEnter={() => setShow(true)}
+      onMouseLeave={() => setShow(false)}
+    >
+      <button
+        type="button"
+        aria-describedby={id}
+        aria-label={t("note.edited", { when: modified })}
+        onFocus={() => setShow(true)}
+        onBlur={() => setShow(false)}
+        onClick={() => setShow(true)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setShow(false);
+        }}
+      >
+        <Clock3 />
+        <span>{t("note.edited", { when: modified })}</span>
+        <span>{modified}</span>
+      </button>
+      <span id={id} hidden={!show} role="tooltip">
+        {t("note.created", { when: created })}
+      </span>
+    </div>
   );
 }

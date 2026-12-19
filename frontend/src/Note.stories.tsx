@@ -7,7 +7,7 @@ const meta = {
   args: {
     title: "Typography guidelines",
     created: "Dec 12, 2026",
-    modified: "2 hours ago",
+    modified: "Dec 19, 2026",
     source:
       "# Choosing a typeface\n\nUse a short measure for long passages and leave space around figures.\n\n## Reading rhythm\n\nAvoid long sequences of bold words. **Highlight the decision** and let the rest of the sentence explain it.",
     state: "saved",
