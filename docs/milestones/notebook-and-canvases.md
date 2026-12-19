@@ -10,6 +10,8 @@ Use this checklist to track production delivery. The sections below specify the 
 
 **Current state.** The [Laravel Rust milestone](laravel-rust.md) supplies private notebooks, authentication, migrations, Markdown tools and base URL configuration. The Storybook preview at `4451102` uses temporary data. Its 70 stories passed a Chromium run, type checking and the Storybook build. Saving, permissions and account changes are simulated. The CSV preview uses entered data. MathML, Mermaid and PlantUML use sample output. Linked note previews and board thumbnails still need live data.
 
+**Integration progress.** The server now has a v9 upgrade path (`ea31e22`), local browser sessions (`6650b28`), owner-scoped library commands and revision checks (`ff94d68`), Trash recovery and expiry (`baee7ef`), validated image delivery (`bcb1eb5`) and reference tracking (`4529a16`). Existing HTTP and SQLite tests cover these paths. Browser integration and end-to-end checkpoint verification are tracked separately.
+
 **Order.** Complete 0–3 first. Develop the editor in 4 alongside the upload API in 5. Connect uploads to the editor before starting 6. Stage 7 uses the board from 6. Stage 8 can start after 6 while renderer work continues. Finish 9 after both 7 and 8.
 
 | Stages | Storybook areas to review |
@@ -28,7 +30,7 @@ Use this checklist to track production delivery. The sections below specify the 
 
 ### 1. Private storage and API foundations
 
-- [ ] Add forward-only Laravel migrations in `database/migrations/`. Keep the v7 bootstrap intact. Cover [documents and attachments](#sqlite-storage-and-attachments), folder colors, favorites, automatic titles, revisions, user preferences and [Trash](#trash-and-retention). Advance SQLite compatibility when older binaries could misinterpret new data.
+- [x] Add forward-only Laravel migrations in `database/migrations/`. Keep the v7 bootstrap intact. Cover [documents and attachments](#sqlite-storage-and-attachments), folder colors, favorites, automatic titles, revisions, user preferences and [Trash](#trash-and-retention). Advance SQLite compatibility when older binaries could misinterpret new data.
 - [ ] Scope every operation to the authenticated user. Keep IDs stable across edits, moves, Trash and restore. Authorize related documents, folder destinations, image references and linked notes as well as direct reads. Preserve public integer IDs and distinguish a note from a drawing with the same ID.
 - [ ] Use thin HTTP and MCP controllers, shared application services for policy and transactions, and owner-scoped repositories for persistence. Preserve existing Markdown tools and folder behavior. Define revision checks, validation failures, access rules and the [absolute links](#base-url-and-mcp-links) returned by each tool.
 
@@ -66,8 +68,8 @@ Use this checklist to track production delivery. The sections below specify the 
 ### 5. Image uploads and retrieval
 
 - [ ] Connect paste and file selection to authenticated multipart uploads. Show upload progress, failure and retry. Insert a relative Markdown link only after success and retain the draft on failure.
-- [ ] Implement the [three image tools](#document-types-and-proposed-mcp-tools), including validation, bounded public HTTPS imports, native MCP image reads and absolute attachment URLs.
-- [ ] Store bytes and references in SQLite. Deduplicate identical bytes while enforcing document ownership. Update references transactionally for browser and MCP edits. Recheck references before collecting unused uploads.
+- [x] Implement the [three image tools](#document-types-and-proposed-mcp-tools), including validation, bounded public HTTPS imports, native MCP image reads and absolute attachment URLs.
+- [x] Store bytes and references in SQLite. Deduplicate identical bytes while enforcing document ownership. Update references transactionally for browser and MCP edits. Recheck references before collecting unused uploads.
 
 **Checkpoint 5.** Paste a screenshot, upload identical bytes through MCP and verify one stored copy. Test invalid images, oversized uploads, rejected URL imports and unauthorized reads. Restart and reopen the note. Repeat the shared-image test with a board in stage 6.
 
@@ -93,7 +95,7 @@ Use this checklist to track production delivery. The sections below specify the 
 - [ ] Pin Trash above the account menu while collections and folders scroll. Show the empty state, one count per deleted group or individual document, original folder or contents, and time remaining.
 - [ ] Confirm moving an individual document or an entire folder to Trash. For a populated folder, count all affected notes and drawings even when the list is filtered. Explain the 30-day window and how to move items out first.
 - [ ] Restore folders with their colors and documents. Add a numeric suffix if the folder name is occupied. Recreate a missing original folder when restoring a single document. Require a separate permanent-delete confirmation. Focus Cancel and let Escape return to Trash.
-- [ ] Implement the [retention job](#trash-and-retention) and enforce expiry on reads and restores. Keep shared attachments available to surviving documents.
+- [x] Implement the [retention job](#trash-and-retention) and enforce expiry on reads and restores. Keep shared attachments available to surviving documents.
 
 **Checkpoint 8.** Run the controlled-clock tests below. Verify hidden items stay out of browser and MCP results, restoration survives restart, and manual purge, scheduled cleanup and repeated runs preserve unrelated data. Check the pinned controls on a short landscape phone.
 
