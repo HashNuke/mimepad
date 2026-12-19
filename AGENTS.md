@@ -24,6 +24,12 @@ Commit completed project changes as part of each task.
 - Run Storybook and its static build. Inspect affected stories in a browser on phone and desktop layouts in light and dark themes. Check keyboard navigation, visible focus, contrast, long content, overlays and accessible feedback for pending actions.
 - Share links to affected stories and obtain design approval before integrating the views. Return material visual changes for review. After integration, verify the same flows in the running app with real data from a disposable test repository. Report any checks that could not run.
 
+## Single-binary web UI
+
+- Embed the complete production web app and its static assets in the Rust binary. Starting `mimepad` must serve the UI at `/` on the same Axum listener as `/mcp` by default. Preserve MCP and OAuth routes and require authentication for private data and actions.
+- Include the built assets in the published crate and embed them in every release binary. Users must be able to install from crates.io and run the UI without Node.js, a separate frontend server, an external asset directory or a CDN. Keep Storybook and its fixtures out of the production bundle.
+- Verify releases by starting the packaged binary from a clean directory under `tmp/` with disposable configuration and storage. Confirm the UI loads its assets and can read a test note without access to the frontend checkout.
+
 ## Configuration and storage
 
 Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Otherwise use `$HOME/.config/mimepad/config.toml` on both Linux and macOS. The `repository_path` setting names the data directory and defaults to `$HOME/.mimepad` for new installations. Initialize an empty `mimepad.sqlite3` there from `src/schema.sql`. Use SQLite exclusively for notes. Keep notes and OAuth credentials in separate tables. Run tests against disposable directories under the project's gitignored `tmp/`.
