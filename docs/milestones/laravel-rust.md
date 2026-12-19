@@ -28,3 +28,11 @@ Claude Opus reviewed the plan and recommended verifying framework compatibility,
 GPT-6.3 Astra (xhigh) reviewed the plan against the code. Advance user_version to 8 in the ownership transaction to block older binaries. Recheck the verified hash in the grant transaction, scope the repository per request and test unfiltered search. Reject mixed issuer settings before import. SQLite wins if the legacy hash differs, leaving the conflicting file intact for explicit resolution. Use toml_edit for cleanup. Fail clearly if cleanup cannot finish and retry on restart.
 
 The cutover replaces Cargo.toml, Cargo.lock, src/, tests/ and adds database/ from staging. The pre-cutover commit retains the original app. If framework integration fails, leave the original app in place.
+
+## Implementation and verification
+
+The staged project passed its checks in `7901bc5` and moved to the root in `314a45d`. Laravel owns the HTTP kernel, routes, resource discovery, account and grant lookups, and compiled SQLite migrations. The existing MCP transport and OAuth protocol handlers run inside the kernel. Note operations and atomic credential writes retain direct rusqlite queries. The programmatic migrator currently requires the version-matched Laravel database component. Upgrade both Laravel dependencies together.
+
+On Linux, formatting, strict Clippy, nine automated tests and a locked release build passed. Tests covered upgrades from v5–v7, migration rollback and retry, interrupted credential cleanup, private notebooks, OAuth, and the Codex and OpenCode fixtures. A separate disposable upgrade from the installed 0.3.0 binary to the release build preserved the original Markdown bytes, integer ID, access token and refresh flow. Chromium rendered the updated consent form. The old binary rejected the v8 database.
+
+The running installation was left on its existing version. Follow the [upgrade instructions](../guide.md#accounts-and-upgrades) before deploying. The notebook and drawing milestone remains separate.
