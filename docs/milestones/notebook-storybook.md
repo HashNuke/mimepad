@@ -10,7 +10,7 @@ npm ci
 npm run storybook
 ```
 
-Open [the reader](http://localhost:6006/?path=/story/mimepad-notebook-workspace--reading). Click **Sync architecture** in the note to edit the drawing, then select **Offline sync strategy** to return. Try **Edit**, **Read**, and **New**. Switch themes in the toolbar and narrow the viewport to check phone navigation.
+Open [the notebook](http://localhost:6006/?path=/story/mimepad-notebook-workspace--reading). Click **Sync architecture** in the note to edit the drawing, then select **Offline sync strategy** to return. Click anywhere in an editable note to type. Try **Source** or **New**. Switch themes in the toolbar and narrow the viewport to check phone navigation.
 
 ## What works in the preview
 
@@ -25,7 +25,7 @@ The editable note title lives in the top bar. The formatting controls occupy a f
 Choose **New note** inside a folder to start writing immediately. From a collection, choose a folder and leave the title blank for automatic naming. The first line supplies up to 100 characters of title text, omitting a leading Markdown heading marker. Click the title and press Enter or click away to override it. Escape cancels the rename. Existing notes keep their saved titles.
 
 1. Open [Edit](http://localhost:6006/iframe.html?id=mimepad-notebook-workspace--editing&viewMode=story). Type `## Heading` or `**strong**` and move the caret away to hide the markers. Click a task to toggle it. The editor previews local images and drawings. Tables, footnotes and unfamiliar syntax remain editable as source.
-2. Choose **Source** to see all markup in the same editor. Switch back to **Live preview**, then undo. Both views share the selection, document and undo history. Choose **Read** for the separate Markdown reader.
+2. Choose **Source** to see all markup in the same editor. Switch back to **Live preview**, then undo. Both views share the selection, document and undo history. Users with read-only access see the rendered note without editing controls.
 3. Try [Preserve Markdown](http://localhost:6006/?path=/story/mimepad-notebook-components-markdowneditor--preserve-markdown). It checks that editing a phrase preserves surrounding frontmatter, underscores, whitespace, mixed line endings, a table and a footnote.
 4. Open the account menu, choose **Settings**, search for a city or GMT offset, and save. The demo updates times for this session. Use the toolbar to switch the MimePad interface between English and Spanish.
 

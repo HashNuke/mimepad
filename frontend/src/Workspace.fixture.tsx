@@ -8,7 +8,8 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import Papa from "papaparse";
 
 import { Library } from "./Library";
-import { Note, NoteTools, CompareVersions } from "./Note";
+import { SaveStatus } from "./Controls";
+import { Note, CompareVersions } from "./Note";
 import { Drawing, InsertSource, DrawingTools } from "./Drawing";
 import { SignIn } from "./SignIn";
 
@@ -26,7 +27,6 @@ export type Demo = {
   settingsOpen?: boolean;
   compareOpen?: boolean;
   initial?: SaveState;
-  editing?: boolean;
   status?: LibraryProps["status"];
   drawing?: boolean;
   empty?: boolean;
@@ -39,7 +39,6 @@ export function Workspace({
   settingsOpen,
   compareOpen,
   initial = "saved",
-  editing = false,
   status,
   drawing,
   empty,
@@ -72,7 +71,6 @@ export function Workspace({
     "note-7": markdown,
   });
   const [state, setState] = useState(initial);
-  const [edit, setEdit] = useState(editing);
   const [compare, showCompare] = useState(!!compareOpen);
   const [image, setImage] = useState("");
   const [insertOpen, setInsert] = useState(insert);
@@ -110,8 +108,7 @@ export function Workspace({
   }, [state, drafts]);
   function open(d: DocumentItem) {
     select(keyOf(d));
-    setEdit(false);
-    setState("saved");
+    setState(initial === "readonly" ? "readonly" : "saved");
   }
   const latest = markdown + "\n\nUse a separate queue for each account.";
   const source = drafts[key] ?? item?.snippet ?? "";
@@ -214,15 +211,10 @@ export function Workspace({
           };
           setItems([doc, ...items]);
           open(doc);
-          setEdit(kind === "note");
         }}
         tools={
           item?.kind === "note" ? (
-            <NoteTools
-              editing={edit}
-              state={state}
-              onEdit={() => setEdit(!edit)}
-            />
+            <SaveStatus state={state} />
           ) : (
             <DrawingTools state={state} onInsert={() => setInsert(true)} />
           )
@@ -230,6 +222,7 @@ export function Workspace({
       >
         {!item ? null : item.kind === "drawing" ? (
           <Drawing
+            viewModeEnabled={state === "readonly"}
             key={key}
             theme={theme}
             initialData={{
@@ -256,8 +249,6 @@ export function Workspace({
             title={item.title}
             source={source}
             state={state}
-            editing={edit}
-            onEdit={() => setEdit(!edit)}
             created={intl.formatDate("2026-12-16T18:00:00Z", {
               timeZone,
               dateStyle: "medium",
@@ -308,7 +299,6 @@ export function Workspace({
           onReload={() => {
             showCompare(false);
             update(latest);
-            setEdit(false);
             setState("saved");
           }}
         />

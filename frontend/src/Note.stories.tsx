@@ -11,8 +11,6 @@ const meta = {
     source:
       "# Choosing a typeface\n\nUse a short measure for long passages and leave space around figures.\n\n## Reading rhythm\n\nAvoid long sequences of bold words. **Highlight the decision** and let the rest of the sentence explain it.",
     state: "saved",
-    editing: false,
-    onEdit: fn(),
     onRetry: fn(),
     onCompare: fn(),
     onChange: fn(),
@@ -21,7 +19,7 @@ const meta = {
 } satisfies Meta<typeof Note>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-export const Article: Story = {};
+export const Article: Story = { args: { state: "readonly" } };
 export const LongTitle: Story = {
   args: {
     source:
@@ -31,7 +29,6 @@ export const LongTitle: Story = {
 
 export const SourcePreserved: Story = {
   args: {
-    editing: true,
     source: "| Team | Open |\n| --- | --- |\n| Design | 4 |\n",
   },
 };

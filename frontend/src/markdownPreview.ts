@@ -10,17 +10,24 @@ import {
 import styles from "./MarkdownEditor.module.css";
 
 export const refreshPreview = StateEffect.define<null>();
-export type ResolveImage = (path: string) => string | undefined;
+type DrawingLink = { previewURL: string; label: string; open: () => void };
+export type ResolveImage = (path: string) => string | DrawingLink | undefined;
 
 class Figure extends WidgetType {
   constructor(
     readonly url: string,
     readonly alt: string,
+    readonly link?: DrawingLink,
   ) {
     super();
   }
   eq(other: Figure) {
-    return this.url === other.url && this.alt === other.alt;
+    return (
+      this.url === other.url &&
+      this.alt === other.alt &&
+      this.link?.label === other.link?.label &&
+      this.link?.open === other.link?.open
+    );
   }
   toDOM(view: EditorView) {
     const img = document.createElement("img");
@@ -28,10 +35,20 @@ class Figure extends WidgetType {
     img.alt = this.alt;
     img.className = styles.figure;
     img.onload = () => view.requestMeasure();
+    if (this.link) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = styles.drawing;
+      button.setAttribute("aria-label", this.link.label);
+      button.title = this.link.label;
+      button.onclick = this.link.open;
+      button.append(img);
+      return button;
+    }
     return img;
   }
   ignoreEvent() {
-    return false;
+    return !!this.link;
   }
 }
 class Task extends WidgetType {
@@ -105,13 +122,14 @@ function decorate(view: EditorView, resolve: ResolveImage) {
             state.sliceDoc(a, b),
           );
         if (match && !selected(a, b)) {
-          const url = resolve(match[2]);
+          const asset = resolve(match[2]);
+          const link = typeof asset === "string" ? undefined : asset;
+          const url = typeof asset === "string" ? asset : asset?.previewURL;
           if (url)
             ranges.push(
-              Decoration.replace({ widget: new Figure(url, match[1]) }).range(
-                a,
-                b,
-              ),
+              Decoration.replace({
+                widget: new Figure(url, match[1], link),
+              }).range(a, b),
             );
         }
         return false;

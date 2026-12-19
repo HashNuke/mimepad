@@ -41,10 +41,7 @@
 .source :global(.cm-focused) {
   outline: none;
 }
-.live:focus-within,
-.source:focus-within {
-  box-shadow: inset 0 2px var(--accent);
-}
+
 .live :global(.cm-content),
 .source :global(.cm-content) {
   padding: 0;
@@ -126,4 +123,18 @@
   .format .toggle {
     padding-inline: 4px;
   }
+}
+
+:global(.mp) .live button.drawing {
+  padding: 0;
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: 100%;
+  border-radius: 12px;
+}
+.drawing .figure {
+  cursor: pointer;
+}
+.drawing:hover .figure {
+  border-color: var(--accent);
 }

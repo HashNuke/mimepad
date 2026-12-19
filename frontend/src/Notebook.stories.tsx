@@ -11,16 +11,25 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 export const Reading: Story = {
   play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
     await expect(
-      within(canvasElement).getByRole("heading", {
-        name: "Designing for offline use",
-      }),
+      canvas.getByRole("textbox", { name: /Note body|Contenido de la nota/ }),
     ).toBeVisible();
+    await expect(
+      canvas.queryByRole("button", { name: /^(Edit|Read|Editar|Leer)$/ }),
+    ).toBeNull();
   },
 };
-export const Editing: Story = { args: { editing: true } };
+export const Editing: Story = {
+  play: async ({ canvasElement }) => {
+    const body = within(canvasElement).getByRole("textbox", {
+      name: /Note body|Contenido de la nota/,
+    });
+    body.focus();
+    await expect(body).toHaveFocus();
+  },
+};
 export const Source: Story = {
-  args: { editing: true },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: /^(Source|Código)$/ }));
@@ -38,14 +47,25 @@ export const Empty: Story = { args: { empty: true } };
 export const Loading: Story = { args: { status: "loading" } };
 export const Refreshing: Story = { args: { status: "refreshing" } };
 export const Offline: Story = { args: { status: "error" } };
-export const SaveFailed: Story = { args: { editing: true, initial: "failed" } };
-export const Conflict: Story = { args: { editing: true, initial: "conflict" } };
+export const SaveFailed: Story = { args: { initial: "failed" } };
+export const Conflict: Story = { args: { initial: "conflict" } };
 export const CompareVersions: Story = {
-  args: { editing: true, initial: "conflict", compareOpen: true },
+  args: { initial: "conflict", compareOpen: true },
 };
-export const ReadOnly: Story = { args: { initial: "readonly" } };
+export const ReadOnly: Story = {
+  args: { initial: "readonly" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.getByRole("heading", { name: "Designing for offline use" }),
+    ).toBeVisible();
+    await expect(
+      c.queryByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+    ).toBeNull();
+  },
+};
 export const RetrySave: Story = {
-  args: { editing: true, initial: "failed" },
+  args: { initial: "failed" },
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(

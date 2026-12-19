@@ -8,13 +8,11 @@ import gfm from "remark-gfm";
 import {
   Clock3,
   CalendarDays,
-  PencilLine,
-  BookOpen,
   ArrowUpRight,
   PenTool,
   Check,
 } from "lucide-react";
-import { SaveStatus, Modal } from "./Controls";
+import { Modal } from "./Controls";
 import type { SaveState } from "./types";
 export interface NoteProps {
   title: string;
@@ -22,9 +20,7 @@ export interface NoteProps {
   modified: string;
   created: string;
   state: SaveState;
-  editing: boolean;
   onChange: (value: string) => void;
-  onEdit: () => void;
   onRetry: () => void;
   onCompare: () => void;
   onImage: (file: File) => string;
@@ -33,41 +29,11 @@ export interface NoteProps {
     src: string,
   ) => { label: string; previewURL: string; open: () => void } | undefined;
 }
-export function NoteTools({
-  editing,
-  state,
-  onEdit,
-}: Pick<NoteProps, "editing" | "state" | "onEdit">) {
-  const t = useText();
-  return (
-    <>
-      <SaveStatus state={state} />
-      <button
-        className="outline"
-        onClick={onEdit}
-        disabled={state === "readonly"}
-      >
-        {editing ? (
-          <>
-            <BookOpen />
-            {t("note.read")}
-          </>
-        ) : (
-          <>
-            <PencilLine />
-            {t("note.edit")}
-          </>
-        )}
-      </button>
-    </>
-  );
-}
 export function Note({
   title,
   source,
   created,
   modified,
-  editing,
   onChange,
   onImage,
   state,
@@ -102,13 +68,13 @@ export function Note({
       </article>
     </section>
   );
-  if (editing)
+  if (state !== "readonly")
     return (
       <MarkdownEditor
         source={source}
         onChange={onChange}
         onImage={onImage}
-        resolve={(url) => figure?.(url)?.previewURL ?? resolveImage?.(url)}
+        resolve={(url) => figure?.(url) ?? resolveImage?.(url)}
         renderDocument={renderDocument}
       />
     );
