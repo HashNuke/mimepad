@@ -11,14 +11,14 @@ import type {
   ExcalidrawImperativeAPI,
   ExcalidrawInitialDataState,
 } from "@excalidraw/excalidraw/types";
-import { Drawing, InsertSource } from "./Drawing";
+import { Drawing } from "./Drawing";
 import { useText } from "./i18n";
 import { Skeleton } from "./Controls";
 import { captureSession, upload } from "./api";
 import type { Draft } from "./draft";
 import { cardText, refreshCards, drawingIds, packScene } from "./scene";
 import type { DocumentItem } from "./types";
-import Papa from "papaparse";
+import { BoardInsert } from "./BoardInsert";
 
 type Scene = ExcalidrawInitialDataState & {
   attachments?: Record<string, number>;
@@ -287,30 +287,7 @@ export function Board({
           }}
         />
       </div>
-      {insert && (
-        <InsertSource
-          format="CSV"
-          source=""
-          onClose={close}
-          onInsert={(format, source) => {
-            const rows = Papa.parse<string[]>(source, {
-              skipEmptyLines: true,
-            }).data;
-            const widths = rows[0].map((_, i) =>
-              rows.reduce((n, r) => Math.max(n, r[i].length), 0),
-            );
-            add(
-              rows
-                .map((r) => r.map((v, i) => v.padEnd(widths[i] + 3)).join(""))
-                .join("\n"),
-              80,
-              320,
-              { format, source },
-            );
-            close();
-          }}
-        />
-      )}
+      {insert && <BoardInsert api={api} close={close} />}
     </>
   );
 }

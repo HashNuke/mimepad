@@ -51,3 +51,32 @@ test("linked cards refresh only from matching active notes without mutating save
     [3],
   );
 });
+
+test("update only a single selected source image, never arbitrary shapes", async () => {
+  const { selectedSource } = await import("../src/scene.ts");
+  const image = {
+    id: "source",
+    type: "image",
+    customData: { format: "Mermaid", source: "graph LR" },
+  };
+  const other = { id: "other", type: "text", customData: image.customData };
+  assert.equal(selectedSource([image, other], { source: true }), image);
+  assert.equal(
+    selectedSource([image, other], { source: true, other: true }),
+    undefined,
+  );
+  assert.equal(selectedSource([other], { other: true }), undefined);
+  assert.equal(
+    selectedSource([{ ...image, customData: { format: "bogus" } }], {
+      source: true,
+    }),
+    undefined,
+  );
+});
+
+test("place diagrams near viewport center without covering earlier inserts", async () => {
+  const { placeInsert } = await import("../src/scene.ts");
+  const rect = { x: 10, y: 15, width: 80, height: 70 };
+  assert.deepEqual(placeInsert(50, 50, 80, 70, []), { x: 10, y: 15 });
+  assert.ok(placeInsert(50, 50, 80, 70, [rect]).x >= 90);
+});

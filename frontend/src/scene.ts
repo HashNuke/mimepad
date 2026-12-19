@@ -68,3 +68,40 @@ export function drawingIds(markdown: string) {
     ),
   ];
 }
+
+export function selectedSource<
+  T extends { id: string; type: string; customData?: Record<string, unknown> },
+>(elements: readonly T[], selected: Readonly<Record<string, boolean>>) {
+  const picked = elements.filter((el) => selected[el.id] === true);
+  const el = picked[0],
+    data = el?.customData;
+  if (
+    picked.length === 1 &&
+    el.type === "image" &&
+    typeof data?.source === "string" &&
+    typeof data.format === "string" &&
+    ["CSV", "Chart", "MathML", "Mermaid", "PlantUML"].includes(data.format)
+  )
+    return el;
+}
+
+export function placeInsert(
+  cx: number,
+  cy: number,
+  width: number,
+  height: number,
+  existing: readonly { x: number; y: number; width: number; height: number }[],
+) {
+  const y = cy - height / 2;
+  let x = cx - width / 2;
+  for (const el of [...existing].sort((a, b) => a.x - b.x)) {
+    if (
+      el.y + el.height > y &&
+      el.y < y + height &&
+      el.x + el.width > x &&
+      el.x < x + width
+    )
+      x = el.x + el.width + 36;
+  }
+  return { x, y };
+}

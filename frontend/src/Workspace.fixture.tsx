@@ -3,14 +3,13 @@ import { useIntl } from "react-intl";
 import { useText } from "./i18n";
 import { Settings } from "./Settings";
 import { useEffect, useRef, useState } from "react";
-import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
+import { BoardInsert } from "./BoardInsert";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import { parseTable } from "./render";
 
 import { Library } from "./Library";
 import { SaveStatus } from "./Controls";
 import { Note, CompareVersions } from "./Note";
-import { Drawing, InsertSource, DrawingTools } from "./Drawing";
+import { Drawing, DrawingTools } from "./Drawing";
 import { SignIn } from "./SignIn";
 
 import {
@@ -466,37 +465,7 @@ export function Workspace({
         />
       )}
       {insertOpen && (
-        <InsertSource
-          format="CSV"
-          source={csv}
-          onClose={() => setInsert(false)}
-          onInsert={(format, value) => {
-            const board = api.current;
-            if (!board) return;
-            const rows = parseTable(value).data;
-            const widths = rows[0].map((_, i) =>
-              rows.reduce((max, row) => Math.max(max, row[i].length), 0),
-            );
-            const text = rows
-              .map((r) => r.map((v, i) => v.padEnd(widths[i] + 3)).join(""))
-              .join("\n");
-            const elements = convertToExcalidrawElements([
-              {
-                type: "text",
-                x: 80,
-                y: 320,
-                text,
-                fontFamily: 3,
-                customData: { format, source: value },
-              },
-            ]);
-            board.updateScene({
-              elements: [...board.getSceneElements(), ...elements],
-            });
-            board.scrollToContent();
-            setInsert(false);
-          }}
-        />
+        <BoardInsert api={api} source={csv} close={() => setInsert(false)} />
       )}
     </>
   );
