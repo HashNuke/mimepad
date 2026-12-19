@@ -54,3 +54,46 @@ pub async fn download(raw: &str) -> Result<Vec<u8>> {
     }
     Ok(bytes)
 }
+
+pub(crate) use repository::sweep;
+
+// Preserve even unresolved Markdown references as ordinary text. Only this
+// owner's local attachment paths can establish a database association.
+pub fn note_refs(db: &rusqlite::Connection, user: i64, id: i64, source: &str) -> Result<()> {
+    use pulldown_cmark::{Event, Parser, Tag};
+    let ids = Parser::new_ext(
+        source,
+        pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_FOOTNOTES,
+    )
+    .filter_map(|event| {
+        let Event::Start(Tag::Image { dest_url, .. } | Tag::Link { dest_url, .. }) = event else {
+            return None;
+        };
+        let raw = dest_url.strip_prefix("/api/attachments/")?;
+        let id = raw.parse::<i64>().ok()?;
+        (id > 0 && raw == id.to_string()).then_some(id)
+    })
+    .collect();
+    repository::note_refs(db, user, id, &ids)
+}
+
+pub fn drawing_refs(db: &rusqlite::Connection, user: i64, id: i64, scene: &Value) -> Result<()> {
+    let mut files = std::collections::BTreeMap::new();
+    for el in scene["elements"].as_array().context("missing elements")? {
+        if el["isDeleted"] == true || el["type"] != "image" {
+            continue;
+        }
+        let file = el["fileId"].as_str().context("missing image file ID")?;
+        let attachment = scene["attachments"][file]
+            .as_i64()
+            .context("missing image mapping")?;
+        files.insert(file, attachment);
+    }
+    ensure!(
+        scene
+            .get("attachments")
+            .is_none_or(|a| a.as_object().is_some_and(|m| m.len() == files.len())),
+        "unused image mapping"
+    );
+    repository::drawing_refs(db, user, id, &files)
+}

@@ -181,6 +181,17 @@ impl Library {
                 let Some(new) = store.save(kind, id, revision, &content, &title)? else {
                     return Err(Conflict.into());
                 };
+                if new != revision {
+                    match kind {
+                        Kind::Note => crate::images::note_refs(&tx, store.user, id, &content)?,
+                        Kind::Drawing => crate::images::drawing_refs(
+                            &tx,
+                            store.user,
+                            id,
+                            &serde_json::from_str(&content)?,
+                        )?,
+                    }
+                }
                 result = json!({"revision":new});
             }
             Command::Star { kind, id, starred } => store.star(kind, id, starred)?,
@@ -237,6 +248,7 @@ pub async fn maintain(repo: std::sync::Arc<crate::notes::Repository>) {
             tokio::task::spawn_blocking(move || {
                 let mut db = repo.connect()?;
                 while trash_repository::expire_batch(&mut db)? == 100 {}
+                while crate::images::sweep(&mut db, RETENTION)? == 100 {}
                 Ok::<_, anyhow::Error>(())
             })
             .await,

@@ -206,6 +206,7 @@ impl Notebook {
             params![self.user_id, folder, title.unwrap_or("Untitled"), content],
             |r| r.get(0),
         )?;
+        crate::images::note_refs(&tx, self.user_id, note_id, content)?;
         tx.commit()?;
         Ok(json!({"folder":folder,"note_id":note_id}))
     }
@@ -229,6 +230,9 @@ impl Notebook {
              WHERE id=?2 AND user_id=?3 AND trash_id IS NULL AND content<>?1",
             params![updated, note_id, self.user_id,crate::library::first_line(&updated)],
         )?;
+        if source != updated {
+            crate::images::note_refs(&tx, self.user_id, note_id, &updated)?;
+        }
         tx.commit()?;
         Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
     }

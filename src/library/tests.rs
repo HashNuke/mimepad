@@ -60,3 +60,65 @@ async fn recover_folder_and_enforce_retention() -> Result<()> {
     assert_eq!(b.snapshot()?["documents"].as_array().unwrap().len(), 2);
     Ok(())
 }
+
+#[tokio::test]
+async fn attachments_follow_owner_and_document_references() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1));
+    let b = Library(repo.for_user(2));
+    let bytes=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")?;
+    let image = crate::images::upload(&a.0, bytes, None)?;
+    assert_eq!(image["attachment_id"], 1);
+    assert!(crate::images::read(&b.0, 1).is_err());
+    let db = repo.connect()?;
+    let count = || {
+        db.query_row("SELECT count(*) FROM note_attachments", [], |r| {
+            r.get::<_, i64>(0)
+        })
+    };
+    a.0.create("work", None, "![x](/api/attachments/1)")?;
+    assert_eq!(count()?, 1);
+    a.0.create("work",None,"![x](https://elsewhere.example/api/attachments/1)\n`![y](/api/attachments/1)`\n![z](/api/attachments/1.png)")?;
+    assert_eq!(count()?, 1);
+    command(
+        &a,
+        json!({"op":"create","kind":"drawing","folder":"work","title":"Flow"}),
+    )?;
+    let scene =
+        json!({"elements":[{"type":"image","id":"i","fileId":"abc"}],"attachments":{"abc":1}});
+    let save =
+        json!({"op":"save","kind":"drawing","id":1,"revision":1,"content":scene.to_string()});
+    command(&a, save.clone())?;
+    command(
+        &b,
+        json!({"op":"create","kind":"drawing","folder":"work","title":"Other"}),
+    )?;
+    let mut other = save;
+    other["id"] = json!(2);
+    assert!(command(&b, other).is_err());
+    a.0.edit(
+        1,
+        "*** Begin Patch\n@@\n-![x](/api/attachments/1)\n+removed\n*** End Patch",
+    )?;
+    assert_eq!(count()?, 0);
+    assert_eq!(
+        db.query_row("SELECT count(*) FROM drawing_attachments", [], |r| r
+            .get::<_, i64>(0))?,
+        1
+    );
+    command(&a, json!({"op":"trash","kind":"drawing","id":1}))?;
+    let id = a.snapshot()?["trash"][0]["id"].clone();
+    assert!(command(&b, json!({"op":"purge","id":id})).is_err());
+    command(&a, json!({"op":"purge","id":id}))?;
+    assert!(crate::images::read(&a.0, 1).is_ok());
+    let mut db = repo.connect()?;
+    assert_eq!(crate::images::sweep(&mut db, RETENTION)?, 0);
+    db.execute(
+        "UPDATE attachments SET unused_since=unixepoch()-2592000",
+        [],
+    )?;
+    assert_eq!(crate::images::sweep(&mut db, RETENTION)?, 1);
+    assert!(crate::images::read(&a.0, 1).is_err());
+    Ok(())
+}
