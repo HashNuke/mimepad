@@ -8,21 +8,33 @@ Commit completed project changes as part of each task.
 
 ## Storybook-first frontend development
 
-- Build every frontend component and assembled page in Storybook first. Before changing the UI, review existing stories and identify the components, pages, states and user flows the change affects. Complete the views and interaction checks in Storybook before wiring them into the app.
-- Keep one catalogue for shared controls, feature components and pages. Use `MimePad/shared/<Component>`, `MimePad/<Feature>/components/<Component>` and `MimePad/<Feature>/<Page>` for story titles.
-- Maintain one canonical `*.stories.tsx` file per component or page. Preserve story IDs, reuse typed fixtures and add stories for distinct states. Use toolbar controls for themes and viewports. Extend existing components with reusable variants and review affected pages when shared controls change.
+- Build every frontend component and assembled page in Storybook first. Use one project-wide catalogue as the UI source of truth across milestones. Keep the design system, shared controls, feature components and pages together.
+- Use `MimePad/shared/<Component>`, `MimePad/<Feature>/components/<Component>` and `MimePad/<Feature>/<Page>` for story titles.
+- Maintain one canonical `*.stories.tsx` file per component or page. Update stories in place, preserve story IDs, reuse typed fixtures and add stories for distinct states. Never fork a page by milestone, theme or viewport.
+- Grow the design system as features need it. Extend existing components with reusable variants first. When extracting shared behavior, migrate all consumers in the same change. Review shared stories alongside affected pages and user flows.
 
 ### Presentational views and containers
 
 - Import the same production views into Storybook and the app. Compose pages from shared and feature views. Keep markup, styling and local interaction state in the views. Give each view typed display props and callbacks for user actions.
 - Keep data fetching, persistence, navigation, permissions and business rules in app containers. For example, a note editor receives Markdown and an `onSave` callback. Its container loads the note by `note_id`, saves edits and passes saving or conflict states back to the view.
-- Limit stories to fixtures, callbacks, decorators and interaction checks. Never duplicate production markup or styles in stories, build parallel mock screens or require a running MimePad server to render a story.
+- Keep the app shell independent of feature workflows. Pass it localized navigation labels and the actions the current user is authorized to take.
+- Limit stories to typed fixtures, callbacks, decorators and interaction checks. Never duplicate production markup or styles in stories, build parallel mock screens or require a running MimePad server to render a story.
 
-### Review and verification
+### Storybook approval for every milestone
 
-- Cover applicable loading, empty, populated, error, validation, disabled and permission states. Exercise important transitions such as filtering notes, saving edits and retrying a failed save. Check that entered text survives failures and pending actions cannot be submitted twice.
-- Run Storybook and its static build. Inspect affected stories in a browser on phone and desktop layouts in light and dark themes. Check keyboard navigation, visible focus, contrast, long content, overlays and accessible feedback for pending actions.
-- Share links to affected stories and obtain design approval before integrating the views. Return material visual changes for review. After integration, verify the same flows in the running app with real data from a disposable test repository. Report any checks that could not run.
+- Read the milestone and audit the catalogue before implementation. Map each affected page, component and user flow to existing stories and identify gaps. Complete the milestone's views and interaction checks in Storybook before wiring production containers, backend logic, database changes or integrations.
+- Cover applicable loading, empty, populated, success, error, validation, disabled and permission states. Show intermediate states during refreshes, filtering, pagination and submissions. Exercise saving edits and retrying a failed save.
+- Use shared loading skeletons that match the affected layout. Preserve entered values and keep unaffected controls usable. Prevent duplicate submissions and clear pending states on success, failure or cancellation.
+- Use production localization and formatting. Announce loading status, mark busy regions, hide decorative placeholders from assistive technology and respect reduced motion.
+- Support light and dark themes for every page and component. Default to light regardless of operating system settings. Use the Storybook toolbar to review both themes on phone and desktop. Check keyboard navigation, visible focus, contrast, long text and overlays.
+- Run `npm run storybook` and `npm run build-storybook` from the directory containing the frontend package scripts. Share links to every affected story and wait for explicit user design approval before integration. Record the approved scope and revision in the relevant document under `docs/milestones/`. Return material UI changes for approval.
+- For milestones with no visible changes, document that finding and confirm scope with the user at the same checkpoint. Keep design approval separate from implementation acceptance and verification of the running app.
+
+### UI and browser verification
+
+- Inspect every UI change in a rendered browser. Source review and automated tests alone are insufficient. After integration, verify the same flows in the running app using a disposable repository under `tmp/`.
+- Use `agent-browser` with headless Chrome for visual fidelity, layout, CSS, responsive behavior, accessibility, interactions and browser APIs. Use Lightpanda for faster DOM, content, navigation or basic interaction checks when Chromium rendering is unnecessary.
+- Cover the relevant viewport sizes and important states in a focused inspection pass. If the app cannot run or browser inspection is blocked, report exactly which checks could not run.
 
 ## Single-binary web UI
 
