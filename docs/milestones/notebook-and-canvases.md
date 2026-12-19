@@ -1,6 +1,20 @@
 # Milestone: Markdown notebook and Excalidraw canvases
 
-**Proposed scope.** Open MimePad in a browser to read and edit the same Markdown notes that assistants use through MCP. Choose **New note** to write Markdown or **New canvas** to arrange text, images, drawings and links to notes on an infinite board. Both document types live in the existing flat folders and appear together in browser search.
+**Proposed scope.** Open MimePad in a browser to read and edit the same Markdown notes that assistants use through MCP. Choose **New note** to write Markdown or **New drawing** to arrange text, images, drawings and links to notes on an infinite board. All document types live in the existing flat folders and appear together in browser search.
+
+## Document types and proposed MCP tools
+
+Markdown notes and Excalidraw drawings are the first two document types. A drawing is the saved document and the canvas is its editing surface. Each type owns its storage format, editor, search text and MCP operations. Share folder browsing, navigation, search results and attachment storage. Identify a document by its type and integer ID together so note 7 and drawing 7 can coexist.
+
+| Scope | Tools | Contract |
+| --- | --- | --- |
+| Markdown | `create_note`, `read_note`, `edit_note`, `grep_notes` | Preserve existing signatures and Markdown behavior. |
+| Excalidraw | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` | Create returns a `drawing_id`. Read and edit address a drawing by that ID. Search returns drawing hits. |
+| Images | `add_image`, `read_image` | Store or retrieve image bytes under the Notes grant. Return a reusable `attachment_id` and Markdown link on upload. |
+
+The proposed `add_image` operation stores the image once without choosing its placement. Use the returned link in `create_note` or `edit_note`, or pass the attachment ID and canvas coordinates to `create_drawing` or `edit_drawing`. Browser paste handles both steps in one gesture. Unused uploads follow the same cleanup policy as other unreferenced attachments.
+
+Adding another document type should extend the creation menu and register its own editor, storage and tools without changing how existing tools interpret their inputs.
 
 ## Markdown stays Markdown
 
@@ -19,9 +33,22 @@ Autosave shows pending, saved, failed and conflicting edits. Check the revision 
 
 ## Canvas experience
 
-Use `@excalidraw/excalidraw` for text, freehand drawing, shapes, arrows, groups, pasted images, pan, zoom and undo. A canvas has its own `canvas_id`, title, folder and timestamps. Reopening it restores editable elements, layout, bindings and images.
+Use `@excalidraw/excalidraw` for text, freehand drawing, shapes, arrows, groups, pasted images, pan, zoom and undo. A drawing has its own `drawing_id`, title, folder and timestamps. Reopening it restores editable elements, layout, bindings and images.
 
 Drag a Markdown note onto a board to place a card linked by `note_id`. Opening the card takes the reader to the original note. Resolve its preview from the current note so later edits appear on refresh. Moving or removing the card only changes the board. Multiple boards can reference the same note.
+
+## Rendered content within a drawing
+
+Insert an image or paste source into a preview editor. For generated content, persist the format and original source with the element so the owner can reopen it, edit the source and regenerate the preview in place. Expose that source through `read_drawing` and index it for search. Keep the last good preview and the draft if rendering fails.
+
+| Input | Canvas behavior |
+| --- | --- |
+| CSV | Render a movable, resizable table by default. Preserve quoted commas, embedded newlines, empty cells and leading zeros. Allow an optional chart for compatible numeric data. |
+| MathML | Render the equation locally as SVG using MathJax. |
+| Mermaid | Keep a source-editable diagram. Offer conversion to independent Excalidraw shapes for supported diagrams, explaining that later shape edits do not update the source. |
+| PlantUML | Render locally as an image. Verify browser renderer coverage, licensing and bundle size before selecting the implementation. |
+
+[Excalidraw supports charts from pasted spreadsheet data](https://github.com/excalidraw/excalidraw#features). MimePad supplies the CSV table preview and source editor. A CSV table can live alongside a sketch without creating a separate document. Avoid remote rendering services so private document content stays local.
 
 ## SQLite storage and attachments
 
@@ -30,9 +57,9 @@ Keep all persistent document data in the configured `mimepad.sqlite3`. A consist
 | Table | Responsibility |
 | --- | --- |
 | `notes` | Existing Markdown source and metadata. |
-| `canvases` | Native Excalidraw scene JSON, including element IDs, file references, bindings and persistent scene settings. |
+| `drawings` | Native Excalidraw scene JSON, including element IDs, file references, bindings and persistent scene settings. |
 | `attachments` | Original bytes as a BLOB, unique SHA-256 digest, MIME type, byte count and creation time. |
-| `canvas_attachments` | Map each pair of `canvas_id` and Excalidraw `fileId` to an attachment ID. |
+| `drawing_attachments` | Map each pair of `drawing_id` and Excalidraw `fileId` to an attachment ID. |
 | `note_attachments` | Associate Markdown notes with the attachments referenced in their source. |
 
 When someone pastes a screenshot, the server hashes the bytes and reuses an existing attachment if the bytes match. Save the document and its attachment associations in one transaction. Keep image bytes out of scene JSON. Moving an image changes its coordinates without uploading the file again. On reopen, reconstruct Excalidraw's file collection from the saved mappings.
