@@ -4,6 +4,10 @@ export default {
   stories: ["../src/**/*.stories.tsx"],
   staticDirs: [
     {
+      from: "../node_modules/@mathjax/mathjax-newcm-font/svg",
+      to: "/fonts/mathjax/svg",
+    },
+    {
       from: "../node_modules/@excalidraw/excalidraw/dist/prod/fonts",
       to: "/fonts",
     },

@@ -167,7 +167,9 @@ export function InsertSource({
           <textarea value={value} onChange={(e) => setValue(e.target.value)} />
         </label>
         <label>
-          {t(rows.length > 20 ? "drawing.first" : "drawing.preview")}
+          {t(
+            !prepare && rows.length > 20 ? "drawing.first" : "drawing.preview",
+          )}
         </label>
         <div className={styles.tableScroll}>
           {!value.trim() ? (

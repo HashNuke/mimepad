@@ -121,6 +121,7 @@ The card, heading, fields and submit button stay in place across all three state
 
 ### Drawings / components / InsertSource
 
+- [Local Previews](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--local-previews)
 - [Choose Format](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--choose-format)
 - [Update Selection](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--update-selection)
 - [Rendering](http://localhost:6006/?path=/story/mimepad-drawings-components-insertsource--rendering)

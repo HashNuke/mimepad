@@ -115,3 +115,34 @@ export const Rendering: Story = {
     ).toBeDisabled();
   },
 };
+
+import { renderSource } from "./renderSource";
+export const LocalPreviews: Story = {
+  args: {
+    format: "CSV",
+    source: "Item,Count\nTea,2",
+    prepare: async (format, value) => (
+      <img alt={format} src={(await renderSource(format, value)).url} />
+    ),
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    for (const [format, value] of [
+      ["CSV", ""],
+      ["Chart", ""],
+      ["MathML", equation],
+      ["PlantUML", plant],
+      ["Mermaid", mermaid],
+      ["Shapes", ""],
+    ]) {
+      await userEvent.selectOptions(c.getByRole("combobox"), format);
+      if (value) {
+        await userEvent.click(c.getByRole("textbox"));
+        await userEvent.paste(value);
+      }
+      await expect(
+        await c.findByAltText(format, {}, { timeout: 10000 }),
+      ).toBeVisible();
+    }
+  },
+};
