@@ -28,3 +28,17 @@ jobs:
       - run: cargo +stable fmt --check
       - run: cargo +stable clippy --locked --all-targets -- -D warnings
       - run: cargo +stable test --locked
+      - name: Check packaged notebook
+        run: |
+          # Cargo counts the generated, ignored frontend/dist files as dirty.
+          changes=$(git status --porcelain --untracked-files=all)
+          test -z "$changes"
+          cargo +stable package --locked --allow-dirty
+          archive=$(find target/package -maxdepth 1 -name 'mimepad-*.crate' -print -quit)
+          tar -tzf "$archive" > "$RUNNER_TEMP/package-files"
+          grep -q '/frontend/dist/index.html$' "$RUNNER_TEMP/package-files"
+          grep -q '/frontend/dist/assets/plantuml/frame.js$' "$RUNNER_TEMP/package-files"
+          grep -q '/frontend/dist/fonts/.*woff2$' "$RUNNER_TEMP/package-files"
+          if grep -Eq '/(node_modules|storybook-static|frontend/src)/' "$RUNNER_TEMP/package-files"; then
+            exit 1
+          fi
