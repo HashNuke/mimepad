@@ -10,9 +10,9 @@ Markdown notes and Excalidraw drawings are the first two document types. A drawi
 | --- | --- | --- |
 | Markdown | `create_note`, `read_note`, `edit_note`, `grep_notes` | Preserve existing signatures and Markdown behavior. |
 | Excalidraw | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` | Create returns a `drawing_id`. Read and edit address a drawing by that ID. Search returns drawing hits. |
-| Images | `add_image`, `read_image` | Store or retrieve image bytes under the Notes grant. Return a reusable `attachment_id` and Markdown link on upload. |
+| Images | `upload_image`, `read_image` | Store or retrieve image bytes under the Notes grant. Return a reusable `attachment_id` and Markdown link on upload. |
 
-The proposed `add_image` operation stores the image once without choosing its placement. Use the returned link in `create_note` or `edit_note`, or pass the attachment ID and canvas coordinates to `create_drawing` or `edit_drawing`. Browser paste handles both steps in one gesture. Unused uploads follow the same cleanup policy as other unreferenced attachments.
+The proposed `upload_image` operation stores the image once without choosing its placement. Use the returned link in `create_note` or `edit_note`, or pass the attachment ID and canvas coordinates to `create_drawing` or `edit_drawing`. Browser paste handles both steps in one gesture. Unused uploads follow the same cleanup policy as other unreferenced attachments.
 
 Adding another document type should extend the creation menu and register its own editor, storage and tools without changing how existing tools interpret their inputs.
 
