@@ -1,6 +1,41 @@
 import type { Format } from "./Drawing";
-import { checkMermaid, csvSvg, plantSvg, requireValid } from "./render";
+import { checkMermaid, csvSvg, plantLines, requireValid } from "./render";
 import mathUrl from "mathjax/mml-svg.js?url";
+
+async function plantSvg(source: string) {
+  const lines = plantLines(source);
+  const frame = document.createElement("iframe");
+  frame.hidden = true;
+  frame.sandbox.add("allow-scripts");
+  frame.src = "/assets/plantuml/index.html";
+  const channel = new MessageChannel();
+  let timer: number | undefined;
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      const stop = () => reject(new Error("Cannot render diagram"));
+      timer = window.setTimeout(stop, 8000);
+      channel.port1.onmessage = ({ data }) => {
+        // PlantUML also returns successful SVGs containing its syntax error screen.
+        if (
+          typeof data === "string" &&
+          data.length <= 4_000_000 &&
+          !/>PlantUML version [^<]+<\/text>/.test(data)
+        )
+          resolve(data);
+        else stop();
+      };
+      frame.onerror = stop;
+      // The sandboxed frame has an opaque origin. Only the transferred port can reply.
+      frame.onload = () =>
+        frame.contentWindow?.postMessage(lines, "*", [channel.port2]);
+      document.body.appendChild(frame);
+    });
+  } finally {
+    clearTimeout(timer);
+    channel.port1.close();
+    frame.remove();
+  }
+}
 
 type MathEngine = {
   startup: { promise: Promise<void> };
@@ -149,7 +184,7 @@ async function render(format: Format, source: string) {
     format === "CSV" || format === "Chart"
       ? csvSvg(source, format === "Chart")
       : format === "PlantUML"
-        ? plantSvg(source)
+        ? await plantSvg(source)
         : format === "MathML"
           ? await math(source)
           : await mermaidSvg(source);

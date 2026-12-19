@@ -25,7 +25,14 @@ async fn page() -> Response {
     response
 }
 async fn asset(OriginalUri(uri): OriginalUri) -> Response {
-    serve(uri.path().trim_start_matches('/'))
+    let mut response = serve(uri.path().trim_start_matches('/'));
+    if uri.path().starts_with("/assets/plantuml/") {
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "no-cache".parse().unwrap());
+        response.headers_mut().insert(header::CONTENT_SECURITY_POLICY,"sandbox allow-scripts; default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'".parse().unwrap());
+    }
+    response
 }
 fn serve(name: &str) -> Response {
     let Some((_, bytes)) = ASSETS.iter().find(|(path, _)| *path == name) else {

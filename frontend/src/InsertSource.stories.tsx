@@ -146,3 +146,34 @@ export const LocalPreviews: Story = {
     }
   },
 };
+
+export const PlantUMLDiagrams: Story = {
+  args: {
+    ...LocalPreviews.args!,
+    format: "PlantUML",
+    source: "@startuml\nclass Order\nOrder --> Customer\n@enduml",
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    for (const body of [
+      "",
+      "start\n:Write;\nstop",
+      "[App] --> [Store]",
+      "Alice -> Bob: Hi",
+    ]) {
+      if (body) {
+        await userEvent.clear(c.getByRole("textbox"));
+        await userEvent.paste("@startuml\n" + body + "\n@enduml");
+      }
+      await expect(
+        await c.findByAltText("PlantUML", {}, { timeout: 8000 }),
+      ).toBeVisible();
+    }
+    await userEvent.clear(c.getByRole("textbox"));
+    await userEvent.paste("@startuml\nthis is invalid syntax !!\n@enduml");
+    await expect(
+      await c.findByRole("alert", {}, { timeout: 8000 }),
+    ).toBeVisible();
+    await expect(c.getByAltText("PlantUML")).toBeVisible();
+  },
+};

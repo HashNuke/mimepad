@@ -32,6 +32,7 @@ fn main() {
             "src",
             "index.html",
             "build.mjs",
+            "plant.mjs",
             "vite.config.ts",
             "package.json",
             "package-lock.json",

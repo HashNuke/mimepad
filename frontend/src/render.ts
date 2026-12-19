@@ -84,53 +84,20 @@ export function csvSvg(source: string, chart = false) {
   );
 }
 
-export function plantSvg(source: string) {
-  requireValid(source.length <= 16000);
-  const lines = source
-    .trim()
-    .split(/\r?\n/)
-    .map((x) => x.trim())
-    .filter((x) => x && !x.startsWith("'"));
-  requireValid(lines.shift() === "@startuml" && lines.pop() === "@enduml");
-  const actors = new Set<string>();
-  const messages = [];
-  for (const line of lines) {
-    const actor = /^(?:actor|participant)\s+([\w.]+)$/.exec(line);
-    if (actor) {
-      actors.add(actor[1]);
-      continue;
-    }
-    const m = /^([\w.]+)\s*(--?>)\s*([\w.]+)\s*:\s*(.+)$/.exec(line);
-    requireValid(m && m[1] !== m[3]);
-    actors.add(m[1]);
-    actors.add(m[3]);
-    messages.push(m);
-  }
-  requireValid(messages.length && messages.length <= 50 && actors.size <= 14);
-  const names = [...actors];
-  const gap = Math.max(
-    150,
-    ...messages.map((m) => m[4].length * 10 + 30),
-    ...names.map((n) => n.length * 10 + 30),
+export function plantLines(source: string) {
+  requireValid(
+    source.length <= 16000 &&
+      !/(?:^|\s)!\w|%\w+\s*\(|<\s*img\b|\b(?:https?|file|data):(?=\S)/im.test(
+        source,
+      ),
   );
-  const x = (name: string) => gap * (names.indexOf(name) + 0.5);
-  const height = messages.length * 54 + 68;
-  let body = names
-    .map(
-      (n) =>
-        label(x(n) - n.length * 4.5, 26, n) +
-        `<path d="M${x(n)} 36V${height}" stroke="#9094af" stroke-dasharray="5 5"/>`,
-    )
-    .join("");
-  messages.forEach(([, from, arrow, to, text], i) => {
-    const a = x(from),
-      b = x(to),
-      y = 82 + i * 54;
-    body +=
-      label(Math.min(a, b) + 10, y - 9, text) +
-      `<path d="M${a} ${y}H${b}" stroke="#5541ae" stroke-width="2" ${arrow === "-->" ? 'stroke-dasharray="6 4"' : ""}/><path d="M${b} ${y}l${Math.sign(a - b) * 10} -5v10Z" fill="#5541ae"/>`;
-  });
-  return svg(gap * names.length, height, body);
+  const lines = source.trim().split(/\r?\n/);
+  requireValid(
+    lines.length <= 500 &&
+      lines[0].trim() === "@startuml" &&
+      lines.at(-1)?.trim() === "@enduml",
+  );
+  return lines;
 }
 export function checkMermaid(source: string) {
   requireValid(

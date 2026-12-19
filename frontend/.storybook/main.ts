@@ -3,6 +3,7 @@ export default {
   framework: "@storybook/react-vite",
   stories: ["../src/**/*.stories.tsx"],
   staticDirs: [
+    "../public",
     {
       from: "../node_modules/@mathjax/mathjax-newcm-font/svg",
       to: "/fonts/mathjax/svg",

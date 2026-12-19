@@ -7,3 +7,5 @@
 /.impeccable/review/
 
 /frontend/dist/
+
+/frontend/public/assets/plantuml/

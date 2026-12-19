@@ -551,6 +551,18 @@ async fn notebook_browser_sessions() -> Result<()> {
                 .contains("javascript")
         );
     }
+    let renderer = client
+        .get(format!("{origin}/assets/plantuml/index.html"))
+        .send()
+        .await?
+        .error_for_status()?;
+    let policy = renderer.headers()["content-security-policy"].to_str()?;
+    assert!(
+        policy.contains("sandbox allow-scripts")
+            && policy.contains("default-src 'none'")
+            && !policy.contains("allow-same-origin")
+    );
+    assert_eq!(renderer.headers()["cache-control"], "no-cache");
     let session = format!("{origin}/api/session");
     let profile = || client.get(&session);
     let credentials = json!({"username":"owner","password":OWNER});

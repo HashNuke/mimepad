@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { csvSvg, plantSvg, checkMermaid } from "../src/render.ts";
+import { csvSvg, plantLines, checkMermaid } from "../src/render.ts";
 test("table keeps quoted newlines, leading zeros and empty cells", () => {
   const data = csvSvg('ID,Text,Cost\n009,"red,\nblue",\n010,<script>,10');
   for (const part of ["009", "red,", "blue", "&lt;script&gt;"])
@@ -9,13 +9,20 @@ test("table keeps quoted newlines, leading zeros and empty cells", () => {
   assert.throws(() => csvSvg("x,y\na,NaN", true));
   assert.match(csvSvg("x,y\na,0\nb,12", true), />12</);
 });
-test("local sequence subset handles requests, replies and text safely", () => {
-  const svg = plantSvg(
-    "@startuml\nactor Alice\nAlice -> Service: <go>\nService --> Alice: OK\n@enduml",
-  );
-  assert.ok(svg.includes("&lt;go&gt;") && svg.includes("OK"));
-  assert.throws(() => plantSvg("@startuml\n!include external\n@enduml"));
-  assert.throws(() => plantSvg("@startuml\nA -> A: recursive\n@enduml"));
+test("PlantUML passes local diagrams through and refuses external resources", () => {
+  assert.deepEqual(plantLines("@startuml\r\nclass Order\r\n@enduml"), [
+    "@startuml",
+    "class Order",
+    "@enduml",
+  ]);
+  for (const line of [
+    "!include external",
+    "!includeurl https://example.org",
+    "<img:foo>",
+    "!while true",
+    "%load_json(x)",
+  ])
+    assert.throws(() => plantLines("@startuml\n" + line + "\n@enduml"));
 });
 test("private diagrams reject configuration and external content", () => {
   for (const bad of [
@@ -33,4 +40,13 @@ test("single-column CSV preserves empty quoted cells and semicolons", () => {
   const svg = csvSvg('Name\n"one;two"\n""\n');
   assert.ok(svg.includes("one;two"));
   assert.equal(svg.match(/<rect /g).length, 3);
+});
+
+test("resource-like suffixes in participant names are ordinary text", () => {
+  assert.equal(
+    plantLines(
+      "@startuml\nApp -> Metadata: Read\nClient -> Profile: Save\n@enduml",
+    ).length,
+    4,
+  );
 });

@@ -145,7 +145,8 @@ const en = {
   "drawing.shapes": "Mermaid as shapes",
   "drawing.warning":
     "Creates independent shapes. Edits to shapes won’t change the source.",
-  "drawing.plant": "Sequence diagrams with participants and messages only.",
+  "drawing.plant":
+    "Rendered locally. Use @startuml and @enduml. External includes are disabled.",
   "drawing.insert": "Insert {format}",
   "drawing.source": "Source",
   "drawing.preview": "Preview",
@@ -303,7 +304,8 @@ const es: Record<Message, string> = {
   "drawing.shapes": "Mermaid como formas",
   "drawing.warning":
     "Crea formas independientes. Los cambios en ellas no modifican el código.",
-  "drawing.plant": "Solo diagramas de secuencia con participantes y mensajes.",
+  "drawing.plant":
+    "Renderizado local. Usa @startuml y @enduml. No se admiten archivos externos.",
   "drawing.insert": "Insertar {format}",
   "drawing.source": "Código",
   "drawing.preview": "Vista previa",
