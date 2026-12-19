@@ -40,7 +40,7 @@ async fn call(client: &Peer<RoleClient>, name: &'static str, args: Value) -> Res
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn authenticated_note_workflow() -> Result<()> {
-    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    laravel_core::tls::install_crypto_provider();
     let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
     fs::create_dir_all(&scratch)?;
     let isolated = tempfile::Builder::new()

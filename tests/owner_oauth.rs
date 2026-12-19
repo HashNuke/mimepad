@@ -44,6 +44,7 @@ fn digest(s: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn owner_consent_and_persistent_grants() -> Result<()> {
+    laravel_core::tls::install_crypto_provider();
     let scratch = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
     fs::create_dir_all(&scratch)?;
     let temp = tempfile::Builder::new()
