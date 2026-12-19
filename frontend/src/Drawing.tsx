@@ -7,7 +7,7 @@ import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
 import type { ExcalidrawProps } from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useRef, type ReactNode, useState } from "react";
-import Papa from "papaparse";
+import { parseTable } from "./render";
 import { Modal } from "./Controls";
 export function Drawing({
   initialData,
@@ -79,10 +79,7 @@ export function InsertSource({
   const value = values[key] ?? "";
   const setValue = (v: string) => setValues({ ...values, [key]: v });
   const table = useMemo(
-    () =>
-      format === "CSV"
-        ? Papa.parse<string[]>(value, { skipEmptyLines: true })
-        : null,
+    () => (format === "CSV" ? parseTable(value) : null),
     [value, format],
   );
   const rows = table?.data ?? [];

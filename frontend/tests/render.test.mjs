@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { csvSvg, plantSvg, checkMermaid } from "../src/render.ts";
+test("table keeps quoted newlines, leading zeros and empty cells", () => {
+  const data = csvSvg('ID,Text,Cost\n009,"red,\nblue",\n010,<script>,10');
+  for (const part of ["009", "red,", "blue", "&lt;script&gt;"])
+    assert.ok(data.includes(part));
+  assert.throws(() => csvSvg("x,y\na"));
+  assert.throws(() => csvSvg("x,y\na,NaN", true));
+  assert.match(csvSvg("x,y\na,0\nb,12", true), />12</);
+});
+test("local sequence subset handles requests, replies and text safely", () => {
+  const svg = plantSvg(
+    "@startuml\nactor Alice\nAlice -> Service: <go>\nService --> Alice: OK\n@enduml",
+  );
+  assert.ok(svg.includes("&lt;go&gt;") && svg.includes("OK"));
+  assert.throws(() => plantSvg("@startuml\n!include external\n@enduml"));
+  assert.throws(() => plantSvg("@startuml\nA -> A: recursive\n@enduml"));
+});
+test("private diagrams reject configuration and external content", () => {
+  for (const bad of [
+    "%%{init: {}}%%",
+    "---\nconfig:",
+    "graph LR\nclick A callback",
+    "graph LR\nA[<img>]",
+    "graph LR\nA@{ img: 'https://x' }",
+  ])
+    assert.throws(() => checkMermaid(bad));
+  checkMermaid("flowchart LR\n A[Start] --> B[End]");
+});
+
+test("single-column CSV preserves empty quoted cells and semicolons", () => {
+  const svg = csvSvg('Name\n"one;two"\n""\n');
+  assert.ok(svg.includes("one;two"));
+  assert.equal(svg.match(/<rect /g).length, 3);
+});

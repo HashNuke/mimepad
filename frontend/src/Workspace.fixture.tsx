@@ -5,7 +5,7 @@ import { Settings } from "./Settings";
 import { useEffect, useRef, useState } from "react";
 import { convertToExcalidrawElements } from "@excalidraw/excalidraw";
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
-import Papa from "papaparse";
+import { parseTable } from "./render";
 
 import { Library } from "./Library";
 import { SaveStatus } from "./Controls";
@@ -473,9 +473,7 @@ export function Workspace({
           onInsert={(format, value) => {
             const board = api.current;
             if (!board) return;
-            const rows = Papa.parse<string[]>(value, {
-              skipEmptyLines: true,
-            }).data;
+            const rows = parseTable(value).data;
             const widths = rows[0].map((_, i) =>
               rows.reduce((max, row) => Math.max(max, row[i].length), 0),
             );
