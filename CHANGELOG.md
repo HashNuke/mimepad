@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Back up the database and configuration before upgrading.** Starting MimePad or running an account command upgrades supported databases to SQLite schema version 9. Restore the backup to roll back.
+- Open the private notebook at the configured base URL. Edit Markdown and Excalidraw drawings, paste images, search, star documents and recover deleted items from Trash for 30 days.
+- Insert editable CSV tables and charts, MathML, Mermaid and PlantUML diagrams into drawings. Use the new drawing and image MCP tools with the Notes grant.
+- The standalone executable includes the frontend and local renderer assets. Building from a source checkout also requires Node.js and npm.
+
 ## 1.0.0 - 2026-12-19
 
 - **Back up the database and configuration together before upgrading.** Stop the old service first. The first startup or account command migrates SQLite versions 5–7 to version 8. Older binaries cannot open the upgraded database. See the [upgrade guide](docs/guide.md#accounts-and-upgrades).

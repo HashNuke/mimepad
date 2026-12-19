@@ -44,7 +44,7 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
 ## Open the browser notebook (unreleased)
 
-The notebook and the drawing and image tools below require a [source build](docs/guide.md#browser-notebook) from this branch.
+The notebook and the drawing and image tools below require a [source build](docs/guide.md#building-the-browser-notebook) from this branch.
 
 With built-in authentication, visit [the local server](http://127.0.0.1:8467/) and sign in with your MimePad username and password. Choose **New** to create a Markdown note or an Excalidraw drawing. Browser and MCP edits use the same SQLite database. The executable includes the editor and its fonts. See the [notebook guide](docs/guide.md#browser-notebook) for hosting, attachments and backups.
 

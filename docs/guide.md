@@ -29,7 +29,20 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 - To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the owning account.
 - Moving a folder to Trash includes its contents. Restore it within 30 days. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
 
-For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `frontend/` before building with Cargo. Repeat after changing the lockfile. The build script bundles the UI. Before packaging, run `npm run build` in `frontend/` so that the archive includes current assets. Packaged builds use those assets directly.
+### Drawing inserts
+
+Choose **Insert** on a drawing and select a format. To edit a generated image, select exactly one and choose **Insert** again. The dialog opens its original source. **Update selection** keeps the element ID and width, resets any crop and adjusts the height. Pasted images and converted shapes have no source editor. A failed preview leaves the previous image intact. The source is available through `read_drawing` in the element's `customData`.
+
+- **CSV table** preserves text including leading zeros and quoted line breaks. Use up to 90 rows and 25 columns. **CSV bar chart** takes a header and two columns of labels and non-negative numbers.
+- **MathML** accepts presentation markup inside `<math>`. MathJax creates SVG locally.
+- **Mermaid** creates an image. **Mermaid as shapes** converts supported flowcharts to independent elements. Moving a shape leaves the original source unchanged.
+- **PlantUML** uses the [official engine](https://github.com/plantuml/plantuml/blob/master/PUBLISHING_NPM.md). Wrap the diagram in `@startuml` and `@enduml`. Sequence, class, activity and component diagrams have been tested. External includes, preprocessing directives and remote image references are disabled. Keep inputs within 500 lines and 16,000 characters.
+
+These inserts run in your browser. The notebook saves generated images as PNGs in SQLite, with editable source in the scene. The account menu’s **Settings** also lets you switch themes for this account on this device.
+
+### Building the browser notebook
+
+For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `frontend/` before building with Cargo. Repeat after changing the lockfile. The build script bundles the UI. Before packaging, run `npm run build` in `frontend/` so that the archive includes current assets. Verify that `git status --porcelain --untracked-files=all` is empty, then run `cargo package --locked --allow-dirty` at the repository root. Cargo counts the generated files in the ignored `frontend/dist` directory as dirty. Packaged builds use those assets directly.
 
 ### Accounts and upgrades
 

@@ -15,7 +15,7 @@ Open [the notebook](http://localhost:6006/?path=/story/mimepad-notebook-workspac
 ## What works in the preview
 
 - The workspace uses fictional documents and a local session. Edits reset on reload. Sign-in, permissions, favorites, saving, retry and conflict resolution are demonstrations. No request goes to a running MimePad server.
-- Markdown editing and the Excalidraw board are interactive. CSV previews use the entered data and insert aligned text. MathML, Mermaid and PlantUML show fixed sample outputs. The linked note and inline thumbnail illustrate the design without live synchronization.
+- Markdown editing and the Excalidraw board are interactive. The workspace and Local Previews story use the bundled renderers for CSV tables and bar charts, MathML, Mermaid and PlantUML. The individual static examples use fixed outputs. The linked note and inline thumbnail illustrate the design without live synchronization.
 - The workspace fixture supplies navigation and data to the reusable views. Run `npm run typecheck` and `npm run build-storybook` from `frontend/` to verify the catalogue.
 
 ## Document and folder actions
@@ -25,7 +25,7 @@ Right-click a row, press Shift+F10 on a focused row, or tap its ellipsis. Action
 - Open, favorite, rename, move, duplicate or delete a note or drawing. Confirm before deleting. Copies get their own document IDs.
 - Create a note or drawing in a folder, rename the folder, or pick one of six theme colors. Renaming retains the color and updates the documents in the folder.
 - In the header, the star, source toggle and expand control follow the save indicator. The **Heading** menu in the formatting row offers Paragraph and Heading 1–6. Hover, focus or tap the edited date for the creation date.
-- Pasted and selected images use the same asynchronous upload callback. The fixture keeps files in browser memory and returns sample attachment paths. SQLite persistence and authenticated uploads remain part of the integration milestone.
+- Pasted and selected images use the same asynchronous upload callback. The fixture keeps files in browser memory and returns sample attachment paths. The running app uses authenticated uploads and stores the bytes in SQLite.
 
 ## Search
 
@@ -37,9 +37,9 @@ Trash stays above the account menu while folders scroll. The count includes one 
 
 Restore brings back a folder with its color and contents. If the name is taken, the restored folder gets a numeric suffix. Restoring a single document recreates its original folder if needed. Trash shows the time remaining in the 30-day recovery window. Deleting permanently before then requires separate confirmation.
 
-The workspace keeps these changes in memory until reload. After design approval, store Trash per user in SQLite and exclude trashed documents from active collections and search.
+The workspace keeps these changes in memory until reload. The running app stores Trash per user in SQLite and excludes trashed documents from active collections and search.
 
-## CodeMirror 6 trial
+## CodeMirror 6 editor
 
 The editable note title lives in the top bar. The formatting controls occupy a fixed second row while the document scrolls. A heading inside the document belongs to the Markdown itself.
 
