@@ -20,17 +20,17 @@ Use this checklist to track production delivery. The sections below specify the 
 
 ### 0. Review and approve the designs
 
-- [ ] Map every user flow below to its canonical story. Fill gaps in the catalogue, including upload and rendering failures, permissions, restore name collisions and near-expiry Trash items. Use typed fixtures and callbacks with the same presentation components that ship.
-- [ ] Review desktop and phone layouts in light and dark themes, English and Spanish. Check keyboard navigation, visible focus, contrast, long text, touch controls, dialogs and reduced motion. Verify loading, refreshing, validation, empty, error, retry, disabled and read-only states.
-- [ ] From `frontend/`, run `npm run storybook`, `npm run typecheck` and `npm run build-storybook`. Exercise interactions in Chromium with `agent-browser` and share the [story links](notebook-storybook.md#all-stories).
+- [x] Map every user flow below to its canonical story. Fill gaps in the catalogue, including upload and rendering failures, permissions, restore name collisions and near-expiry Trash items. Use typed fixtures and callbacks with the same presentation components that ship.
+- [x] Review desktop and phone layouts in light and dark themes, English and Spanish. Check keyboard navigation, visible focus, contrast, long text, touch controls, dialogs and reduced motion. Verify loading, refreshing, validation, empty, error, retry, disabled and read-only states.
+- [x] From `frontend/`, run `npm run storybook`, `npm run typecheck` and `npm run build-storybook`. Exercise interactions in Chromium with `agent-browser` and share the [story links](notebook-storybook.md#all-stories).
 
-**Checkpoint 0.** The user approved the full catalogue at `3c7a365` for integration. This covers presentation and interactions only. Return material design changes for review.
+**Checkpoint 0.** The user approved the full catalogue at `3c7a365` for integration. This covers presentation and interactions only. Return material design changes for review. Storybook build and type checking passed. Verified the additional restore name collision and render failure interactions on desktop and phone in Chromium.
 
 ### 1. Private storage and API foundations
 
 - [ ] Add forward-only Laravel migrations in `database/migrations/`. Keep the v7 bootstrap intact. Cover [documents and attachments](#sqlite-storage-and-attachments), folder colors, favorites, automatic titles, revisions, user preferences and [Trash](#trash-and-retention). Advance SQLite compatibility when older binaries could misinterpret new data.
 - [ ] Scope every operation to the authenticated user. Keep IDs stable across edits, moves, Trash and restore. Authorize related documents, folder destinations, image references and linked notes as well as direct reads. Preserve public integer IDs and distinguish a note from a drawing with the same ID.
-- [ ] Define shared operations for the browser and MCP. Preserve existing Markdown tools and folder behavior. Define revision checks, validation failures, access rules and the [absolute links](#base-url-and-mcp-links) returned by each tool.
+- [ ] Use thin HTTP and MCP controllers, shared application services for policy and transactions, and owner-scoped repositories for persistence. Preserve existing Markdown tools and folder behavior. Define revision checks, validation failures, access rules and the [absolute links](#base-url-and-mcp-links) returned by each tool.
 
 **Checkpoint 1.** Test fresh installation, upgrades from supported databases and repeated startup in disposable repositories under `tmp/`. Compare existing Markdown bytes, IDs, folders, timestamps and ownership. Verify two users can have identically named folders without sharing data. Run existing OAuth and MCP regression tests.
 

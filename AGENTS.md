@@ -61,6 +61,10 @@ Use `$XDG_CONFIG_HOME/mimepad/config.toml` when XDG_CONFIG_HOME is absolute. Oth
 
 Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built-in authorization accepts public HTTPS client ID metadata documents, validates client identity and callback, and requires explicit user approval, S256 PKCE, and hashed opaque credentials. Store salted Argon2id hashes in SQLite. Import the old TOML owner hash on upgrade. Only the owner can authorize host agents. Existing deployments may use an external issuer with token introspection in single-owner mode. See the [MCP authorization specification](https://modelcontextprotocol.io/specification/latest/basic/authorization).
 
+## Backend architecture
+
+Use Controller–Service–Repository for backend features. HTTP controllers and MCP handlers authenticate callers, decode transport inputs and map responses. Share application services across transports for validation, authorization, business rules and transaction boundaries. Keep SQL, persistence and owner-scoped queries in repositories. Test each boundary and exercise the complete flow with disposable SQLite databases.
+
 ## Secure implementation
 
 - Bind all runtime SQL values as parameters. Never splice input into SQL. Use static queries or select identifiers and sort directions from a closed set of trusted constants.
