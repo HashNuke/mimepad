@@ -309,6 +309,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     );
     let create = json!({"title":"Ideas","content":"one\n\n\ttwo\n"});
     let created = call(&client, "create_note", create.clone()).await?;
+    assert_eq!(created["revision"], 1);
     assert_eq!(created["folder"], "general");
     let duplicate = call(&client, "create_note", create).await?;
     assert_ne!(created["note_id"], duplicate["note_id"]);
@@ -332,6 +333,7 @@ async fn authenticated_note_workflow() -> Result<()> {
         "9\tfiller\n10\tfiller\n"
     );
     let past = call(&client, "read_note", read(45, 1)).await?;
+    assert_eq!(past["revision"], 1);
     assert_eq!(past["content"], "");
     assert_eq!(past["totalLines"], 44);
     assert!(past["startLine"].is_null());

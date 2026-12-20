@@ -372,7 +372,7 @@ impl NotesServer {
     }
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
-        description = "Create a note and return its numeric note_id. Folder defaults to general. Titles may repeat.",
+        description = "Create a note and return its numeric note_id and revision. Folder defaults to general. Titles may repeat.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -398,7 +398,7 @@ impl NotesServer {
     }
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
-        description = "Read a note title and numbered content lines. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
+        description = "Read a note title, numbered content lines and the whole note’s revision. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

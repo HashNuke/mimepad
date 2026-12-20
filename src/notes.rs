@@ -259,10 +259,10 @@ impl Notebook {
 
     pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
-        let (folder, source, title, created_at, updated_at) = self
+        let (folder, source, title, created_at, updated_at, revision) = self
             .tool_read()?
             .query_row(
-                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
+                "SELECT folder,content,title,created_at,updated_at,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
                 [note_id,self.workspace_id],
                 |r| {
                     Ok((
@@ -271,6 +271,7 @@ impl Notebook {
                         r.get::<_, String>(2)?,
                         r.get::<_, i64>(3)?,
                         r.get::<_, i64>(4)?,
+                        r.get::<_, i64>(5)?,
                     ))
                 },
             )
@@ -288,7 +289,7 @@ impl Notebook {
             }
         }
         Ok(
-            json!({"folder":folder,"note_id":note_id,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
+            json!({"folder":folder,"note_id":note_id,"revision":revision,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
             "startLine":end.map(|_| offset),"endLine":end}),
         )
     }
@@ -303,15 +304,15 @@ impl Notebook {
             "INSERT OR IGNORE INTO folders(workspace_id,name) VALUES(?,?)",
             params![self.workspace_id, folder],
         )?;
-        let note_id: i64 = tx.query_row(
-            "INSERT INTO notes(workspace_id,folder,title,content) VALUES(?,?,?,?) RETURNING id",
+        let (note_id, revision): (i64, i64) = tx.query_row(
+            "INSERT INTO notes(workspace_id,folder,title,content) VALUES(?,?,?,?) RETURNING id,revision",
             params![
                 self.workspace_id,
                 folder,
                 title.unwrap_or("Untitled"),
                 content
             ],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         crate::images::note_refs(
             &tx,
@@ -323,7 +324,7 @@ impl Notebook {
         )?;
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
-        Ok(json!({"folder":folder,"note_id":note_id,"url":url}))
+        Ok(json!({"folder":folder,"note_id":note_id,"revision":revision,"url":url}))
     }
 
     pub fn edit(&self, note_id: i64, patch: &str) -> Result<Value> {
