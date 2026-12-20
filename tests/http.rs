@@ -1,3 +1,7 @@
+// Each integration binary uses a subset of the shared database operations.
+#[allow(dead_code)]
+#[path = "../src/storage.rs"]
+mod storage;
 use anyhow::{Result, bail};
 use axum::{Form, Json, Router, http::HeaderMap, routing::post};
 use rmcp::{
@@ -15,6 +19,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
 };
+use storage::{Session, bind};
 
 struct Server(Child);
 impl Drop for Server {
@@ -402,16 +407,12 @@ async fn authenticated_note_workflow() -> Result<()> {
         call(&client, "read_note", read(40, 4)).await?["content"],
         "40\t## Friday\n41\t\n42\t- Draft the agenda\n43\t- Review open issues\n"
     );
-    let db = rusqlite::Connection::open(checkout.join("mimepad.sqlite3"))?;
+    let db = Session::open(checkout.join("mimepad.sqlite3"))?;
     db.execute(
         "UPDATE notes SET content=?,revision=revision+1 WHERE id=?2",
-        rusqlite::params![format!("new line\n{source}"), id],
+        bind![format!("new line\n{source}"), id],
     )?;
-    let stored = || {
-        db.query_row("SELECT content FROM notes WHERE id=?1", [id], |r| {
-            r.get::<_, String>(0)
-        })
-    };
+    let stored = || db.one::<String>("SELECT content FROM notes WHERE id=?1", bind![id]);
 
     let update = |revision| {
         patch(

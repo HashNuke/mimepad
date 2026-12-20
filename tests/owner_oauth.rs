@@ -1,8 +1,13 @@
+// Each integration binary uses a subset of the shared database operations.
+#[allow(dead_code)]
+#[path = "../src/storage.rs"]
+mod storage;
 use anyhow::{Context, Result, ensure};
 use axum::{Json, Router, routing::get};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, StatusCode};
-use rusqlite::Connection;
+use storage::{Session, bind};
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -304,30 +309,22 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     .json::<Value>()
     .await?;
     assert_eq!(create["result"]["structuredContent"]["folder"], "drafts");
-    let db = Connection::open(data.join("mimepad.sqlite3"))?;
+    let db = Session::open(data.join("mimepad.sqlite3"))?;
     for (raw, kind) in [(access, "access"), (original_refresh, "refresh")] {
-        let stored: String =
-            db.query_row("SELECT hash FROM oauth_tokens WHERE kind=?", [kind], |r| {
-                r.get(0)
-            })?;
+        let stored: String = db.one("SELECT hash FROM oauth_tokens WHERE kind=?", bind![kind])?;
         assert_eq!(stored, digest(raw));
     }
     assert_eq!(
-        db.query_row("SELECT code_hash FROM oauth_grants", [], |r| r
-            .get::<_, String>(0))?,
+        db.one::<String>("SELECT code_hash FROM oauth_grants", [])?,
         digest(&code)
     );
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM folders WHERE workspace_id=1",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
+        db.one::<i64>("SELECT count(*) FROM folders WHERE workspace_id=1", [])?,
         1
     );
     db.execute(
         "INSERT INTO users(username,password_hash) VALUES('alice',?)",
-        [&owner_hash],
+        bind![&owner_hash],
     )?;
     let alice_review = review(request.clone(), "alice").await?;
     let response = confirm(
@@ -374,10 +371,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let enabled_config = fs::read_to_string(&config)?;
     assert!(!enabled_config.contains("owner_password_hash"));
     assert_eq!(
-        db.query_row("SELECT password_hash FROM users WHERE id=1", [], |r| r
-            .get::<_, String>(
-            0
-        ))?,
+        db.one::<String>("SELECT password_hash FROM users WHERE id=1", [])?,
         owner_hash
     );
     db.execute("UPDATE users SET password_hash=NULL WHERE id=1", [])?;
@@ -393,7 +387,10 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     assert_eq!(refresh(original_refresh).send().await?.status(), 503);
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     drop(locked);
-    db.execute("UPDATE users SET password_hash=? WHERE id=1", [&owner_hash])?;
+    db.execute(
+        "UPDATE users SET password_hash=? WHERE id=1",
+        bind![&owner_hash],
+    )?;
     // Existing grants survive switching from pinned to open CIMD. A second
     // client cannot refresh another client's token, even in open mode.
     let open_config = enabled_config
@@ -435,11 +432,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         "1\tpersisted\n"
     );
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM folders WHERE workspace_id=1",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
+        db.one::<i64>("SELECT count(*) FROM folders WHERE workspace_id=1", [])?,
         1
     );
     db.execute("UPDATE oauth_grants SET scope='agents' WHERE user_id=1", [])?;
@@ -547,7 +540,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         assert_eq!(tokens["scope"], expected);
     }
     // Identical display names must not make two different approval targets ambiguous.
-    db.execute_batch("INSERT INTO workspaces(id,name,slug) VALUES(8,'Design','design'),(9,'Design','design-studio'),(10,'Design (design)','studio');
+    db.batch("INSERT INTO workspaces(id,name,slug) VALUES(8,'Design','design'),(9,'Design','design-studio'),(10,'Design (design)','studio');
         INSERT INTO memberships VALUES(8,1,'admin'),(9,1,'editor'),(10,1,'editor');
         INSERT INTO folders(workspace_id,name) VALUES(8,'Specs'),(8,'Private');")?;
     let first = review(request.clone(), "owner").await?;
@@ -651,7 +644,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         .split(';')
         .next()
         .unwrap();
-    let connection:String=db.query_row("SELECT g.connection_id FROM oauth_grants g JOIN oauth_tokens t ON g.id=t.grant_id WHERE t.hash=?",[digest(rotated["access_token"].as_str().unwrap())],|row|row.get(0))?;
+    let connection:String=db.one("SELECT g.connection_id FROM oauth_grants g JOIN oauth_tokens t ON g.id=t.grant_id WHERE t.hash=?",bind![digest(rotated["access_token"].as_str().unwrap())])?;
     let remove = http
         .delete(format!("{origin}/api/connections/{connection}"))
         .header("Origin", &origin)
@@ -688,7 +681,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .status(),
         401
     );
-    db.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<900) INSERT INTO folders(workspace_id,name) SELECT 8,printf('Folder %d',i) FROM n;")?;
+    db.batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<900) INSERT INTO folders(workspace_id,name) SELECT 8,printf('Folder %d',i) FROM n;")?;
     let large = review(request.clone(), "owner").await?;
     let ids = large["workspaces"][1]["folders"]
         .as_array()
@@ -834,8 +827,8 @@ async fn notebook_browser_sessions() -> Result<()> {
     let connections = format!("{origin}/api/connections");
     assert_eq!(client.get(&connections).send().await?.status(), 401);
     let list_connections = || client.get(&connections).header("Cookie", cookie).send();
-    let cache = Connection::open(data.join("mimepad.sqlite3"))?;
-    cache.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
+    let cache = Session::open(data.join("mimepad.sqlite3"))?;
+    cache.batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
         VALUES(1,'https://client.test/meta','url','callback','challenge','not-for-the-ui',999,1);
         INSERT INTO oauth_tokens VALUES('hidden-refresh',1,'refresh',unixepoch()+3600,0);")?;
     assert_eq!(
@@ -844,10 +837,9 @@ async fn notebook_browser_sessions() -> Result<()> {
     );
     cache.execute(
         "UPDATE oauth_grants SET resource=?",
-        [format!("{origin}/mcp")],
+        bind![format!("{origin}/mcp")],
     )?;
-    let identifier: String =
-        cache.query_row("SELECT connection_id FROM oauth_grants", [], |r| r.get(0))?;
+    let identifier: String = cache.one("SELECT connection_id FROM oauth_grants", [])?;
     cache.execute("UPDATE oauth_grants SET resource='unavailable'", [])?;
     assert_eq!(
         client
@@ -861,7 +853,7 @@ async fn notebook_browser_sessions() -> Result<()> {
     );
     cache.execute(
         "UPDATE oauth_grants SET resource=?",
-        [format!("{origin}/mcp")],
+        bind![format!("{origin}/mcp")],
     )?;
     let data1 = list_connections().await?.json::<Value>().await?;
     assert_eq!(data1["endpoint"], format!("{origin}/mcp"));
@@ -886,16 +878,15 @@ async fn notebook_browser_sessions() -> Result<()> {
         json!([])
     );
     assert_eq!(
-        cache.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
-            .get::<_, i64>(0))?,
+        cache.one::<i64>("SELECT count(*) FROM oauth_tokens", [])?,
         0
     );
-    cache.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
+    cache.batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
         VALUES(1,'https://client.test/meta','url','callback','challenge','replacement',999,1);")?;
-    cache.execute_batch("UPDATE oauth_grants SET access_mode='all'; INSERT INTO oauth_tokens VALUES('second-refresh',1,'refresh',unixepoch()+3600,0);")?;
+    cache.batch("UPDATE oauth_grants SET access_mode='all'; INSERT INTO oauth_tokens VALUES('second-refresh',1,'refresh',unixepoch()+3600,0);")?;
     cache.execute(
         "UPDATE oauth_grants SET resource=?",
-        [format!("{origin}/mcp")],
+        bind![format!("{origin}/mcp")],
     )?;
     assert_eq!(
         revoke().header("Origin", &origin).send().await?.status(),
@@ -904,10 +895,10 @@ async fn notebook_browser_sessions() -> Result<()> {
     let future = list_connections().await?.json::<Value>().await?;
     assert_eq!(future["grants"][0]["future"], true);
     assert_eq!(future["grants"][0]["spaces"][0]["name"], "Personal");
-    assert!(!cache.prepare("SELECT 1 FROM release_cache")?.exists([])?);
+    assert!(!cache.exists("SELECT 1 FROM release_cache", [])?);
     cache.execute(
         "INSERT INTO release_cache VALUES(1,unixepoch(),?)",
-        ["v999.0.0"],
+        bind!["v999.0.0"],
     )?;
     let account = current().send().await?.json::<Value>().await?;
     assert_eq!(account["release"]["current"], env!("CARGO_PKG_VERSION"));
@@ -917,7 +908,7 @@ async fn notebook_browser_sessions() -> Result<()> {
     );
     cache.execute(
         "UPDATE release_cache SET tag=?",
-        [concat!("v", env!("CARGO_PKG_VERSION"))],
+        bind![concat!("v", env!("CARGO_PKG_VERSION"))],
     )?;
     assert_eq!(
         current().send().await?.json::<Value>().await?["release"],
@@ -973,20 +964,21 @@ async fn notebook_browser_sessions() -> Result<()> {
         .next()
         .unwrap();
     for i in 0..2 {
-        cache.execute("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged,access_mode)
-       VALUES(1,'https://client.test/meta',?,'callback','challenge',?,999,1,'selected')",rusqlite::params![format!("{origin}/mcp"),format!("grant{i}")])?;
-        let grant = cache.last_insert_rowid();
-        cache.execute("INSERT INTO grant_workspaces VALUES(?,?,1)", [grant, id])?;
+        let grant:i64=cache.one("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged,access_mode)
+       VALUES(1,'https://client.test/meta',?,'callback','challenge',?,999,1,'selected') RETURNING id",bind![format!("{origin}/mcp"),format!("grant{i}")])?;
+
+        cache.execute(
+            "INSERT INTO grant_workspaces VALUES(?,?,1)",
+            bind![grant, id],
+        )?;
         cache.execute(
             "INSERT INTO oauth_tokens VALUES(?,?,'access',unixepoch()+3600,0)",
-            rusqlite::params![format!("token{i}"), grant],
+            bind![format!("token{i}"), grant],
         )?;
     }
     let mine = list_connections().await?.json::<Value>().await?;
     assert_eq!(mine["grants"].as_array().unwrap().len(), 2);
-    let slug: String = cache.query_row("SELECT slug FROM workspaces WHERE id=?", [id], |row| {
-        row.get(0)
-    })?;
+    let slug: String = cache.one("SELECT slug FROM workspaces WHERE id=?", bind![id])?;
     assert_eq!(
         mine["grants"][0]["spaces"][0]["name"],
         format!("First team ({slug})")
@@ -1052,7 +1044,7 @@ async fn notebook_browser_sessions() -> Result<()> {
         204
     );
     library_workflow(&client, &origin, cookie).await?;
-    let db = Connection::open(data.join("mimepad.sqlite3"))?;
+    let db = Session::open(data.join("mimepad.sqlite3"))?;
     db.execute("UPDATE browser_sessions SET expires=unixepoch()-1", [])?;
     assert_eq!(current().send().await?.status(), 401);
     db.execute("UPDATE browser_sessions SET expires=unixepoch()+100", [])?;
@@ -1073,8 +1065,7 @@ async fn notebook_browser_sessions() -> Result<()> {
     assert_eq!(relogin.status(), 200);
     db.execute("UPDATE users SET password_hash=NULL WHERE id=1", [])?;
     assert_eq!(
-        db.query_row("SELECT count(*) FROM browser_sessions", [], |row| row
-            .get::<_, i64>(0))?,
+        db.one::<i64>("SELECT count(*) FROM browser_sessions", [])?,
         0
     );
     Ok(())

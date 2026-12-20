@@ -1,5 +1,10 @@
+// Each integration binary uses a subset of the shared database operations.
+#[allow(dead_code)]
+#[path = "../src/storage.rs"]
+mod storage;
 use anyhow::Result;
 use std::{fs, path::Path, process::Command};
+use storage::Session;
 
 #[test]
 fn init_writes_defaults_and_preserves_existing_config() -> Result<()> {
@@ -86,39 +91,24 @@ fn scripted_account_setup_keeps_password_private() -> Result<()> {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(!run("alex", "different")?.status.success());
-    let db = rusqlite::Connection::open(data.join("mimepad.sqlite3"))?;
-    db.execute_batch(
+    let db = Session::open(data.join("mimepad.sqlite3"))?;
+    db.batch(
         "INSERT INTO workspaces(name,slug) VALUES('Engineering','engineering');
     INSERT INTO memberships VALUES(last_insert_rowid(),1,'admin');",
     )?;
     assert!(run("sam", "fixture-secret")?.status.success());
     assert!(run("owner", "fixture-secret")?.status.success());
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM memberships WHERE user_id<>1",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
+        db.one::<i64>("SELECT count(*) FROM memberships WHERE user_id<>1", [])?,
         2
     );
-    let users = db
-        .prepare("SELECT username FROM users ORDER BY id")?
-        .query_map([], |r| r.get::<_, String>(0))?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let users = db.all::<String>("SELECT username FROM users ORDER BY id", [])?;
     assert_eq!(users, ["alex", "sam", "owner"]);
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.user_id=w.personal_owner",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
+        db.one::<i64>("SELECT count(*) FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.user_id=w.personal_owner",[])?,
         3
     );
-    let hash: String = db.query_row(
-        "SELECT password_hash FROM users WHERE username='alex'",
-        [],
-        |r| r.get(0),
-    )?;
+    let hash: String = db.one("SELECT password_hash FROM users WHERE username='alex'", [])?;
     use argon2::{Argon2, PasswordHash, PasswordVerifier};
     assert!(
         Argon2::default()
@@ -139,9 +129,10 @@ fn legacy_notebook_without_a_password_cannot_be_claimed_by_adduser() -> Result<(
             dir.path()
         ),
     )?;
-    let db = rusqlite::Connection::open(dir.path().join("mimepad.sqlite3"))?;
-    db.execute_batch(include_str!("../src/schema.sql"))?;
-    db.execute_batch("INSERT INTO folders VALUES('work');
+    fs::File::create(dir.path().join("mimepad.sqlite3"))?;
+    let db = Session::open(dir.path().join("mimepad.sqlite3"))?;
+    db.batch(include_str!("../src/schema.sql"))?;
+    db.batch("INSERT INTO folders VALUES('work');
         INSERT INTO notes VALUES(42,'work','title','secret',123,456);
         INSERT INTO oauth_grants VALUES(3,'client','resource','redirect','notes','challenge','digest',888,1);")?;
     let secret = dir.path().join("input");
@@ -155,10 +146,9 @@ fn legacy_notebook_without_a_password_cannot_be_claimed_by_adduser() -> Result<(
     assert!(!result.status.success());
     assert!(String::from_utf8_lossy(&result.stderr).contains("mimepad password owner"));
     assert_eq!(
-        db.query_row(
+        db.one::<String>(
             "SELECT username FROM users JOIN oauth_grants g ON g.user_id=users.id WHERE g.id=3",
-            [],
-            |r| r.get::<_, String>(0)
+            []
         )?,
         "owner"
     );
@@ -187,18 +177,14 @@ fn interrupted_setup_cannot_claim_a_notebook_populated_by_another_binary() -> Re
             .output()?)
     };
     assert!(!run("")?.status.success());
-    let db = rusqlite::Connection::open(dir.path().join("mimepad.sqlite3"))?;
+    let db = Session::open(dir.path().join("mimepad.sqlite3"))?;
     db.execute(
         "INSERT INTO folders(workspace_id,name) VALUES(1,'private')",
         [],
     )?;
     assert!(!run("fixture")?.status.success());
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM users WHERE username='alex'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )?,
+        db.one::<i64>("SELECT count(*) FROM users WHERE username='alex'", [])?,
         0
     );
     Ok(())
@@ -251,4 +237,57 @@ fn help_works_for_every_command_without_configuration() -> Result<()> {
     }
     assert!(dir.path().read_dir()?.next().is_none());
     Ok(())
+}
+
+mod session_tests {
+    use super::storage::*;
+    #[tokio::test]
+    async fn laravel_sessions_isolate_temp_views_and_roll_back() -> anyhow::Result<()> {
+        std::fs::create_dir_all("tmp")?;
+        let root = tempfile::tempdir_in("tmp")?;
+        let path = root.path().join("test.sqlite3");
+        std::fs::File::create(&path)?;
+        let db = Session::open(&path)?;
+        db.batch("CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT UNIQUE)")?;
+        {
+            let tx = db.write()?;
+            tx.batch("CREATE TEMP VIEW allowed AS SELECT * FROM users")?;
+            tx.execute("INSERT INTO users(name) VALUES(?)", bind!["x' ?%"])?;
+            let name: String = tx.one("SELECT name FROM allowed", [])?;
+            assert_eq!(name, "x' ?%");
+            assert!(matches!(
+                tx.execute("INSERT INTO users(name) VALUES(?)", bind!["x' ?%"]),
+                Err(Error::Constraint)
+            ));
+        }
+        let tx = db.write()?;
+        tx.batch("CREATE TEMP VIEW allowed AS SELECT * FROM users;
+        CREATE TRIGGER reject_name BEFORE INSERT ON users WHEN NEW.name='blocked' BEGIN SELECT RAISE(ABORT,'invalid'); END;
+        CREATE TRIGGER normalize AFTER INSERT ON users BEGIN UPDATE users SET name=lower(name) WHERE id=NEW.id; END")?;
+        assert!(matches!(
+            tx.execute("INSERT INTO users(name) VALUES('blocked')", []),
+            Err(Error::Constraint)
+        ));
+        let id: i64 = tx.one(
+            "INSERT INTO users(name) VALUES(?) RETURNING id",
+            bind!["COMMITTED"],
+        )?;
+        assert_eq!(id, 1);
+        tx.commit()?;
+        assert_eq!(
+            db.one::<String>("SELECT name FROM allowed", [])?,
+            "committed"
+        );
+        let other = Session::open(&path)?;
+        assert_eq!(
+            other.all::<String>("SELECT name FROM users", [])?,
+            ["committed"]
+        );
+        assert!(other.rows("SELECT * FROM allowed", []).is_err());
+        // More than one Tokio cooperative budget on a current-thread runtime.
+        for i in 0..300 {
+            assert_eq!(other.one::<i32>("SELECT ?", bind![i])?, i);
+        }
+        Ok(())
+    }
 }

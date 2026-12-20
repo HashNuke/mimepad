@@ -14,6 +14,7 @@ laravel_database = { package = "laravel-rust-database", version = "=0.3.0", feat
 laravel-rust = { version = "=0.3.0", default-features = false, features = ["database-sqlite"] }
 jiff = "0.2"
 anyhow = "1"
+futures-executor = "0.3"
 axum = { version = "0.8", features = ["multipart"] }
 image = { version = "0.25", default-features = false, features = ["png","jpeg","gif","webp"] }
 pulldown-cmark = { version = "0.13", default-features = false }

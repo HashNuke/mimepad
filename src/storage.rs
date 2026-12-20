@@ -1,0 +1,188 @@
+//! Laravel queries for synchronous repositories. Each operation owns its connection,
+//! including temporary views used to restrict folder access.
+use laravel::{
+    config::database::{ConnectionConfig, SqliteOptions},
+    db,
+};
+use std::{cell::RefCell, path::Path, sync::LazyLock};
+
+macro_rules! bind {
+    ($($value:expr),* $(,)?) => {
+        [$($crate::storage::value(&$value)),*]
+    };
+}
+pub(crate) use bind;
+pub fn value<'a>(input: impl Into<db::Value<'a>>) -> db::Value<'static> {
+    input.into().into_owned()
+}
+
+#[derive(Debug)]
+pub enum Error {
+    Missing,
+    Busy,
+    Constraint,
+    Database,
+}
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Missing => "Query returned no rows",
+            Self::Busy => "database is busy",
+            Self::Constraint => "database constraint failed",
+            Self::Database => "database operation failed",
+        })
+    }
+}
+impl std::error::Error for Error {}
+impl From<laravel::Error> for Error {
+    fn from(error: laravel::Error) -> Self {
+        if let Some(db::DatabaseError::Database(server)) = error.downcast_ref::<db::DatabaseError>()
+        {
+            // SQLite extended constraint codes (including trigger RAISE) share
+            // the low byte 19. Laravel classifies some of these as Other.
+            if server
+                .code
+                .as_deref()
+                .and_then(|code| code.parse::<u32>().ok())
+                .is_some_and(|code| code & 255 == 19)
+            {
+                return Self::Constraint;
+            }
+            use db::ErrorKind::*;
+            match server.kind {
+                Busy | Locked => return Self::Busy,
+                UniqueViolation | ForeignKeyViolation | CheckViolation | NotNullViolation => {
+                    return Self::Constraint;
+                }
+                _ => {}
+            }
+        }
+        Self::Database
+    }
+}
+type Result<T> = std::result::Result<T, Error>;
+
+// The CLI, Tokio blocking pool and background threads share this driver. The
+// runtime keeps timers and SQLite workers available even on a single-threaded caller.
+fn run<T>(future: impl Future<Output = laravel::Result<T>>) -> Result<T> {
+    static DRIVER: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("database runtime")
+    });
+    let _guard = DRIVER.enter();
+    Ok(futures_executor::block_on(tokio::task::unconstrained(
+        future,
+    ))?)
+}
+
+pub struct Session {
+    db: db::Connection,
+    tx: RefCell<Option<db::Transaction<'static>>>,
+}
+impl Session {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let path = path.as_ref();
+        if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            return Err(Error::Database);
+        }
+        let options = SqliteOptions::new().filename(path);
+        let mut config = ConnectionConfig::sqlite(options);
+        config.max_connections = 1;
+        config.idle_timeout = None;
+        config.max_lifetime = None;
+        let manager = db::DatabaseManager::new(&Default::default(), ".");
+        let db = manager.connect(config)?;
+        Ok(Self {
+            db,
+            tx: RefCell::new(None),
+        })
+    }
+    pub fn transaction(&self) -> Result<Self> {
+        let tx = run(self.db.begin())?;
+        Ok(Self {
+            db: self.db.clone(),
+            tx: RefCell::new(Some(tx)),
+        })
+    }
+    pub fn write(&self) -> Result<Self> {
+        let tx = self.transaction()?;
+        // Laravel begins deferred. Reserve the SQLite writer before reading any
+        // authorization or revision state, without changing rows or firing triggers.
+        tx.execute("UPDATE users SET id=id WHERE 0", [])?;
+        Ok(tx)
+    }
+    pub fn commit(self) -> Result<()> {
+        let tx = self.tx.borrow_mut().take().expect("transaction");
+        run(tx.commit())
+    }
+    fn with_query<T>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+        f: impl FnOnce(db::Query<'_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut tx = self.tx.borrow_mut();
+        let query = match tx.as_mut() {
+            Some(tx) => tx.query(sql),
+            None => self.db.query(sql),
+        };
+        f(params.into_iter().fold(query, |q, p| q.bind(p)))
+    }
+    pub fn all<T: db::FromRow>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<Vec<T>> {
+        self.with_query(sql, params, |q| run(q.select_as()))
+    }
+    pub fn rows(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<Vec<db::Row>> {
+        self.with_query(sql, params, |q| run(q.select()))
+    }
+    pub fn optional<T: db::FromRow>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<Option<T>> {
+        self.with_query(sql, params, |q| run(q.select_one_as()))
+    }
+    pub fn one<T: db::FromRow>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<T> {
+        self.optional(sql, params)?.ok_or(Error::Missing)
+    }
+    pub fn exists(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<bool> {
+        self.with_query(sql, params, |q| Ok(run(q.select_one())?.is_some()))
+    }
+    pub fn execute(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+    ) -> Result<usize> {
+        self.with_query(sql, params, |q| {
+            Ok(run(q.statement())?.rows_affected() as usize)
+        })
+    }
+    pub fn batch(&self, sql: &'static str) -> Result<()> {
+        self.with_query(sql, [], |q| run(q.unprepared()).map(|_| ()))
+    }
+}
+impl Drop for Session {
+    fn drop(&mut self) {
+        if let Some(tx) = self.tx.get_mut().take() {
+            let _ = run(tx.rollback());
+        }
+    }
+}
