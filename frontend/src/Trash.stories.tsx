@@ -1,82 +1,68 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
-import { docs } from "./fixtures";
-import { Trash } from "./Trash";
+import { expect, userEvent, within } from "storybook/test";
+import { Workspace } from "./Workspace.fixture";
 
 const meta = {
   title: "MimePad/Notebook/components/Trash",
-  component: Trash,
-  args: {
-    entries: [
-      {
-        id: "1",
-        daysRemaining: 30,
-        kind: "folder",
-        folder: "Engineering",
-        color: "violet",
-        documents: docs.filter((d) => d.folder === "Engineering"),
-      },
-      {
-        id: "2",
-        daysRemaining: 8,
-        kind: "document",
-        folder: docs[2].folder,
-        color: "teal",
-        documents: [docs[2]],
-      },
-      {
-        id: "3",
-        daysRemaining: 1,
-        kind: "document",
-        folder: docs[4].folder,
-        color: "orange",
-        documents: [docs[4]],
-      },
-    ],
-    actions: { restore: fn(), purge: fn() },
-    onClose: fn(),
-  },
-} satisfies Meta<typeof Trash>;
+  component: Workspace,
+  args: { pane: "nav", deleted: "mixed" },
+  render: (args, ctx) => <Workspace {...args} theme={ctx.globals.theme} />,
+} satisfies Meta<typeof Workspace>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+async function openItem(el: HTMLElement) {
+  const c = within(el);
+  await userEvent.click(
+    c.getByRole("button", { name: /^Trash 5|^Papelera 5/ }),
+  );
+  const list = within(c.getByRole("region", { name: /^Trash$|^Papelera$/ }));
+  await userEvent.click(
+    list.getByRole("button", { name: /Offline sync strategy/ }),
+  );
+  return c;
+}
 export const MixedItems: Story = {
-  play: async ({ canvasElement, args }) => {
-    const c = within(canvasElement);
-    const row = () =>
-      within(c.getByRole("listitem", { name: "Interview notes" }));
+  play: async ({ canvasElement }) => {
+    const c = await openItem(canvasElement);
     const del = () =>
-      row().getByRole("button", {
+      c.getByRole("button", {
         name: /Delete permanently|Eliminar definitivamente/,
       });
     await userEvent.click(del());
-    await userEvent.click(c.getByRole("button", { name: /Cancel|Cancelar/ }));
-    await expect(args.actions?.purge).not.toHaveBeenCalled();
-    await userEvent.click(del());
-    const confirm = within(
-      c.getByRole("dialog", {
-        name: /Delete permanently|Eliminar definitivamente/,
-      }),
-    );
     await userEvent.click(
-      confirm.getByRole("button", {
+      within(c.getByRole("dialog")).getByRole("button", {
+        name: /Cancel|Cancelar/,
+      }),
+    );
+    await expect(
+      c.getByRole("article", { name: "Offline sync strategy" }),
+    ).toBeVisible();
+    await userEvent.click(del());
+    await userEvent.click(
+      within(c.getByRole("dialog")).getByRole("button", {
         name: /Delete permanently|Eliminar definitivamente/,
       }),
     );
-    await expect(args.actions?.purge).toHaveBeenCalledWith(args.entries[1]);
+    const list = within(c.getByRole("region", { name: /^Trash$|^Papelera$/ }));
+    await expect(
+      list.queryByRole("button", { name: /Offline sync strategy/ }),
+    ).toBeNull();
+    await expect(
+      list.getByRole("button", { name: /Sync architecture/ }),
+    ).toBeVisible();
   },
 };
-
 export const Editor: Story = {
   args: { canPurge: false },
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
+    const c = await openItem(canvasElement);
     await expect(
       c.queryByRole("button", {
         name: /Delete permanently|Eliminar definitivamente/,
       }),
     ).toBeNull();
     await expect(
-      c.getAllByRole("button", { name: /Restore|Restaurar/ })[0],
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
     ).toBeEnabled();
   },
 };

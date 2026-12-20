@@ -1,5 +1,15 @@
-import { FileText, FolderClosed, PenTool, Trash2 } from "lucide-react";
-import { useState } from "react";
+import lib from "./Library.module.css";
+import { EntryContent } from "./EntryContent";
+import {
+  ArrowLeft,
+  RotateCcw,
+  LockKeyhole,
+  FileText,
+  FolderClosed,
+  PenTool,
+  Trash2,
+} from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { IconButton, Modal } from "./Controls";
 import { useText } from "./i18n";
@@ -125,5 +135,176 @@ export function Trash({
         </ul>
       )}
     </Modal>
+  );
+}
+
+export type TrashPreview = {
+  initialOpen?: boolean;
+  render: (doc: DocumentItem) => ReactNode;
+  destination: (entry: TrashEntry) => string;
+};
+
+export function TrashBrowser({
+  entries,
+  preview,
+  header,
+  term,
+  byTitle,
+  canPurge,
+  onPurge,
+  onRestore,
+  onPage,
+  onList,
+}: {
+  entries: TrashEntry[];
+  preview: TrashPreview;
+  header: ReactNode;
+  term: string;
+  byTitle: boolean;
+  canPurge: boolean;
+  onRestore: LibraryActions["restore"];
+  onPurge: LibraryActions["purge"];
+  onPage: () => void;
+  onList: () => void;
+}) {
+  const t = useText();
+  const [chosen, select] = useState<string>();
+  const [pending, confirm] = useState<string>();
+  const visible = entries.filter(
+    (e): e is TrashEntry & { kind: "document" } => {
+      if (e.kind !== "document") return false;
+      const d = e.documents[0];
+      return (
+        !term ||
+        d.title.toLowerCase().includes(term) ||
+        (d.kind === "note" &&
+          (d.searchText ?? d.snippet).toLowerCase().includes(term))
+      );
+    },
+  );
+  if (byTitle)
+    visible.sort((a, b) =>
+      a.documents[0].title.localeCompare(b.documents[0].title),
+    );
+  const active = visible.find((e) => e.id === chosen) ?? visible[0];
+  const doc = active?.documents[0];
+  const destination = active && preview.destination(active);
+  const remove = visible.find((e) => e.id === pending);
+  const cancel = () => confirm(undefined);
+  return (
+    <>
+      <section className={lib.index} aria-label={t("trash.title")}>
+        {header}
+        <div className={lib.results}>
+          {!visible.length ? (
+            <div className={lib.empty} role="status">
+              <Trash2 />
+              {term ? t("library.none", { query: term }) : t("trash.empty")}
+            </div>
+          ) : (
+            <>
+              <div className={lib.group}>
+                {byTitle ? t("library.byTitle") : t("trash.recent")}
+              </div>
+              {visible.map((entry) => (
+                <button
+                  type="button"
+                  className={lib.entry}
+                  key={entry.id}
+                  aria-current={active.id === entry.id}
+                  onClick={() => {
+                    select(entry.id);
+                    onPage();
+                  }}
+                >
+                  <EntryContent
+                    document={entry.documents[0]}
+                    term={term}
+                    remaining={t("trash.remaining", {
+                      count: entry.daysRemaining,
+                    })}
+                  />
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+        <div className={styles.keep}>{t("trash.keep")}</div>
+      </section>
+      <main className={lib.page}>
+        {active && doc ? (
+          <>
+            <header className={lib.bar}>
+              <IconButton
+                className={"icon " + lib.back}
+                label={t("library.back")}
+                onClick={onList}
+              >
+                <ArrowLeft />
+              </IconButton>
+              <div className={lib.crumb}>
+                <Trash2 />
+                <span className="truncate">{doc.title}</span>
+              </div>
+              <div className={lib.actions}>
+                <button
+                  className="primary"
+                  title={t("trash.destination", {
+                    folder: destination,
+                  })}
+                  onClick={() => onRestore(active)}
+                >
+                  <RotateCcw />
+                  {t("trash.restore")}
+                </button>
+                {canPurge && (
+                  <IconButton
+                    label={t("trash.purgeItem", { name: doc.title })}
+                    onClick={() => confirm(active.id)}
+                  >
+                    <Trash2 />
+                  </IconButton>
+                )}
+              </div>
+            </header>
+            <div className={styles.readonly}>
+              <LockKeyhole />
+              <span>
+                {t("shared.readonly")} ·{" "}
+                {destination !== active.folder
+                  ? t("trash.destination", { folder: destination })
+                  : t("trash.edit")}
+              </span>
+              <span>
+                {t("trash.remaining", { count: active.daysRemaining })}
+              </span>
+            </div>
+            {preview.render(doc)}
+          </>
+        ) : null}
+      </main>
+      {canPurge && remove && (
+        <Modal title={t("trash.purge")} onClose={cancel}>
+          <p className={menu.detail + " " + styles.warning}>
+            {t("trash.warning", { name: remove.documents[0].title })}
+          </p>
+          <div className="modal-footer">
+            <button data-initial-focus onClick={cancel}>
+              {t("shared.cancel")}
+            </button>
+            <button
+              className={menu.remove}
+              onClick={() => {
+                onPurge(remove);
+                cancel();
+                onList();
+              }}
+            >
+              {t("trash.purge")}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
   );
 }

@@ -325,7 +325,9 @@ export const EmptyFolderMenu: Story = {
     const del = await c.findByRole("menuitem", { name: /Delete|Eliminar/ });
     await expect(del).not.toHaveAttribute("aria-disabled", "true");
     await userEvent.click(del);
-    await expect(await c.findByRole("dialog")).toHaveTextContent("Engineering");
+    await expect(await c.findByRole("dialog")).toHaveTextContent(
+      /Empty folders won’t appear|carpetas vacías no aparecerán/,
+    );
   },
 };
 export const FolderColor: Story = {
@@ -371,93 +373,197 @@ export const EmptyTrash: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
-    await expect(await c.findByRole("dialog")).toHaveTextContent(
-      /Trash is empty|papelera está vacía/,
-    );
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(
+      c.getByText(/Trash is empty|papelera está vacía/),
+    ).toBeVisible();
   },
 };
-async function openTrash(canvasElement: HTMLElement) {
-  const c = within(canvasElement);
-  const dialog = await confirmFolder(canvasElement);
-  await userEvent.click(
-    within(dialog).getByRole("button", {
-      name: /Move to Trash|Mover a la papelera/,
-    }),
-  );
-  await expect(c.queryByRole("button", { name: "Engineering" })).toBeNull();
+async function enterTrash(el: HTMLElement) {
+  const c = within(el);
   await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
-  const trash = await c.findByRole("dialog");
-  await expect(trash).toHaveTextContent("Engineering");
-  return within(trash);
+  await expect(c.queryByRole("dialog")).toBeNull();
+  await expect(
+    c.getByRole("heading", { name: /^Trash$|^Papelera$/ }),
+  ).toBeVisible();
+  return c;
 }
+async function previewTrash(el: HTMLElement, name: RegExp) {
+  const c = await enterTrash(el);
+  await userEvent.click(
+    within(c.getByRole("region", { name: /^Trash$|^Papelera$/ })).getByRole(
+      "button",
+      { name },
+    ),
+  );
+  await expect(c.getByText(/Read only|Solo lectura/)).toBeVisible();
+  await expect(
+    c.queryByRole("textbox", {
+      name: /Note title|Note body|Título de la nota|Contenido de la nota/,
+    }),
+  ).toBeNull();
+  return c;
+}
+const deleted = { pane: "nav", deleted: "mixed" } as const;
 export const Trash: Story = {
-  args: { pane: "nav" },
+  ...workspaceScenario({ panel: "trash", pane: "list" }),
   play: async ({ canvasElement }) => {
-    await openTrash(canvasElement);
+    const c = within(canvasElement);
+    const list = within(c.getByRole("region", { name: /^Trash$|^Papelera$/ }));
+    await expect(
+      list.queryByRole("button", { name: "Engineering" }),
+    ).toBeNull();
+    await expect(
+      c.getByRole("button", { name: /Interview notes/ }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: /Sync architecture/ }),
+    ).toBeVisible();
+  },
+};
+export const DeletedNote: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) => {
+    const c = await previewTrash(canvasElement, /Offline sync strategy/);
+    await expect(
+      c.getByRole("heading", { name: "Designing for offline use" }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+    ).toBeVisible();
+  },
+};
+export const DeletedDrawing: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) => {
+    const c = await previewTrash(canvasElement, /Sync architecture/);
+    await expect(
+      c.queryByRole("button", { name: /Insert|Insertar/ }),
+    ).toBeNull();
+  },
+};
+export const SearchTrash: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) => {
+    const c = await enterTrash(canvasElement);
+    await userEvent.type(
+      c.getByRole("textbox", { name: /Search Trash|Buscar en la papelera/ }),
+      "operation_id",
+    );
+    await expect(
+      within(c.getByRole("region", { name: /^Trash$|^Papelera$/ })).getByRole(
+        "button",
+        { name: /Offline sync strategy/ },
+      ),
+    ).toBeVisible();
+    await expect(
+      c.queryByRole("button", { name: /Interview notes/ }),
+    ).toBeNull();
   },
 };
 export const PermanentDelete: Story = {
-  args: { pane: "nav" },
+  args: deleted,
   play: async ({ canvasElement }) => {
-    const trash = await openTrash(canvasElement);
+    const c = await previewTrash(canvasElement, /Offline sync strategy/);
     await userEvent.click(
-      trash.getByRole("button", {
+      c.getByRole("button", {
         name: /Delete permanently|Eliminar definitivamente/,
       }),
     );
+    const d = await c.findByRole("dialog");
+    await expect(d).toHaveTextContent(/cannot be undone|no se puede deshacer/i);
+    await expect(d).toHaveTextContent("Offline sync strategy");
+    await expect(d).not.toHaveTextContent("Engineering");
     await expect(
-      await within(canvasElement).findByRole("dialog", {
-        name: /Delete permanently|Eliminar definitivamente/,
-      }),
-    ).toHaveTextContent(/cannot be undone|no se puede deshacer/i);
+      within(d).getByRole("button", { name: /Cancel|Cancelar/ }),
+    ).toHaveFocus();
   },
 };
 export const RestoreFolder: Story = {
   args: { pane: "nav" },
   play: async ({ canvasElement }) => {
-    const trash = await openTrash(canvasElement);
+    const dialog = await confirmFolder(canvasElement);
     await userEvent.click(
-      trash.getByRole("button", { name: /Restore|Restaurar/ }),
+      within(dialog).getByRole("button", {
+        name: /Move to Trash|Mover a la papelera/,
+      }),
     );
-    await userEvent.click(trash.getByRole("button", { name: /Close|Cerrar/ }));
-    const c = within(canvasElement);
-    await userEvent.click(c.getByRole("button", { name: "Engineering" }));
-    await expect(c.getByText("Sync architecture")).toBeVisible();
-    await expect(c.getAllByText("Offline sync strategy")[0]).toBeVisible();
-  },
-};
-
-export const RestoreNameCollision: Story = {
-  args: { pane: "nav" },
-  play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
-    const trash = await openTrash(canvasElement);
-    await userEvent.click(trash.getByRole("button", { name: /Close|Cerrar/ }));
+    const c = await previewTrash(canvasElement, /Offline sync strategy/);
     await userEvent.click(
-      c.getByRole("button", { name: /New folder|Nueva carpeta/ }),
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
     );
-    const form = within(c.getByRole("dialog"));
-    await userEvent.type(form.getByRole("textbox"), "Engineering");
-    await userEvent.click(
-      form.getByRole("button", { name: /Create folder|Crear carpeta/ }),
-    );
+    await expect(
+      await c.findByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+    ).toBeVisible();
+    await checkDestination(canvasElement, "Engineering");
     const show = c.queryByRole("button", {
       name: /Show folders|Mostrar carpetas/,
     });
     if (show) await userEvent.click(show);
-    await userEvent.click(c.getByRole("button", { name: /^Trash|^Papelera/ }));
-    const dialog = within(c.getByRole("dialog"));
-    await userEvent.click(
-      dialog.getByRole("button", { name: /Restore|Restaurar/ }),
-    );
-    await userEvent.click(dialog.getByRole("button", { name: /Close|Cerrar/ }));
-    await expect(c.getByRole("button", { name: "Engineering" })).toBeVisible();
     await expect(
-      c.getByRole("button", { name: "Engineering (2)" }),
+      c.getByRole("button", { name: /^Trash 1|^Papelera 1/ }),
     ).toBeVisible();
+    await previewTrash(canvasElement, /Sync architecture/);
+    await expect(
+      c.queryByRole("button", { name: /Offline sync strategy/ }),
+    ).toBeNull();
+    await userEvent.click(
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+    );
+    await checkDestination(canvasElement, "Engineering");
   },
 };
-
+async function checkDestination(el: HTMLElement, folder: string) {
+  const c = within(el);
+  const back = c.queryByRole("button", {
+    name: /Back to documents|Volver a documentos/,
+  });
+  if (back) await userEvent.click(back);
+  await expect(c.getByRole("heading", { name: folder })).toBeVisible();
+}
+async function restoreTo(el: HTMLElement, name: RegExp, folder: string) {
+  const c = await previewTrash(el, name);
+  await userEvent.click(
+    c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+  );
+  await expect(c.queryByRole("dialog")).toBeNull();
+  await expect(
+    await c.findByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+  ).toBeVisible();
+  await checkDestination(el, folder);
+}
+export const RestoreNameCollision: Story = {
+  args: { ...deleted, deleted: "collision" },
+  play: async ({ canvasElement }) =>
+    restoreTo(canvasElement, /Typography guidelines/, "Archive (2)"),
+};
+export const MissingOriginalFolder: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) =>
+    restoreTo(canvasElement, /Typography guidelines/, "Archive"),
+};
+export const RenamedOriginalFolder: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) =>
+    restoreTo(canvasElement, /Interview notes/, "Research"),
+};
+export const DeletedRenamedFolder: Story = {
+  args: deleted,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Actions for|Acciones de) Research/ }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
+    );
+    const d = within(await c.findByRole("dialog"));
+    await userEvent.click(
+      d.getByRole("button", { name: /Delete folder|Eliminar carpeta/ }),
+    );
+    await restoreTo(canvasElement, /Interview notes/, "Research");
+  },
+};
 export const FocusDocument: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);

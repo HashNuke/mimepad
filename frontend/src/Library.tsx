@@ -1,4 +1,5 @@
-import { Trash } from "./Trash";
+import { Trash, TrashBrowser, type TrashPreview } from "./Trash";
+import { EntryContent } from "./EntryContent";
 import { ItemMenu, ItemDialog, type ItemDialogState } from "./ItemMenu";
 import styles from "./Library.module.css";
 import { useText } from "./i18n";
@@ -48,23 +49,10 @@ const collections = {
 };
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
-function resultPreview(text: string, term: string, fallback: string) {
-  const index = term ? text.toLowerCase().indexOf(term) : -1;
-  if (index < 0) return fallback;
-  const start = Math.max(0, index - 24);
-  const end = index + term.length;
-  return (
-    <>
-      {start > 0 ? "…" : ""}
-      {text.slice(start, index)}
-      <mark>{text.slice(index, end)}</mark>
-      {text.slice(end, end + 100)}
-    </>
-  );
-}
 export function Library({
   folders,
   trash,
+  trashPreview,
   documents,
   selected,
   query,
@@ -90,6 +78,7 @@ export function Library({
   startPane = "page",
 }: LibraryProps & {
   children: ReactNode;
+  trashPreview?: TrashPreview;
   tools?: ReactNode;
   workspaceControl?: ReactNode;
   inbox?: { label: string; count: number; open: () => void };
@@ -124,6 +113,7 @@ export function Library({
       destination ?? ("folder" in scope ? scope.folder : (folders[0] ?? "")),
     );
     if (kind === "note" && (destination || "folder" in scope)) {
+      showTrash(false);
       onCreate(
         kind,
         "",
@@ -161,22 +151,32 @@ export function Library({
       document.removeEventListener("click", close);
     };
   }, [create]);
-  const [trashOpen, showTrash] = useState(false);
-  const term = query.trim().toLowerCase();
-  const visible = documents.filter((d) =>
-    term
-      ? d.title.toLowerCase().includes(term) ||
-        (d.kind === "note" &&
-          (d.searchText ?? d.snippet).toLowerCase().includes(term))
-      : "folder" in scope
-        ? d.folder === scope.folder
-        : scope.collection === "All documents" ||
-          (scope.collection === "Favorites"
-            ? d.starred
-            : scope.collection === (d.kind === "note" ? "Notes" : "Drawings")),
-  );
+  const [trashOpen, showTrash] = useState(!!trashPreview?.initialOpen);
+  const [trashQuery, searchTrash] = useState("");
+  const [trashSort, sortTrash] = useState("Recently edited");
+  const browsing = !!(actions && trashOpen && trashPreview);
+  const filter = browsing ? trashQuery : query;
+  const search = browsing ? searchTrash : onSearch;
+  const order = browsing ? trashSort : sort;
+  const term = filter.trim().toLowerCase();
+  const visible = browsing
+    ? []
+    : documents.filter((d) =>
+        term
+          ? d.title.toLowerCase().includes(term) ||
+            (d.kind === "note" &&
+              (d.searchText ?? d.snippet).toLowerCase().includes(term))
+          : "folder" in scope
+            ? d.folder === scope.folder
+            : scope.collection === "All documents" ||
+              (scope.collection === "Favorites"
+                ? d.starred
+                : scope.collection ===
+                  (d.kind === "note" ? "Notes" : "Drawings")),
+      );
   if (sort === "Title") visible.sort((a, b) => a.title.localeCompare(b.title));
   const go = (s: typeof scope) => {
+    showTrash(false);
     onScope(s);
     onSearch("");
     setPane("list");
@@ -187,6 +187,80 @@ export function Library({
   const invalid = invalidFolder((create === "folder" ? name : folder).trim());
   const duplicate = create === "folder" && folders.includes(name.trim());
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
+  const header = (
+    <div className={styles.indexHead}>
+      <div className="row">
+        <IconButton
+          label={t("library.show")}
+          className={"icon " + styles.railToggle}
+          onClick={() => {
+            collapse(false);
+            setPane("nav");
+          }}
+        >
+          <Menu />
+        </IconButton>
+        <h2 className="truncate">
+          {browsing
+            ? t("trash.title")
+            : term
+              ? t("library.results")
+              : "folder" in scope
+                ? scope.folder
+                : labels[scope.collection]}
+        </h2>
+        <div className={styles.pop}>
+          <IconButton
+            label={t("library.sort")}
+            aria-expanded={menu === "sort"}
+            onClick={() => toggle("sort")}
+          >
+            <ArrowDownWideNarrow />
+          </IconButton>
+          {menu === "sort" && (
+            <div className={styles.popup + " right"}>
+              {["Recently edited", "Title"].map((label) => (
+                <button
+                  key={label}
+                  aria-current={label === order}
+                  onClick={() => {
+                    if (browsing) sortTrash(label);
+                    else setSort(label);
+                    setMenu(undefined);
+                  }}
+                >
+                  {t(
+                    label === "Title"
+                      ? "library.title"
+                      : browsing
+                        ? "trash.recent"
+                        : "library.recent",
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+      <label className={styles.search}>
+        <Search />
+        <input
+          placeholder={t(browsing ? "trash.search" : "library.search")}
+          aria-label={t(browsing ? "trash.search" : "library.search")}
+          value={filter}
+          ref={input}
+          onChange={(e) => search(e.target.value)}
+        />
+        {filter ? (
+          <IconButton label={t("library.clear")} onClick={() => search("")}>
+            <X />
+          </IconButton>
+        ) : (
+          <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>
+        )}
+      </label>
+    </div>
+  );
   return (
     <div
       className={`${styles.library} ${collapsed ? "collapsed" : ""} ${focus ? "focus" : ""}`}
@@ -238,9 +312,10 @@ export function Library({
             <button
               key={label}
               aria-current={
-                term
+                !browsing &&
+                (term
                   ? label === "All documents"
-                  : "collection" in scope && title === label
+                  : "collection" in scope && title === label)
               }
               onClick={() =>
                 go({ collection: label as keyof typeof collections })
@@ -253,8 +328,17 @@ export function Library({
           {actions && (
             <button
               className={styles.trash}
-              aria-haspopup="dialog"
-              onClick={() => showTrash(true)}
+              aria-current={browsing}
+              aria-haspopup={trashPreview ? undefined : "dialog"}
+              onClick={() => {
+                if (trashPreview) {
+                  setPane("list");
+                  expand(false);
+                  collapse(false);
+                  searchTrash("");
+                }
+                showTrash(true);
+              }}
             >
               <Trash2 />
               {t("trash.title")}
@@ -285,7 +369,9 @@ export function Library({
                 onCreate={(kind) => open(kind, name)}
               >
                 <button
-                  aria-current={"folder" in scope && name === title && !query}
+                  aria-current={
+                    !browsing && "folder" in scope && name === title && !query
+                  }
                   onClick={() => go({ folder: name })}
                 >
                   <FolderClosed
@@ -381,282 +467,215 @@ export function Library({
           )}
         </div>
       </nav>
-      <section className={styles.index} aria-label={t("library.docs")}>
-        <div className={styles.indexHead}>
-          <div className="row">
-            <IconButton
-              label={t("library.show")}
-              className={"icon " + styles.railToggle}
-              onClick={() => {
-                collapse(false);
-                setPane("nav");
-              }}
+      {browsing && actions && trashPreview ? (
+        <TrashBrowser
+          header={header}
+          entries={trash}
+          term={term}
+          byTitle={order === "Title"}
+          preview={trashPreview}
+          canPurge={canPurge}
+          onPurge={actions.purge}
+          onPage={() => setPane("page")}
+          onList={() => setPane("list")}
+          onRestore={(entry) => {
+            actions.restore(entry);
+            showTrash(false);
+            setPane("page");
+          }}
+        />
+      ) : (
+        <>
+          <section className={styles.index} aria-label={t("library.docs")}>
+            {header}
+            <div
+              className={styles.results}
+              aria-busy={status === "loading" || status === "refreshing"}
             >
-              <Menu />
-            </IconButton>
-            <h2 className="truncate">
-              {term
-                ? t("library.results")
-                : "folder" in scope
-                  ? scope.folder
-                  : labels[scope.collection]}
-            </h2>
-            <div className={styles.pop}>
-              <IconButton
-                label={t("library.sort")}
-                aria-expanded={menu === "sort"}
-                onClick={() => toggle("sort")}
-              >
-                <ArrowDownWideNarrow />
-              </IconButton>
-              {menu === "sort" && (
-                <div className={styles.popup + " right"}>
-                  {["Recently edited", "Title"].map((label) => (
-                    <button
-                      key={label}
-                      aria-current={label === sort}
-                      onClick={() => {
-                        setSort(label);
-                        setMenu(undefined);
-                      }}
-                    >
-                      {t(
-                        label === "Title" ? "library.title" : "library.recent",
+              {status === "loading" ? (
+                <Skeleton label={t("library.loading")} rows={5} />
+              ) : status === "error" ? (
+                <div className={styles.empty} role="alert">
+                  {t("library.failed")}
+                  <button onClick={onRetry}>
+                    <RotateCw />
+                    {t("library.retry")}
+                  </button>
+                </div>
+              ) : (
+                <>
+                  {status === "refreshing" && (
+                    <Skeleton label={t("library.refresh")} />
+                  )}
+                  {!visible.length && (
+                    <div className={styles.empty} role="status">
+                      {term ? <Search /> : <Files />}
+                      {term ? (
+                        <>
+                          <strong>
+                            {t("library.none", { query: query.trim() })}
+                          </strong>
+                          <span>{t("library.searchHint")}</span>
+                        </>
+                      ) : (
+                        t("library.empty")
                       )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-          <label className={styles.search}>
-            <Search />
-            <input
-              placeholder={t("library.search")}
-              aria-label={t("library.search")}
-              value={query}
-              ref={input}
-              onChange={(e) => onSearch(e.target.value)}
-            />
-            {query ? (
-              <IconButton
-                label={t("library.clear")}
-                onClick={() => onSearch("")}
-              >
-                <X />
-              </IconButton>
-            ) : (
-              <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>
-            )}
-          </label>
-        </div>
-        <div
-          className={styles.results}
-          aria-busy={status === "loading" || status === "refreshing"}
-        >
-          {status === "loading" ? (
-            <Skeleton label={t("library.loading")} rows={5} />
-          ) : status === "error" ? (
-            <div className={styles.empty} role="alert">
-              {t("library.failed")}
-              <button onClick={onRetry}>
-                <RotateCw />
-                {t("library.retry")}
-              </button>
-            </div>
-          ) : (
-            <>
-              {status === "refreshing" && (
-                <Skeleton label={t("library.refresh")} />
-              )}
-              {!visible.length && (
-                <div className={styles.empty} role="status">
-                  {term ? <Search /> : <Files />}
-                  {term ? (
-                    <>
-                      <strong>
-                        {t("library.none", { query: query.trim() })}
-                      </strong>
-                      <span>{t("library.searchHint")}</span>
-                    </>
-                  ) : (
-                    t("library.empty")
+                      {(term || actions) && (
+                        <button
+                          onClick={() => (term ? onSearch("") : open("note"))}
+                        >
+                          {term ? t("library.clear") : t("library.new.note")}
+                        </button>
+                      )}
+                    </div>
                   )}
-                  {(term || actions) && (
-                    <button
-                      onClick={() => (term ? onSearch("") : open("note"))}
-                    >
-                      {term ? t("library.clear") : t("library.new.note")}
-                    </button>
-                  )}
-                </div>
-              )}
-              {visible.map((d, i) => {
-                const Glyph = glyphs[d.kind];
-                return (
-                  <div key={keyOf(d)}>
-                    {(i === 0 ||
-                      (sort !== "Title" &&
-                        d.group !== visible[i - 1].group)) && (
-                      <div className={styles.group}>
-                        {sort === "Title" ? t("library.byTitle") : d.group}
+                  {visible.map((d, i) => {
+                    return (
+                      <div key={keyOf(d)}>
+                        {(i === 0 ||
+                          (sort !== "Title" &&
+                            d.group !== visible[i - 1].group)) && (
+                          <div className={styles.group}>
+                            {sort === "Title" ? t("library.byTitle") : d.group}
+                          </div>
+                        )}
+                        <ItemMenu
+                          doc={d}
+                          portal={portal}
+                          actions={actions}
+                          onDialog={setDialog}
+                          onOpen={() => {
+                            onSelect(d);
+                            setPane("page");
+                          }}
+                          onStar={() => onStar(d)}
+                          canMove={folders.some((f) => f !== d.folder)}
+                        >
+                          <button
+                            className={styles.entry}
+                            draggable={d.kind === "note"}
+                            onDragStart={(event) => {
+                              if (d.kind === "note")
+                                event.dataTransfer.setData(
+                                  "application/x-mimepad-note",
+                                  String(d.id),
+                                );
+                            }}
+                            aria-current={
+                              !term &&
+                              !!selected &&
+                              keyOf(d) === keyOf(selected)
+                            }
+                            onClick={() => {
+                              onSelect(d);
+                              setPane("page");
+                            }}
+                          >
+                            <EntryContent document={d} term={term} />
+                          </button>
+                        </ItemMenu>
                       </div>
-                    )}
-                    <ItemMenu
-                      doc={d}
-                      portal={portal}
-                      actions={actions}
-                      onDialog={setDialog}
-                      onOpen={() => {
-                        onSelect(d);
-                        setPane("page");
-                      }}
-                      onStar={() => onStar(d)}
-                      canMove={folders.some((f) => f !== d.folder)}
-                    >
-                      <button
-                        className={styles.entry}
-                        draggable={d.kind === "note"}
-                        onDragStart={(event) => {
-                          if (d.kind === "note")
-                            event.dataTransfer.setData(
-                              "application/x-mimepad-note",
-                              String(d.id),
-                            );
-                        }}
-                        aria-current={
-                          !term && !!selected && keyOf(d) === keyOf(selected)
-                        }
-                        onClick={() => {
-                          onSelect(d);
-                          setPane("page");
-                        }}
-                      >
-                        <strong>
-                          <Glyph
-                            aria-label={t(`library.${d.kind}`)}
-                            className={d.kind}
-                          />
-                          <span className="truncate">{d.title}</span>
-                          {d.starred && (
-                            <Star
-                              aria-label={t("library.favorite")}
-                              className="gold"
-                            />
-                          )}
-                        </strong>
-                        <span className={styles.snippet}>
-                          {term && d.kind === "note"
-                            ? resultPreview(
-                                d.searchText ?? d.snippet,
-                                term,
-                                d.snippet,
-                              )
-                            : d.snippet}
-                        </span>
-                        <small>
-                          {d.date}
-                          <span>·</span>
-                          <span className="truncate">{d.folder}</span>
-                        </small>
-                      </button>
-                    </ItemMenu>
-                  </div>
-                );
-              })}
-            </>
-          )}
-        </div>
-      </section>
-      <main className={styles.page}>
-        <header className={styles.bar}>
-          <IconButton
-            className={"icon " + styles.back}
-            label={t("library.back")}
-            onClick={() => {
-              setPane("list");
-              expand(false);
-            }}
-          >
-            <ArrowLeft />
-          </IconButton>
-          {selected && (
-            <>
-              <div className={styles.crumb}>
-                <FolderClosed />
-                <button
-                  className="truncate"
-                  onClick={() => go({ folder: selected.folder })}
-                >
-                  {selected.folder}
-                </button>
-                <ChevronRight />
-                {selected.kind === "note" && actions ? (
-                  <input
-                    key={keyOf(selected) + ":" + selected.title}
-                    className={styles.title}
-                    aria-label={t("library.noteTitle")}
-                    title={selected.title}
-                    defaultValue={selected.title}
-                    onFocus={(e) => e.currentTarget.select()}
-                    onKeyDown={(e) => {
-                      if (e.nativeEvent.isComposing) return;
-                      if (e.key === "Escape")
-                        e.currentTarget.value = selected.title;
-                      if (e.key === "Enter" || e.key === "Escape")
-                        e.currentTarget.blur();
-                    }}
-                    onBlur={(e) => {
-                      const name =
-                        e.currentTarget.value.trim() || selected.title;
-                      e.currentTarget.value = name;
-                      if (name !== selected.title)
-                        actions.renameDocument(selected, name);
-                    }}
-                  />
-                ) : (
-                  <span className="truncate">{selected.title}</span>
-                )}
-              </div>
-              <div className={styles.actions}>
-                {tools}
-                <IconButton
-                  label={
-                    selected.starred ? t("library.remove") : t("library.add")
-                  }
-                  aria-pressed={!!selected.starred}
-                  onClick={() => onStar(selected)}
-                >
-                  <Star className={selected.starred ? "gold" : ""} />
-                </IconButton>
-                <div ref={setSourceSlot} className={styles.sourceSlot} />
-                <IconButton
-                  className={"icon " + styles.wide}
-                  label={focus ? t("library.expand") : t("library.focus")}
-                  onClick={() => {
-                    setPane("page");
-                    expand(!focus);
-                  }}
-                >
-                  {focus ? <Minimize2 /> : <Maximize2 />}
-                </IconButton>
-              </div>
-            </>
-          )}
-        </header>
-        <DocumentActionSlot.Provider value={sourceSlot}>
-          {children ?? (
-            <div className={styles.blank}>
-              <FileText />
-              <h2>
-                {status === "loading" ? t("library.load") : t("library.select")}
-              </h2>
+                    );
+                  })}
+                </>
+              )}
             </div>
-          )}
-        </DocumentActionSlot.Provider>
-      </main>
+          </section>
+          <main className={styles.page}>
+            <header className={styles.bar}>
+              <IconButton
+                className={"icon " + styles.back}
+                label={t("library.back")}
+                onClick={() => {
+                  setPane("list");
+                  expand(false);
+                }}
+              >
+                <ArrowLeft />
+              </IconButton>
+              {selected && (
+                <>
+                  <div className={styles.crumb}>
+                    <FolderClosed />
+                    <button
+                      className="truncate"
+                      onClick={() => go({ folder: selected.folder })}
+                    >
+                      {selected.folder}
+                    </button>
+                    <ChevronRight />
+                    {selected.kind === "note" && actions ? (
+                      <input
+                        key={keyOf(selected) + ":" + selected.title}
+                        className={styles.title}
+                        aria-label={t("library.noteTitle")}
+                        title={selected.title}
+                        defaultValue={selected.title}
+                        onFocus={(e) => e.currentTarget.select()}
+                        onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return;
+                          if (e.key === "Escape")
+                            e.currentTarget.value = selected.title;
+                          if (e.key === "Enter" || e.key === "Escape")
+                            e.currentTarget.blur();
+                        }}
+                        onBlur={(e) => {
+                          const name =
+                            e.currentTarget.value.trim() || selected.title;
+                          e.currentTarget.value = name;
+                          if (name !== selected.title)
+                            actions.renameDocument(selected, name);
+                        }}
+                      />
+                    ) : (
+                      <span className="truncate">{selected.title}</span>
+                    )}
+                  </div>
+                  <div className={styles.actions}>
+                    {tools}
+                    <IconButton
+                      label={
+                        selected.starred
+                          ? t("library.remove")
+                          : t("library.add")
+                      }
+                      aria-pressed={!!selected.starred}
+                      onClick={() => onStar(selected)}
+                    >
+                      <Star className={selected.starred ? "gold" : ""} />
+                    </IconButton>
+                    <div ref={setSourceSlot} className={styles.sourceSlot} />
+                    <IconButton
+                      className={"icon " + styles.wide}
+                      label={focus ? t("library.expand") : t("library.focus")}
+                      onClick={() => {
+                        setPane("page");
+                        expand(!focus);
+                      }}
+                    >
+                      {focus ? <Minimize2 /> : <Maximize2 />}
+                    </IconButton>
+                  </div>
+                </>
+              )}
+            </header>
+            <DocumentActionSlot.Provider value={sourceSlot}>
+              {children ?? (
+                <div className={styles.blank}>
+                  <FileText />
+                  <h2>
+                    {status === "loading"
+                      ? t("library.load")
+                      : t("library.select")}
+                  </h2>
+                </div>
+              )}
+            </DocumentActionSlot.Provider>
+          </main>
+        </>
+      )}
       <div className={styles.portal} ref={portal} />
-      {trashOpen && (
+      {trashOpen && !trashPreview && (
         <Trash
           entries={trash}
           canPurge={canPurge}
@@ -666,6 +685,7 @@ export function Library({
       )}
       {actions && dialog && (
         <ItemDialog
+          documentTrash={!!trashPreview}
           dialog={dialog}
           documents={documents}
           folders={folders}
@@ -683,6 +703,7 @@ export function Library({
               e.preventDefault();
               if ((create !== "note" && !name.trim()) || invalid || duplicate)
                 return;
+              showTrash(false);
               onCreate(create, name.trim(), folder);
               collapse(false);
               setPane(create === "folder" ? "list" : "page");

@@ -107,7 +107,16 @@ const en = {
   "menu.confirm": "Move “{name}” to Trash? You have 30 days to restore it.",
   "trash.folder":
     "“{name}” and all its contents ({contents}) will stay in Trash for 30 days. Move anything you want to keep to another folder first.",
+  "trash.documents":
+    "Delete “{name}”? Its contents ({contents}) will stay in Trash for 30 days. Restoring a document brings back its folder.",
   "trash.move": "Move to Trash",
+  "trash.search": "Search Trash",
+  "trash.recent": "Recently deleted",
+  "trash.edit": "Restore to edit",
+  "trash.emptyDelete":
+    "Delete the empty folder “{name}”? Empty folders won’t appear in Trash.",
+  "trash.keep": "Deleted items are kept for 30 days.",
+  "trash.destination": "Restore to {folder}",
   "trash.title": "Trash",
   "trash.purgeItem": "Delete permanently – {name}",
   "library.searchHint":
@@ -359,7 +368,16 @@ const es: Record<Message, string> = {
     "¿Mover «{name}» a la papelera? Tienes 30 días para restaurarlo.",
   "trash.folder":
     "«{name}» y todo su contenido ({contents}) permanecerán en la papelera durante 30 días. Mueve primero a otra carpeta lo que quieras conservar.",
+  "trash.documents":
+    "¿Eliminar «{name}»? Su contenido ({contents}) permanecerá en la papelera durante 30 días. Al restaurar un documento, se recupera su carpeta.",
   "trash.move": "Mover a la papelera",
+  "trash.search": "Buscar en la papelera",
+  "trash.recent": "Eliminados recientemente",
+  "trash.edit": "Restaura para editar",
+  "trash.emptyDelete":
+    "¿Eliminar la carpeta vacía «{name}»? Las carpetas vacías no aparecerán en la papelera.",
+  "trash.keep": "Los elementos se conservan durante 30 días.",
+  "trash.destination": "Restaurar en {folder}",
   "trash.title": "Papelera",
   "trash.purgeItem": "Eliminar definitivamente – {name}",
   "library.searchHint":

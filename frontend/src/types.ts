@@ -29,6 +29,7 @@ export const folderColors = [
 ] as const;
 export type FolderColor = (typeof folderColors)[number];
 export type TrashEntry = {
+  originalFolderId?: string;
   daysRemaining: number;
   id: string;
   folder: string;

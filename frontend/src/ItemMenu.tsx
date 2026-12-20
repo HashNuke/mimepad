@@ -218,12 +218,14 @@ export function ItemMenu(props: Props) {
 }
 
 export function ItemDialog({
+  documentTrash,
   dialog,
   documents,
   folders,
   actions,
   onClose,
 }: {
+  documentTrash?: boolean;
   dialog: ItemDialogState;
   documents: DocumentItem[];
   folders: string[];
@@ -307,11 +309,16 @@ export function ItemDialog({
         ) : (
           <p className={styles.detail}>
             {contents.length
-              ? t("trash.folder", {
+              ? t(documentTrash ? "trash.documents" : "trash.folder", {
                   name: title,
                   contents: contentsLabel(contents),
                 })
-              : t("menu.confirm", { name: title })}
+              : t(
+                  folder && documentTrash
+                    ? "trash.emptyDelete"
+                    : "menu.confirm",
+                  { name: title },
+                )}
           </p>
         )}
         <div className="modal-footer">
@@ -328,7 +335,9 @@ export function ItemDialog({
                 ? "menu.moveConfirm"
                 : action === "rename"
                   ? "menu.rename"
-                  : "trash.move",
+                  : documentTrash && folder && !contents.length
+                    ? "menu.delete.folder"
+                    : "trash.move",
             )}
           </button>
         </div>

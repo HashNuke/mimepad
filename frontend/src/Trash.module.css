@@ -71,3 +71,33 @@
     min-height: 44px;
   }
 }
+
+.keep {
+  padding: 12px 20px;
+  font-size: 12px;
+  color: var(--sub);
+  border-top: 1px solid var(--line);
+}
+.readonly {
+  background: var(--rail);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 24px;
+  font-size: 13px;
+  color: var(--sub);
+  border-bottom: 1px solid var(--line);
+}
+.readonly span {
+  overflow-wrap: anywhere;
+}
+.readonly span:last-child {
+  margin-left: auto;
+  white-space: nowrap;
+}
+@media (max-width: 780px) {
+  .readonly {
+    padding: 9px 14px;
+    font-size: 12px;
+  }
+}

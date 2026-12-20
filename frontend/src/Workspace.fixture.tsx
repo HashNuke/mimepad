@@ -26,7 +26,29 @@ import {
 import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
+const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
+  const folder = ["Engineering", "Engineering", "Studies", "Archive", "Design"][
+    i
+  ];
+  return {
+    id: keyOf(doc),
+    kind: "document",
+    folder,
+    originalFolderId: [
+      "deleted-eng",
+      "deleted-eng",
+      "Research",
+      "deleted-archive",
+      "Design",
+    ][i],
+    color: folderColors[i],
+    daysRemaining: [30, 30, 17, 8, 1][i],
+    documents: [{ ...doc, folder }],
+  };
+});
 export type Demo = {
+  deleted?: "mixed" | "collision";
+  initialTrash?: boolean;
   release?: LibraryProps["release"];
   workspaceControl?: (state: SaveState) => {
     control: React.ReactNode;
@@ -35,6 +57,7 @@ export type Demo = {
     inbox: { label: string; count: number; open: () => void };
   };
   memory?: {
+    folderIds?: Map<string, string>;
     scenes?: Map<string, ReturnType<typeof diagram>>;
     files?: Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>;
     uploads?: Map<string, string>;
@@ -59,6 +82,8 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  deleted,
+  initialTrash,
   release,
   workspaceControl,
   memory,
@@ -83,10 +108,25 @@ export function Workspace({
       .timeZone.replace(/^UTC$/, "Etc/UTC"),
   );
   const saved = memory?.snapshot;
-  const [items, setItems] = useState(saved?.items ?? (empty ? [] : docs));
-  const [trash, setTrash] = useState<TrashEntry[]>(saved?.trash ?? []);
+  const [items, setItems] = useState(
+    saved?.items ?? (empty ? [] : deleted ? docs.slice(5) : docs),
+  );
+  const [trash, setTrash] = useState<TrashEntry[]>(
+    saved?.trash ?? (deleted ? sampleTrash : []),
+  );
   const [groups, setGroups] = useState(
-    saved?.groups ?? (empty && memory ? ([] as string[]) : folders),
+    saved?.groups ??
+      (empty && memory
+        ? ([] as string[])
+        : deleted
+          ? [
+              ...folders.filter((name) => name !== "Engineering"),
+              ...(deleted === "collision" ? ["Archive"] : []),
+            ]
+          : folders),
+  );
+  const [folderIds] = useState(
+    () => memory?.folderIds ?? new Map(groups.map((name) => [name, name])),
   );
   const [colors, setColors] = useState(
     () =>
@@ -152,8 +192,8 @@ export function Workspace({
     () => memory?.uploads ?? new Map<string, string>(),
   );
   useEffect(() => {
-    if (memory) Object.assign(memory, { uploads, scenes, files });
-  }, [memory, uploads, scenes, files]);
+    if (memory) Object.assign(memory, { uploads, scenes, files, folderIds });
+  }, [memory, uploads, scenes, files, folderIds]);
   useEffect(() => {
     let active = true;
     let url = "";
@@ -178,29 +218,44 @@ export function Workspace({
     return () => clearTimeout(id);
   }, [state, drafts]);
   function moveToTrash(folder: string, document?: DocumentItem) {
-    const base = {
+    const removed = items.filter((d) =>
+      document ? keyOf(document) === keyOf(d) : d.folder === folder,
+    );
+    const originalFolderId = folderIds.get(folder);
+    const color = colors.get(folder) ?? "slate";
+    const entries: TrashEntry[] = removed.map((doc) => ({
+      kind: "document",
       id: crypto.randomUUID(),
       daysRemaining: 30,
       folder,
-      color: colors.get(folder) ?? "slate",
-    };
-    const entry: TrashEntry = document
-      ? {
-          ...base,
-          kind: "document",
-          documents: [items.find((d) => keyOf(d) === keyOf(document))!],
-        }
-      : {
-          ...base,
-          kind: "folder",
-          documents: items.filter((d) => d.folder === folder),
-        };
-    setTrash((all) => [entry, ...all]);
-    setItems(items.filter((d) => !entry.documents.includes(d)));
-    if (entry.documents.some((d) => keyOf(d) === key)) {
+      originalFolderId,
+      color,
+      documents: [doc],
+    }));
+    // Keep the last folder snapshot with all surviving entries, without extending expiry.
+    setTrash((all) => [
+      ...entries,
+      ...all.map((entry) =>
+        !document &&
+        originalFolderId &&
+        entry.originalFolderId === originalFolderId
+          ? { ...entry, folder, color }
+          : entry,
+      ),
+    ]);
+    setItems(items.filter((d) => !removed.includes(d)));
+    if (removed.some((d) => keyOf(d) === key)) {
       select("");
       setState("saved");
     }
+  }
+  function destination(entry: TrashEntry) {
+    for (const [name, id] of folderIds)
+      if (id === entry.originalFolderId) return name;
+    let name = entry.folder;
+    let suffix = 2;
+    while (groups.includes(name)) name = entry.folder + " (" + suffix++ + ")";
+    return name;
   }
   function removeEntry(entry: TrashEntry) {
     setTrash((all) => all.filter((e) => e.id !== entry.id));
@@ -231,6 +286,88 @@ export function Workspace({
       ),
     );
     markEdited();
+  }
+  function renderDocument(item: DocumentItem, deletedView: boolean) {
+    const key = keyOf(item);
+    const viewState = deletedView ? "readonly" : state;
+    const source = drafts[key] ?? item.snippet;
+    return item.kind === "drawing" ? (
+      <Drawing
+        viewModeEnabled={viewState === "readonly"}
+        key={key}
+        theme={theme}
+        initialData={{
+          elements: scenes.get(key) ?? [],
+          files: files.get(key),
+          scrollToContent: true,
+          appState: {
+            zoom: {
+              value: (window.innerWidth < 780 ? 0.44 : 0.82) as ReturnType<
+                ExcalidrawImperativeAPI["getAppState"]
+              >["zoom"]["value"],
+            },
+          },
+        }}
+        excalidrawAPI={
+          deletedView
+            ? undefined
+            : (a) => {
+                api.current = a;
+              }
+        }
+        onChange={
+          deletedView
+            ? undefined
+            : (elements, _, assets) => {
+                files.set(key, assets);
+                scenes.set(key, [...elements]);
+              }
+        }
+      />
+    ) : (
+      <Note
+        key={key}
+        title={item.title}
+        source={source}
+        state={viewState}
+        created={intl.formatDate(
+          item.date === "Just now"
+            ? item.id
+            : Math.min(
+                Date.parse(item.date),
+                Date.parse("2026-12-16T18:00:00Z"),
+              ),
+          {
+            timeZone,
+            dateStyle: "medium",
+          },
+        )}
+        modified={intl.formatDate(
+          item.modified ?? (item.date === "Just now" ? item.id : item.date),
+          { timeZone, dateStyle: "medium" },
+        )}
+        onChange={update}
+        onRetry={() => setState("saving")}
+        onCompare={() => showCompare(true)}
+        figure={(src) =>
+          !deletedView && src === "/drawings/7" && linkedDrawing
+            ? {
+                label: linkedDrawing.title,
+                previewURL: image,
+                open: () => open(linkedDrawing),
+              }
+            : undefined
+        }
+        onImage={async (file) => {
+          const src = "/api/attachments/" + Date.now();
+          uploads.set(src, URL.createObjectURL(file));
+          return src;
+        }}
+        resolveImage={(src) =>
+          uploads.get(src) ?? (src.startsWith("/api/attachments/") ? src : "")
+        }
+      />
+    );
   }
   const spaces = workspaceControl?.(recovery !== undefined ? "failed" : state);
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
@@ -265,7 +402,25 @@ export function Workspace({
                   ),
           }))}
           folders={groups}
-          trash={trash}
+          trash={trash.map((entry) => {
+            if (entry.kind === "folder") return entry;
+            const doc = entry.documents[0];
+            return {
+              ...entry,
+              documents: [
+                {
+                  ...doc,
+                  folder: entry.folder,
+                  searchText: drafts[keyOf(doc)],
+                },
+              ],
+            };
+          })}
+          trashPreview={{
+            initialOpen: initialTrash,
+            render: (doc) => renderDocument(doc, true),
+            destination,
+          }}
           scope={scope}
           selected={item}
           query={search}
@@ -329,21 +484,21 @@ export function Workspace({
                     moveToTrash(d.folder, d);
                   },
                   restore(entry) {
-                    let folder = entry.folder;
-                    if (entry.kind === "folder") {
-                      let suffix = 2;
-                      while (groups.includes(folder))
-                        folder = entry.folder + " (" + suffix++ + ")";
-                    }
+                    const folder = destination(entry);
                     if (!groups.includes(folder)) {
+                      folderIds.set(
+                        folder,
+                        entry.originalFolderId ?? crypto.randomUUID(),
+                      );
                       setGroups((all) => [...all, folder]);
                       setColors((old) => new Map(old).set(folder, entry.color));
                     }
-                    setItems((all) => [
-                      ...entry.documents.map((d) => ({ ...d, folder })),
-                      ...all,
-                    ]);
+                    const restored = { ...entry.documents[0], folder };
+                    setItems((all) => [restored, ...all]);
                     removeEntry(entry);
+                    find("");
+                    setScope({ folder });
+                    open(restored);
                   },
                   purge(entry) {
                     const next = { ...drafts };
@@ -357,6 +512,9 @@ export function Workspace({
                     removeEntry(entry);
                   },
                   renameFolder(folder, name) {
+                    if (folder === name) return;
+                    folderIds.set(name, folderIds.get(folder)!);
+                    folderIds.delete(folder);
                     setGroups((all) =>
                       all.map((f) => (f === folder ? name : f)),
                     );
@@ -379,6 +537,7 @@ export function Workspace({
                   },
                   deleteFolder(folder) {
                     moveToTrash(folder);
+                    folderIds.delete(folder);
                     setGroups((all) => all.filter((f) => f !== folder));
                     setColors((old) => {
                       const next = new Map(old);
@@ -407,7 +566,10 @@ export function Workspace({
           }
           onCreate={(kind, title, folder) => {
             const group = kind === "folder" ? title : folder!.trim();
-            if (!groups.includes(group)) setGroups([...groups, group]);
+            if (!groups.includes(group)) {
+              folderIds.set(group, crypto.randomUUID());
+              setGroups([...groups, group]);
+            }
             setScope({ folder: group });
             find("");
             if (kind === "folder") {
@@ -435,79 +597,7 @@ export function Workspace({
             )
           }
         >
-          {!item ? null : item.kind === "drawing" ? (
-            <Drawing
-              viewModeEnabled={state === "readonly"}
-              key={key}
-              theme={theme}
-              initialData={{
-                elements: scenes.get(key) ?? [],
-                files: files.get(key),
-                scrollToContent: true,
-                appState: {
-                  zoom: {
-                    value: (window.innerWidth < 780
-                      ? 0.44
-                      : 0.82) as ReturnType<
-                      ExcalidrawImperativeAPI["getAppState"]
-                    >["zoom"]["value"],
-                  },
-                },
-              }}
-              excalidrawAPI={(a) => {
-                api.current = a;
-              }}
-              onChange={(elements, _, assets) => {
-                files.set(key, assets);
-                scenes.set(key, [...elements]);
-              }}
-            />
-          ) : (
-            <Note
-              key={key}
-              title={item.title}
-              source={source}
-              state={state}
-              created={intl.formatDate(
-                item.date === "Just now"
-                  ? item.id
-                  : Math.min(
-                      Date.parse(item.date),
-                      Date.parse("2026-12-16T18:00:00Z"),
-                    ),
-                {
-                  timeZone,
-                  dateStyle: "medium",
-                },
-              )}
-              modified={intl.formatDate(
-                item.modified ??
-                  (item.date === "Just now" ? item.id : item.date),
-                { timeZone, dateStyle: "medium" },
-              )}
-              onChange={update}
-              onRetry={() => setState("saving")}
-              onCompare={() => showCompare(true)}
-              figure={(src) =>
-                src === "/drawings/7" && linkedDrawing
-                  ? {
-                      label: linkedDrawing.title,
-                      previewURL: image,
-                      open: () => open(linkedDrawing),
-                    }
-                  : undefined
-              }
-              onImage={async (file) => {
-                const src = "/api/attachments/" + Date.now();
-                uploads.set(src, URL.createObjectURL(file));
-                return src;
-              }}
-              resolveImage={(src) =>
-                uploads.get(src) ??
-                (src.startsWith("/api/attachments/") ? src : "")
-              }
-            />
-          )}
+          {item && renderDocument(item, false)}
         </Library>
         {recovery !== undefined && (
           <DraftRecovery

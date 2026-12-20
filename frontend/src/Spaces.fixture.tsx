@@ -55,7 +55,7 @@ const inbox: Invitation[] = [
 export type Scenario = {
   release?: Demo["release"];
   start?: string;
-  panel?: Panel | Section | "inbox";
+  panel?: Panel | Section | "inbox" | "trash";
   failure?: Failure;
   loading?: boolean;
   slow?: boolean;
@@ -355,6 +355,8 @@ export function Spaces({
   return (
     <Workspace
       release={release}
+      deleted={panel === "trash" && active === start ? "mixed" : undefined}
+      initialTrash={panel === "trash" && !opened}
       key={active}
       theme={theme}
       memory={memory.get(active)}
