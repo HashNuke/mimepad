@@ -95,6 +95,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         .json()
         .await?;
     assert_eq!(metadata["issuer"], origin);
+    assert_eq!(metadata["scopes_supported"], json!(["notes"]));
     assert_eq!(metadata["client_id_metadata_document_supported"], true);
     let auth = metadata["authorization_endpoint"].as_str().unwrap();
     let token = metadata["token_endpoint"].as_str().unwrap();
@@ -239,7 +240,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             (permission, "allow"),
         ])
     };
-    assert_eq!(user_consent("agents").send().await?.status(), 403);
+    assert_eq!(user_consent("agents").send().await?.status(), 422);
     let response = user_consent("notes").send().await?;
     let location = Url::parse(response.headers()["location"].to_str()?)?;
     let alice_code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
@@ -339,19 +340,14 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         )?,
         1
     );
-    let tool_request = json!({"name":"list_threads","arguments":{"agent":"other"}});
-    let denied = mcp(access, "tools/call", tool_request.clone())
-        .send()
-        .await?
-        .json::<Value>()
-        .await?;
-    assert_eq!(denied["result"]["isError"], true);
-    assert!(
-        denied["result"]["_meta"]["mcp/www_authenticate"][0]
-            .as_str()
-            .unwrap()
-            .contains("insufficient_scope")
-    );
+    db.execute("UPDATE oauth_grants SET scope='agents' WHERE user_id=1", [])?;
+    assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 403);
+    assert_eq!(refresh(original_refresh).send().await?.status(), 400);
+    db.execute(
+        "UPDATE oauth_grants SET scope='notes agents' WHERE user_id=1",
+        [],
+    )?;
+    assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 200);
     let upgrade = http
         .post(token)
         .form(&[
@@ -410,20 +406,20 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .replace("scope=notes", "scope=notes+agents"),
     )?;
     let html = http.get(request.clone()).send().await?.text().await?;
-    for label in ["Notes", "Agents"] {
-        assert!(html.contains(&format!(
-            r#"name="{}" value="allow"> {label}</label>"#,
-            label.to_lowercase()
-        )));
-    }
+    assert!(html.contains(r#"name="notes" value="allow"> Notes</label>"#));
+    assert!(!html.contains("Agents"));
     for (url, choices, expected) in [
-        (combined.clone(), vec![], None),
-        (request.clone(), vec!["agents"], Some("agents")),
-        (combined.clone(), vec!["notes"], Some("notes")),
-        (combined.clone(), vec!["agents"], Some("agents")),
-        (unscoped.clone(), vec!["agents"], Some("agents")),
-        (unscoped, vec!["notes", "agents"], Some("notes agents")),
+        (request.clone(), vec![], None),
+        (request.clone(), vec!["agents"], None),
+        (combined, vec!["notes"], None),
+        (unscoped.clone(), vec!["notes", "agents"], None),
+        (unscoped, vec!["notes"], Some("notes")),
     ] {
+        let rejected_status = if choices.contains(&"agents") {
+            422
+        } else {
+            400
+        };
         let mut fields = vec![("decision", "allow"), ("owner_secret", OWNER)];
         fields.extend(choices.into_iter().map(|name| (name, "allow")));
         let response = http
@@ -433,7 +429,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .send()
             .await?;
         let Some(expected) = expected else {
-            assert_eq!(response.status(), 400);
+            assert_eq!(response.status(), rejected_status);
             assert!(response.headers().get("location").is_none());
             continue;
         };
@@ -457,48 +453,6 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?;
         assert_eq!(tokens["scope"], expected);
     }
-    let approved = http
-        .post(combined)
-        .header("origin", &origin)
-        .form(&[
-            ("decision", "allow"),
-            ("owner_secret", OWNER),
-            ("notes", "allow"),
-            ("agents", "allow"),
-        ])
-        .send()
-        .await?;
-    let callback = Url::parse(approved.headers()["location"].to_str()?)?;
-    let code = callback.query_pairs().find(|(k, _)| k == "code").unwrap().1;
-    let both = redeem(&code, &verifier)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<Value>()
-        .await?;
-    assert_eq!(both["scope"], "notes agents");
-    let both = refresh(both["refresh_token"].as_str().unwrap())
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<Value>()
-        .await?;
-    assert_eq!(both["scope"], "notes agents");
-    let supported = mcp(
-        both["access_token"].as_str().unwrap(),
-        "tools/call",
-        tool_request,
-    )
-    .send()
-    .await?
-    .json::<Value>()
-    .await?;
-    assert!(
-        supported["result"]["content"][0]["text"]
-            .as_str()
-            .unwrap()
-            .contains("unsupported coding agent")
-    );
     Ok(())
 }
 

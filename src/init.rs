@@ -64,21 +64,15 @@ pub fn run(config: &Path) -> Result<()> {
     let home = Path::new(&home);
     let interactive = io::stdin().is_terminal();
     let mut doc = DocumentMut::new();
-    doc["projects_dir"] = value(directory(
-        "1. Projects directory for agent threads",
-        home,
-        &home.join("projects"),
-        interactive,
-    )?);
     doc["repository_path"] = value(directory(
-        "2. Data directory for notes and OAuth grants",
+        "1. Data directory for notes and OAuth grants",
         home,
         &crate::notes::default_directory(home)?,
         interactive,
     )?);
     doc["listen"] = value("127.0.0.1:8467");
     let resource = setting(
-        "3. MCP URL used by your client",
+        "2. MCP URL used by your client",
         "http://127.0.0.1:8467/mcp",
         interactive,
     )?;

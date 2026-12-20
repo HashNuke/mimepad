@@ -48,11 +48,7 @@ enum Backend {
 #[derive(Clone)]
 pub struct ToolAccess {
     pub user_id: i64,
-    pub notes: bool,
-    pub agents: bool,
-    pub metadata_url: String,
 }
-pub const AGENTS: &str = "agents";
 pub const NOTES: &str = "notes";
 
 pub(crate) fn endpoint(raw: &str) -> Result<Url> {
@@ -200,30 +196,21 @@ impl Guard {
     pub fn metadata(&self) -> Json<Value> {
         Json(
             json!({"resource":self.resource,"authorization_servers":[self.issuer],
-            "scopes_supported":[NOTES,AGENTS],"bearer_methods_supported":["header"]}),
+            "scopes_supported":[NOTES],"bearer_methods_supported":["header"]}),
         )
     }
 
     async fn dispatch(&self, mut req: Request, next: Next, scope: &str, user_id: i64) -> Response {
-        let has = |permission| scope.split_ascii_whitespace().any(|s| s == permission);
-        let notes = has(NOTES);
-        // Older external issuers granted agent access with the combined scope.
-        let agents = user_id == 1 && (has(AGENTS) || (notes && has("coding")));
-        if !notes && !agents {
+        if !scope.split_ascii_whitespace().any(|s| s == NOTES) {
             return self.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
         }
-        req.extensions_mut().insert(ToolAccess {
-            user_id,
-            notes,
-            agents,
-            metadata_url: self.metadata_url.clone(),
-        });
+        req.extensions_mut().insert(ToolAccess { user_id });
         next.run(req).await
     }
 
     fn challenge(&self, status: StatusCode, error: &str) -> Response {
         let mut challenge = format!(
-            "Bearer resource_metadata=\"{}\", scope=\"{NOTES} {AGENTS}\"",
+            "Bearer resource_metadata=\"{}\", scope=\"{NOTES}\"",
             self.metadata_url
         );
         if !error.is_empty() {

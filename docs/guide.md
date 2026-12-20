@@ -4,7 +4,7 @@
 
 1. Set up an HTTPS reverse proxy that preserves the public Host header and forwards `/mcp`, `/.well-known/*`, and `/oauth/*` to MimePad. The configured resource URL must match the one entered in ChatGPT.
 2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. MimePad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
-3. On your MimePad domain, enter your owner password and choose **Notes**, **Agents**, or both before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+3. On your MimePad domain, enter your owner password and choose **Notes** before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
 For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and set the tunnel client's `mcp.oauth_trusted_origins` and `harpoon.oauth_forward_origins` to lists containing that exact origin. The first permits metadata discovery. The second registers the OAuth targets that ChatGPT accesses through the tunnel. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 
@@ -105,7 +105,7 @@ Builds with update notices show the running version in the account menu. For old
 4. Restart the service with its existing config. Reload the notebook, sign in, verify the running version in the account menu if available and open an existing note.
 
 
-Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 10 to version 11 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 10 to version 11 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords keep working. Clients with a grant that includes `notes` retain notebook access. When refreshing, omit the scope or request only `notes`. Clients that repeat a retired scope must update their configuration. Grants without `notes` no longer authorize access or refresh.
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 
@@ -117,7 +117,7 @@ mimepad add-user alice
 mimepad password alice
 ```
 
-The first command sets the owner password. The second creates a user with a private notebook. The third resets that user's password. Resetting a password revokes that user's existing grants. Start or restart the server after initial owner setup. Other users can sign in by replacing `owner` on the approval form and choosing **Notes**. Only the owner can approve **Agents**. Host agents have the service account's filesystem access, so grant this permission only to trusted clients.
+The first command sets the owner password. The second creates a user with a private notebook. The third resets that user's password. Resetting a password revokes that user's existing grants. Start or restart the server after initial owner setup. Other users can sign in by replacing `owner` on the approval form and choosing **Notes**.
 
 External introspection retains single-owner behavior. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
 
@@ -133,28 +133,11 @@ Approval codes expire after five minutes. Access tokens last one hour. Refresh t
 
 ### Existing external OAuth providers
 
-Existing setups can continue delegating consent and token issuance to their provider. Add all three keys under `[oauth]`: `issuer`, `introspection_url`, and `client_id`. Set `MIMEPAD_INTROSPECTION_SECRET` in the server environment. The provider must return an active access token with the configured resource audience and at least one of the `notes` and `agents` scopes. MimePad validates these tokens by introspection on each request.
-
-## Local coding agents
-
-For Codex, run MimePad as a user with access to the daemon’s Unix socket. It defaults to `$CODEX_HOME/app-server-control/app-server-control.sock`, using `$HOME/.codex` when `CODEX_HOME` is unset. Override the socket path in the MimePad config if needed. Existing threads retain their Codex workspace.
-
-```toml
-[codex]
-socket = "/absolute/path/to/app-server-control.sock"
-```
-
-For project selection, put `projects_dir` at the **top level** of the MimePad TOML, before any table headers. Supply an existing directory path relative to it, such as `my-app` or `vxpipe-repos/vxpipe`. With the following config, `project: "vxpipe-repos/vxpipe"` selects `/home/malt/projects/vxpipe-repos/vxpipe`. Both agents require a project for creation. Reading history requires the project path to match the thread’s saved working directory. Follow-ups use the saved directory automatically.
-
-```toml
-projects_dir = "/home/malt/projects"
-```
-
-OpenCode uses its running local v2 service. MimePad reads the service address and credentials from `$XDG_STATE_HOME/opencode/service.json` (default `$HOME/.local/state/opencode/service.json`). To use a different service file, set `service_file` under `[opencode]`. Run `opencode service status` as the service user to check availability.
+Existing setups can continue delegating consent and token issuance to their provider. Add all three keys under `[oauth]`: `issuer`, `introspection_url`, and `client_id`. Set `MIMEPAD_INTROSPECTION_SECRET` in the server environment. The provider must return an active access token with the configured resource audience and the `notes` scope. MimePad validates these tokens by introspection on each request.
 
 ## Tests
 
-Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise empty database initialization, the note and coding-agent tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.
+Run `cargo test --locked`. The tests use disposable data directories, SQLite databases and configuration files under the repository’s gitignored `tmp/`. They exercise empty database initialization, the notebook tools, concurrent patches, external introspection, built-in OAuth consent, token rotation, revocation and restart persistence.
 
 ## Releases
 

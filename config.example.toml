@@ -1,8 +1,7 @@
 # Copy to ~/.config/mimepad/config.toml and run mimepad password.
 listen = "127.0.0.1:8467"
 
-# Optional absolute paths for local projects and data.
-# projects_dir = "/home/alex/projects"
+# Optional absolute path for data.
 # repository_path = "/home/alex/.mimepad"
 
 # For local-only access use "http://127.0.0.1:8467".

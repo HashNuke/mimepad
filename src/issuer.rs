@@ -201,7 +201,7 @@ async fn discovery(State(s): State<Issuer>) -> Json<Value> {
         "token_endpoint_auth_methods_supported":["none"],"revocation_endpoint_auth_methods_supported":["none"],
         "client_id_metadata_document_supported":true,"authorization_response_iss_parameter_supported":true,
         "response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],
-        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes",crate::auth::AGENTS]}),
+        "code_challenge_methods_supported":["S256"],"scopes_supported":["notes"]}),
     )
 }
 
@@ -291,18 +291,7 @@ fn escape(text: &str) -> String {
         .replace('\'', "&#39;")
 }
 fn grant_scope(scope: Option<&str>) -> Option<&'static str> {
-    let scopes: Vec<_> = scope
-        .unwrap_or("notes agents")
-        .split_ascii_whitespace()
-        .collect();
-    match scopes.as_slice() {
-        ["notes"] => Some("notes"),
-        ["agents"] => Some("agents"),
-        ["notes", "agents"] | ["agents", "notes"] | ["notes", "coding"] | ["coding", "notes"] => {
-            Some("notes agents")
-        }
-        _ => None,
-    }
+    (scope.unwrap_or("notes").trim() == "notes").then_some("notes")
 }
 
 async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Response {
@@ -324,7 +313,6 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 <form method="post">
 <fieldset><legend>Choose at least one permission</legend>
 <p><label><input type="checkbox" name="notes" value="allow"> Notes</label></p>
-<p><label><input type="checkbox" name="agents" value="allow"> Agents</label></p>
 </fieldset>{}
 <label>Username <input name="username" value="owner" autocomplete="username"></label>
 <label>Password <input name="owner_secret" type="password" autocomplete="current-password"></label>
@@ -349,11 +337,11 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Decision {
     username: Option<String>,
     decision: String,
     owner_secret: Option<String>,
-    agents: Option<String>,
     notes: Option<String>,
 }
 async fn consent(
@@ -380,11 +368,9 @@ async fn consent(
                 .append_pair("error", "access_denied");
         }
         "allow" => {
-            let scope = match (form.notes.as_deref(), form.agents.as_deref()) {
-                (Some("allow"), Some("allow")) => "notes agents",
-                (Some("allow"), None) => "notes",
-                (None, Some("allow")) => "agents",
-                (None, None) => {
+            let scope = match form.notes.as_deref() {
+                Some("allow") => "notes",
+                None => {
                     return consent_page(
                         &q,
                         StatusCode::BAD_REQUEST,
@@ -420,7 +406,7 @@ async fn consent(
                     &user.password_hash,
                     &form.owner_secret.unwrap_or_default(),
                 );
-                (valid && known && (user.id == 1 || scope == "notes")).then_some(user)
+                (valid && known).then_some(user)
             })
             .await;
             let Account {
@@ -551,10 +537,8 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
         [grant],
         |row| row.get(0),
     )?;
-    if form.grant_type == "refresh_token"
-        && form.scope.is_some()
-        && grant_scope(form.scope.as_deref()) != Some(scope.as_str())
-    {
+    // Legacy mixed grants retain only notebook access. Never promote other grants.
+    if !scope.split_ascii_whitespace().any(|s| s == "notes") {
         return Ok(None);
     }
     let access = secret()?;
@@ -570,7 +554,7 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
     }
     tx.commit()?;
     Ok(Some(
-        json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":scope}),
+        json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":"notes"}),
     ))
 }
 async fn token(State(s): State<Issuer>, Form(form): Form<Exchange>) -> Response {

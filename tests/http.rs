@@ -1,7 +1,3 @@
-#[path = "fixtures/opencode.rs"]
-mod opencode;
-#[path = "fixtures/threads.rs"]
-mod threads;
 use anyhow::{Result, bail};
 use axum::{Form, Json, Router, http::HeaderMap, routing::post};
 use rmcp::{
@@ -82,20 +78,12 @@ async fn authenticated_note_workflow() -> Result<()> {
     tokio::spawn(async move { axum::serve(listener, provider).await.unwrap() });
     let config_dir = isolated.path().join("config/mimepad");
     fs::create_dir_all(&config_dir)?;
-    let projects = isolated.path().join("projects");
-    let project = projects.join("sample");
-    let nested = "vxpipe-repos/vxpipe";
-    let nested_project = projects.join(nested);
-    fs::create_dir_all(&project)?;
-    fs::create_dir_all(&nested_project)?;
-    std::os::unix::fs::symlink(&checkout, projects.join("outside"))?;
-    std::os::unix::fs::symlink(&nested_project, checkout.join("back-inside"))?;
     let service_file = isolated.path().join("service.json");
     let codex_socket = isolated.path().join("codex.sock");
     fs::write(
         config_dir.join("config.toml"),
         format!(
-            "repository_path = {:?}\nlisten = '127.0.0.1:0'\nprojects_dir={projects:?}\n[opencode]\nservice_file={service_file:?}\n[codex]\nsocket={codex_socket:?}\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
+            "repository_path = {:?}\nlisten = '127.0.0.1:0'\nprojects_dir='never'\n[opencode]\nservice_file={service_file:?}\n[codex]\nsocket={codex_socket:?}\n[oauth]\nresource = '{public_resource}'\nissuer = '{issuer}'\nintrospection_url = '{issuer}/introspect'\nclient_id = 'test'\n",
             checkout
         ),
     )?;
@@ -120,7 +108,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     assert!(
         challenge.headers()["www-authenticate"]
             .to_str()?
-            .contains("scope=\"notes agents\"")
+            .contains("scope=\"notes\"")
     );
     assert!(
         challenge.headers()["www-authenticate"]
@@ -136,12 +124,14 @@ async fn authenticated_note_workflow() -> Result<()> {
         .json()
         .await?;
     assert_eq!(metadata["resource"], public_resource);
+    assert_eq!(metadata["scopes_supported"], json!(["notes"]));
     assert_eq!(metadata["authorization_servers"], json!([issuer]));
     for (token, status) in [
         ("expired", 401),
         ("other", 401),
         ("inactive", 401),
         ("limited", 403),
+        ("coding", 403),
     ] {
         assert_eq!(
             http.post(&url).bearer_auth(token).send().await?.status(),
@@ -153,7 +143,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let tunnel = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(tunnel_config))
         .await?;
-    assert_eq!(tunnel.list_all_tools().await?.len(), 18);
+    assert_eq!(tunnel.list_all_tools().await?.len(), 14);
     let config = StreamableHttpClientTransportConfig::with_uri(url.clone())
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
@@ -173,19 +163,15 @@ async fn authenticated_note_workflow() -> Result<()> {
             "create_drawing",
             "create_folder",
             "create_note",
-            "create_thread",
             "edit_drawing",
             "edit_note",
             "grep_notes",
             "list_folders",
-            "list_threads",
             "read_drawing",
             "read_image",
             "read_note",
-            "read_thread",
             "search_drawings",
             "search_folders",
-            "send_to_thread",
             "upload_image_as_base64",
             "upload_image_from_url"
         ]
@@ -250,117 +236,6 @@ async fn authenticated_note_workflow() -> Result<()> {
         .await
         .is_err()
     );
-    for (name, args) in [
-        ("list_threads", json!({"agent":"codex"})),
-        (
-            "read_thread",
-            json!({"agent":"codex","thread_id":"existing","project":"sample"}),
-        ),
-        (
-            "send_to_thread",
-            json!({"agent":"codex","thread_id":"existing","message":"follow"}),
-        ),
-        (
-            "create_thread",
-            json!({"agent":"codex","project":"sample","message":"start"}),
-        ),
-        (
-            "create_thread",
-            json!({"agent":"opencode","project":"sample","message":"start"}),
-        ),
-    ] {
-        let denied = client
-            .call_tool(
-                CallToolRequestParams::new(name).with_arguments(serde_json::from_value(args)?),
-            )
-            .await?;
-        assert_eq!(denied.is_error, Some(true));
-        assert!(
-            denied.meta.unwrap()["mcp/www_authenticate"][0]
-                .as_str()
-                .unwrap()
-                .contains("scope=\"agents\"")
-        );
-    }
-    let coding = ClientConfig::default()
-        .serve(StreamableHttpClientTransport::from_config(
-            StreamableHttpClientTransportConfig::with_uri(url).auth_header("coding"),
-        ))
-        .await?;
-    let denied = coding
-        .call_tool(CallToolRequestParams::new("list_folders"))
-        .await?;
-    assert_eq!(denied.is_error, Some(true));
-    assert!(
-        denied.meta.unwrap()["mcp/www_authenticate"][0]
-            .as_str()
-            .unwrap()
-            .contains(r#"scope="notes""#)
-    );
-    let tools = coding.list_all_tools().await?;
-    for name in [
-        "list_threads",
-        "read_thread",
-        "create_thread",
-        "send_to_thread",
-    ] {
-        let tool = tools.iter().find(|t| t.name == name).unwrap();
-        assert_eq!(
-            tool.meta.as_ref().unwrap()["securitySchemes"],
-            json!([{"type":"oauth2","scopes":["agents"]}])
-        );
-    }
-    let create = tools.iter().find(|t| t.name == "create_thread").unwrap();
-    assert!(
-        create.input_schema["required"]
-            .as_array()
-            .unwrap()
-            .contains(&json!("project"))
-    );
-    for agent in ["codex", "opencode"] {
-        let err = call(
-            &coding,
-            "create_thread",
-            json!({"agent":agent,"message":"missing project"}),
-        )
-        .await
-        .unwrap_err();
-        assert!(err.to_string().contains("project"), "{err}");
-    }
-    let project = project.canonicalize()?;
-    threads::exercise(
-        &codex_socket,
-        &coding,
-        nested,
-        &nested_project.canonicalize()?,
-        &project,
-    )
-    .await?;
-    for (invalid, expected) in [
-        (nested_project.to_str().unwrap(), "relative directory path"),
-        ("vxpipe-repos/../sample", "relative directory path"),
-        ("outside/work", "inside projects_dir"),
-        ("outside/back-inside", "inside projects_dir"),
-    ] {
-        for (name, args) in [
-            (
-                "create_thread",
-                json!({"agent":"codex","project":invalid,"message":"start"}),
-            ),
-            ("list_threads", json!({"agent":"codex","project":invalid})),
-            (
-                "read_thread",
-                json!({"agent":"codex","project":invalid,"thread_id":"existing"}),
-            ),
-        ] {
-            let err = call(&coding, name, args).await.unwrap_err();
-            assert!(
-                err.to_string().contains(expected),
-                "{name} {invalid}: {err}"
-            );
-        }
-    }
-    opencode::exercise(&service_file, &project, &coding).await?;
     let meeting = call(
         &client,
         "create_note",

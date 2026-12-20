@@ -1,12 +1,10 @@
 mod app;
 mod auth;
-mod codex;
 mod images;
 mod init;
 mod issuer;
 mod library;
 mod notes;
-mod opencode;
 mod password;
 mod patch;
 mod search;
@@ -52,11 +50,13 @@ struct Config {
     repository_path: Option<PathBuf>,
     base_url: Option<String>,
     listen: Option<SocketAddr>,
-    #[serde(default)]
-    codex: codex::Config,
-    #[serde(default)]
-    opencode: opencode::Config,
-    projects_dir: Option<PathBuf>,
+    // Accept retired configuration keys on upgrade without reading their paths.
+    #[serde(rename = "codex")]
+    _codex: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "opencode")]
+    _opencode: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "projects_dir")]
+    _projects: Option<serde::de::IgnoredAny>,
     oauth: Option<auth::OAuth>,
 }
 
@@ -135,17 +135,8 @@ async fn main() -> Result<()> {
     if local_address.ip().is_loopback() {
         allowed_hosts.push(local_address.to_string());
     }
-    let codex = Arc::new(codex::Codex::new(config.codex));
-    let opencode = Arc::new(opencode::OpenCode::new(config.opencode)?);
     let server = StreamableHttpService::new(
-        move || {
-            Ok(tools::NotesServer::new(
-                repo.clone(),
-                codex.clone(),
-                opencode.clone(),
-                config.projects_dir.clone(),
-            ))
-        },
+        move || Ok(tools::NotesServer::new(repo.clone())),
         Arc::new(LocalSessionManager::default()),
         StreamableHttpServerConfig::default()
             .with_max_request_body_bytes(images::MCP_BODY_LIMIT)

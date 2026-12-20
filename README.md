@@ -3,16 +3,13 @@
 [![CI on main](https://github.com/HashNuke/mimepad/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/HashNuke/mimepad/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/HashNuke/mimepad)](https://github.com/HashNuke/mimepad/releases/latest)
 
-Give your AI assistant a notebook it can use across chats and a way to send work to your local coding agents. MimePad is a self-hosted MCP server. You choose which clients can access **Notes**, **Agents**, or both.
+Give your AI assistant a notebook it can use across chats. MimePad is a self-hosted MCP server that stores Markdown notes and drawings in SQLite on your machine. You choose which clients can access your notebook.
 
-- **Notes** — Save decisions in Markdown, find them in a later conversation, and update them as your project changes. Your notes live in SQLite on your machine.
-- **Agents** — Ask Codex or OpenCode to work in one of your checkouts. Check its progress from chat, steer it while it works, or queue the next task.
-
-> “Find my note about the flaky checkout test and ask Codex to investigate it in the shop project.”
+> “Find my note about the flaky checkout test and add the steps we used to reproduce it.”
 
 ## Install and connect
 
-Copy this prompt into your coding agent to have it install MimePad and run it as a background service on your machine.
+Copy this prompt into your AI assistant to have it install MimePad and run it as a background service on your machine.
 
 ```text
 Download mimepad from https://github.com/HashNuke/mimepad and set it up in this machine as a background service. Use Caddy to expose it to the world ONLY if the user confirms it.
@@ -30,11 +27,11 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
    mimepad
    ```
 
-   The defaults use `~/projects` for checkouts and `~/.mimepad` for data.
+   MimePad stores data in `~/.mimepad` by default.
 
    Upgrading an existing installation? [Back up the database and config before first startup](docs/guide.md#accounts-and-upgrades). Each account keeps its existing notebook in Personal. With built-in OAuth, `mimepad add-user alice` creates an account with its own Personal workspace.
 
-3. Add `http://127.0.0.1:8467/mcp` to an OAuth-capable MCP client on the same machine. Approve **Notes** and try: *“Save a note titled First run in my work folder.”* For ChatGPT, use a reachable HTTPS URL. [Connection and agent setup guide](docs/guide.md)
+3. Add `http://127.0.0.1:8467/mcp` to an OAuth-capable MCP client on the same machine. Approve **Notes** and try: *“Save a note titled First run in my work folder.”* For ChatGPT, use a reachable HTTPS URL. [Connection guide](docs/guide.md)
 
 ## Open the browser notebook
 
@@ -48,6 +45,5 @@ With built-in authentication, visit [the local server](http://127.0.0.1:8467/) a
 | Write, find, and revise notes | `create_note`, `grep_notes`, `read_note`, `edit_note` |
 | Create and edit drawings | `create_drawing`, `read_drawing`, `edit_drawing`, `search_drawings` |
 | Store and retrieve images | `upload_image_as_base64`, `upload_image_from_url`, `read_image` |
-| Delegate work and follow up | `create_thread`, `list_threads`, `read_thread`, `send_to_thread` |
 
 [Apache License 2.0](LICENSE) · [Changelog](CHANGELOG.md)

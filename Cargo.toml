@@ -4,7 +4,7 @@ version = "1.2.0"
 include = ["/src/**", "/build.rs", "/database/migrations/**", "/frontend/dist/**", "/tests/**", "/README.md", "/LICENSE", "/NOTICE", "/config.example.toml", "/CHANGELOG.md"]
 edition = "2024"
 license = "Apache-2.0"
-description = "An MCP server for Markdown notes and local coding-agent threads"
+description = "An MCP server for Markdown notes and drawings"
 repository = "https://github.com/HashNuke/mimepad"
 
 [dependencies]
@@ -36,8 +36,6 @@ argon2 = "0.5"
 rpassword = "7"
 toml_edit = "0.23"
 tempfile = "3"
-tokio-tungstenite = "0.30.0"
-futures-util = "0.3.34"
 
 [dev-dependencies]
 # Integration test clients run outside the Laravel application process.

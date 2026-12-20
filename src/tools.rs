@@ -16,8 +16,8 @@ struct ImageUrl {
 struct ImageRead {
     attachment_id: i64,
 }
-use crate::{codex::Codex, notes::Repository, opencode::OpenCode};
-use anyhow::{Context, ensure};
+use crate::notes::Repository;
+use anyhow::ensure;
 use axum::http::request::Parts;
 use rmcp::handler::server::tool::Extension;
 use rmcp::{
@@ -29,18 +29,12 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct NotesServer {
     repo: Arc<Repository>,
     tool_router: ToolRouter<Self>,
-    codex: Arc<Codex>,
-    opencode: Arc<OpenCode>,
-    projects_dir: Option<PathBuf>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -84,88 +78,6 @@ struct Edit {
     patch: String,
 }
 
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ListThreads {
-    agent: String,
-    /// Limit results to this project path relative to projects_dir.
-    project: Option<String>,
-    cursor: Option<String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct ReadThread {
-    agent: String,
-    /// Project path relative to projects_dir matching the thread's working directory.
-    project: String,
-    thread_id: String,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct CreateThread {
-    agent: String,
-    /// Existing project path relative to projects_dir, e.g. team/my-app. Required for every coding agent.
-    project: String,
-    message: String,
-    /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
-    model: Option<String>,
-    /// Reasoning level supported by the selected model, e.g. high. Omit for the backend default.
-    reasoning_effort: Option<String>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-struct SendToThread {
-    /// Wait for current work to finish before delivery. Defaults to steering an active turn.
-    #[serde(default)]
-    queue: bool,
-    agent: String,
-    thread_id: String,
-    message: String,
-    /// OpenCode accepts provider/model-name or a bare OpenCode Go model name. Codex accepts a model ID.
-    model: Option<String>,
-    /// Reasoning level for this follow-up, supported by the selected or current model.
-    reasoning_effort: Option<String>,
-}
-
-enum Agent {
-    Codex,
-    OpenCode,
-}
-
-fn project_directory(root: Option<&Path>, project: &str) -> anyhow::Result<PathBuf> {
-    let components = project.split('/');
-    ensure!(
-        !project.trim().is_empty()
-            && !project.contains('\\')
-            && components
-                .clone()
-                .all(|component| !matches!(component, "" | "." | "..")),
-        "project must be a relative directory path with no empty, '.' or '..' components"
-    );
-    let root = root.context("configure projects_dir in MimePad to select a project")?;
-    ensure!(root.is_absolute(), "projects_dir must be an absolute path");
-    let root = root.canonicalize().context("resolve projects_dir")?;
-    let mut dir = root.clone();
-    for component in components {
-        dir = dir
-            .join(component)
-            .canonicalize()
-            .with_context(|| format!("resolve project {project}"))?;
-        ensure!(
-            dir.starts_with(&root),
-            "expected an existing project directory inside projects_dir"
-        );
-    }
-    ensure!(
-        dir != root && dir.is_dir(),
-        "expected an existing project directory inside projects_dir"
-    );
-    Ok(dir)
-}
-
 fn tool_meta(scope: &str) -> rmcp::model::MetaObject {
     let mut meta = rmcp::model::MetaObject::new();
     meta.insert(
@@ -173,49 +85,6 @@ fn tool_meta(scope: &str) -> rmcp::model::MetaObject {
         json!([{"type":"oauth2","scopes":[scope]}]),
     );
     meta
-}
-
-fn permission_error(parts: &Parts, scope: &str) -> Result<Option<CallToolResult>, String> {
-    use rmcp::model::{ContentBlock, MetaObject};
-    let access = parts
-        .extensions
-        .get::<crate::auth::ToolAccess>()
-        .ok_or("missing authorization")?;
-    if (scope == crate::auth::AGENTS && access.agents)
-        || (scope == crate::auth::NOTES && access.notes)
-    {
-        return Ok(None);
-    }
-    let mut result = CallToolResult::error(vec![ContentBlock::text(format!(
-        "insufficient_scope: authorize MimePad with {scope}"
-    ))]);
-    let mut meta = MetaObject::new();
-    let challenge = format!(
-        r#"Bearer resource_metadata="{}", scope="{scope}", error="insufficient_scope""#,
-        access.metadata_url
-    );
-    meta.insert("mcp/www_authenticate".into(), json!([challenge]));
-    result.meta = Some(meta);
-    Ok(Some(result))
-}
-
-async fn thread_result<F: Future<Output = anyhow::Result<Value>>>(
-    parts: Parts,
-    agent: &str,
-    action: impl FnOnce(Agent) -> F,
-) -> Result<CallToolResult, String> {
-    if let Some(error) = permission_error(&parts, crate::auth::AGENTS)? {
-        return Ok(error);
-    }
-    let backend = match agent {
-        "codex" => Agent::Codex,
-        "opencode" => Agent::OpenCode,
-        _ => return Err(format!("unsupported coding agent: {agent}")),
-    };
-    action(backend)
-        .await
-        .map(CallToolResult::structured)
-        .map_err(|e| format!("{e:#}"))
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -228,150 +97,11 @@ impl ServerHandler for NotesServer {
 
 #[tool_router]
 impl NotesServer {
-    pub fn new(
-        repo: Arc<Repository>,
-        codex: Arc<Codex>,
-        opencode: Arc<OpenCode>,
-        projects_dir: Option<PathBuf>,
-    ) -> Self {
+    pub fn new(repo: Arc<Repository>) -> Self {
         Self {
             repo,
-            codex,
-            opencode,
-            projects_dir,
             tool_router: Self::tool_router(),
         }
-    }
-
-    #[tool(
-        meta = tool_meta(crate::auth::AGENTS),
-        description = "List local coding-agent threads. Use agent codex or opencode and optionally a cursor returned by the previous page.",
-        annotations(read_only_hint = true)
-    )]
-    async fn list_threads(
-        &self,
-        Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<ListThreads>,
-    ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, |agent| async move {
-            let cwd = p
-                .project
-                .as_deref()
-                .map(|name| project_directory(self.projects_dir.as_deref(), name))
-                .transpose()?;
-            match agent {
-                Agent::Codex => self.codex.list(p.cursor, cwd.as_deref()).await,
-                Agent::OpenCode => self.opencode.list(p.cursor, cwd.as_deref()).await,
-            }
-        })
-        .await
-    }
-
-    #[tool(
-        meta = tool_meta(crate::auth::AGENTS),
-        description = "Read a coding-agent thread with its turns and items in chronological order.",
-        annotations(read_only_hint = true)
-    )]
-    async fn read_thread(
-        &self,
-        Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<ReadThread>,
-    ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, |agent| async move {
-            let cwd = project_directory(self.projects_dir.as_deref(), &p.project)?;
-            match agent {
-                Agent::Codex => self.codex.read(&p.thread_id, &cwd).await,
-                Agent::OpenCode => self.opencode.read(&p.thread_id, &cwd).await,
-            }
-        })
-        .await
-    }
-
-    #[tool(
-        meta = tool_meta(crate::auth::AGENTS),
-        description = "Start a coding-agent thread in a project under projects_dir with an initial message and an optional model. Returns when the first turn is accepted."
-    )]
-    async fn create_thread(
-        &self,
-        Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<CreateThread>,
-    ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, |agent| async move {
-            let cwd = project_directory(self.projects_dir.as_deref(), &p.project)?;
-            ensure!(
-                p.reasoning_effort
-                    .as_deref()
-                    .is_none_or(|v| !v.trim().is_empty()),
-                "reasoning_effort cannot be blank"
-            );
-            match agent {
-                Agent::Codex => {
-                    self.codex
-                        .start(
-                            None,
-                            Some(&cwd),
-                            p.message,
-                            p.model,
-                            p.reasoning_effort.as_deref(),
-                            false,
-                        )
-                        .await
-                }
-                Agent::OpenCode => {
-                    self.opencode
-                        .start(
-                            None,
-                            Some(&cwd),
-                            &p.message,
-                            p.model.as_deref(),
-                            p.reasoning_effort.as_deref(),
-                            false,
-                        )
-                        .await
-                }
-            }
-        })
-        .await
-    }
-
-    #[tool(
-        meta = tool_meta(crate::auth::AGENTS),
-        description = "Send a follow-up. By default steer active work. Set queue to true to deliver after current work. Model and reasoning effort can be changed on idle threads."
-    )]
-    async fn send_to_thread(
-        &self,
-        Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<SendToThread>,
-    ) -> Result<CallToolResult, String> {
-        thread_result(parts, &p.agent, |agent| async move {
-            match agent {
-                Agent::Codex => {
-                    self.codex
-                        .start(
-                            Some(p.thread_id),
-                            None,
-                            p.message,
-                            p.model,
-                            p.reasoning_effort.as_deref(),
-                            p.queue,
-                        )
-                        .await
-                }
-                Agent::OpenCode => {
-                    self.opencode
-                        .start(
-                            Some(&p.thread_id),
-                            None,
-                            &p.message,
-                            p.model.as_deref(),
-                            p.reasoning_effort.as_deref(),
-                            p.queue,
-                        )
-                        .await
-                }
-            }
-        })
-        .await
     }
 
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Upload base64 PNG, JPEG, GIF or WebP bytes to this notebook. Maximum 8 MiB.")]
@@ -395,9 +125,10 @@ impl NotesServer {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<ImageUrl>,
     ) -> Result<CallToolResult, String> {
-        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
-            return Ok(error);
-        }
+        parts
+            .extensions
+            .get::<crate::auth::ToolAccess>()
+            .ok_or("missing authorization")?;
         let bytes = crate::images::download(&p.url)
             .await
             .map_err(|_| "could not import image")?;
@@ -410,9 +141,6 @@ impl NotesServer {
         Extension(parts): Extension<Parts>,
         Parameters(p): Parameters<ImageRead>,
     ) -> Result<CallToolResult, String> {
-        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
-            return Ok(error);
-        }
         let access = parts
             .extensions
             .get::<crate::auth::ToolAccess>()
@@ -475,9 +203,6 @@ impl NotesServer {
         parts: Parts,
         action: impl FnOnce(&crate::notes::Notebook) -> anyhow::Result<Value> + Send + 'static,
     ) -> Result<CallToolResult, String> {
-        if let Some(error) = permission_error(&parts, crate::auth::NOTES)? {
-            return Ok(error);
-        }
         let access = parts
             .extensions
             .get::<crate::auth::ToolAccess>()
