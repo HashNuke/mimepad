@@ -1,4 +1,9 @@
-import type { DocumentItem, FolderColor, TrashEntry, LibraryProps } from "./types";
+import type {
+  DocumentItem,
+  FolderColor,
+  TrashEntry,
+  LibraryProps,
+} from "./types";
 let session: string | null = null;
 export function setSession(next: string | null) {
   session = next;
@@ -19,21 +24,36 @@ export type User = {
 export function menuRelease(user: User, cached?: User) {
   return cached?.session === user.session ? cached.release : user.release;
 }
-export type DocumentRecord = Pick<
+export type Summary = Pick<
   DocumentItem,
   "kind" | "id" | "title" | "folder" | "starred" | "autoTitle"
 > & {
-  content: string;
-  revision: number;
-  created: number;
+  snippet: string;
+  url: string;
   updated: number;
 };
+export type DocumentRecord = Summary & {
+  revision: number;
+  created: number;
+  content: string;
+  trashId?: number;
+  links?: Record<string, string>;
+  cards?: DocumentItem[];
+};
 export type Snapshot = {
-  documents: DocumentRecord[];
-  folders: { name: string; color: FolderColor }[];
+  documents: Summary[];
+  trashCount: number;
+  trashMore: boolean;
+  more: boolean;
+  role: "viewer" | "editor" | "admin";
+  address: string;
+  folders: { name: string; color: FolderColor; identity: string }[];
   trash: (Pick<TrashEntry, "kind" | "daysRemaining" | "folder" | "color"> & {
     id: number;
-    documents: Pick<DocumentItem, "kind" | "id" | "title">[];
+    originalFolderId: string;
+    documents: (Pick<DocumentItem, "kind" | "id" | "title" | "snippet"> & {
+      url: string;
+    })[];
   })[];
 };
 export class RequestError extends Error {
@@ -47,14 +67,18 @@ export async function request<T>(
   path: string,
   method = "GET",
   body?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const authenticated =
-    path !== "/api/session" || method === "DELETE" || (method === "GET" && !!session);
+    !["/api/session", "/api/register", "/api/invitation"].includes(path) ||
+    method === "DELETE" ||
+    (method === "GET" && !!session);
   const expected = session;
   if (authenticated && !expected) throw new RequestError(401);
   const multipart = body instanceof FormData;
   const response = await fetch(path, {
     method,
+    signal,
     headers: {
       ...(body && !multipart ? { "Content-Type": "application/json" } : {}),
       ...(authenticated && expected ? { "X-Mimepad-Session": expected } : {}),
@@ -66,25 +90,61 @@ export async function request<T>(
   });
   if (authenticated && expected !== session) throw new RequestError(401);
   if (!response.ok) {
+    if (response.status === 404 && path.startsWith("/api/w/"))
+      window.dispatchEvent(
+        new CustomEvent("mimepad-check", { detail: path.split("/")[3] }),
+      );
     if (response.status === 401 && authenticated)
       window.dispatchEvent(new Event("mimepad-expired"));
     throw new RequestError(response.status);
   }
   return response.status === 204 ? (undefined as T) : response.json();
 }
-export const load = () => request<Snapshot>("/api/library");
-export const execute = (op: string, data: object) =>
-  request<{ id: number; revision: number }>("/api/library", "POST", {
-    op,
-    ...data,
-  });
-export async function upload(file: Blob) {
-  const form = new FormData();
-  form.append("file", file);
-  const result = await request<{ attachment_id: number }>(
-    "/api/attachments",
-    "POST",
-    form,
-  );
-  return result.attachment_id;
+export type Notebook = ReturnType<typeof notebook>;
+export function notebook(id: string) {
+  const root = "/api/w/" + id;
+  return {
+    resolveImage(src: string, origin = location.origin) {
+      const path = src.startsWith(origin + "/")
+        ? src.slice(origin.length)
+        : src;
+      const match = path.match(/^\/api\/(?:w\/(\d+)\/)?attachments\/(\d+)$/);
+      return match && (!match[1] || match[1] === id)
+        ? root + "/attachments/" + match[2]
+        : "";
+    },
+    image: (image: number) => root + "/attachments/" + image,
+    load: (
+      params: Record<string, string | number> = {},
+      signal?: AbortSignal,
+    ) => {
+      const query = new URLSearchParams(
+        Object.entries(params).map(([k, v]) => [k, String(v)]),
+      ).toString();
+      return request<Snapshot>(
+        root + "/library" + (query ? "?" + query : ""),
+        "GET",
+        undefined,
+        signal,
+      );
+    },
+    read: (kind: string, id: number) =>
+      request<DocumentRecord>(root + "/" + kind + "s/" + id),
+    execute: (op: string, data: object) =>
+      request<{ id: number; revision: number; url: string }>(
+        root + "/library",
+        "POST",
+        { op, ...data },
+      ),
+    upload: async (file: Blob) => {
+      const form = new FormData();
+      form.append("file", file);
+      const result = await request<{ attachment_id: number }>(
+        root + "/attachments",
+        "POST",
+        form,
+      );
+      return result.attachment_id;
+    },
+  };
 }

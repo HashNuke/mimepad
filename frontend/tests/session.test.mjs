@@ -47,5 +47,41 @@ test("reauthentication discards stale account menu versions", async () => {
     release: { current: "1.0.0", available: { version: "1.1.0" } },
   };
   assert.deepEqual(menuRelease(user, cached), user.release);
-  assert.deepEqual(menuRelease(user, { ...cached, session: "new" }), cached.release);
+  assert.deepEqual(
+    menuRelease(user, { ...cached, session: "new" }),
+    cached.release,
+  );
+});
+
+test("late saves keep their workspace and page parameters stay literal", async (t) => {
+  const { notebook } = await import("../src/api.ts");
+  setSession("first");
+  t.after(() => setSession(null));
+  const paths = [];
+  t.mock.method(globalThis, "fetch", async (path) => {
+    paths.push(path);
+    return Response.json({});
+  });
+  const a = notebook("7"),
+    b = notebook("8");
+  await b.load({ query: "50%_ &", offset: 50 });
+  await a.execute("save", { id: 12 });
+  assert.equal(paths[0], "/api/w/8/library?query=50%25_+%26&offset=50");
+  assert.equal(paths[1], "/api/w/7/library");
+  assert.equal(a.image(2), "/api/w/7/attachments/2");
+});
+
+test("only legacy and current workspace attachment URLs resolve locally", async () => {
+  const { notebook } = await import("../src/api.ts");
+  const api = notebook("7");
+  for (const src of [
+    "/api/attachments/2",
+    "https://pad.test/api/w/7/attachments/2",
+  ])
+    assert.equal(api.resolveImage(src, "https://pad.test"), api.image(2));
+  for (const src of [
+    "/api/w/8/attachments/2",
+    "https://else.test/api/attachments/2",
+  ])
+    assert.equal(api.resolveImage(src, "https://pad.test"), "");
 });

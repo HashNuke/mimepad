@@ -9,7 +9,7 @@ import type {
 
 import { useText } from "./i18n";
 import { Skeleton } from "./Controls";
-import { captureSession, upload } from "./api";
+import { captureSession, type Notebook } from "./api";
 import type { Draft } from "./draft";
 import {
   Drawing,
@@ -26,6 +26,10 @@ type Scene = ExcalidrawInitialDataState & {
   attachments?: Record<string, number>;
 };
 export class BoardFiles {
+  api: Notebook;
+  constructor(api: Notebook) {
+    this.api = api;
+  }
   assets: BinaryFiles = Object.create(null);
   known = new Map<string, number>();
   async load(scene: Scene) {
@@ -33,7 +37,7 @@ export class BoardFiles {
       if (!Number.isSafeInteger(id) || id < 1)
         throw new Error("Invalid attachment");
       if (this.known.get(file) === id && this.assets[file]) continue;
-      const res = await fetch("/api/attachments/" + id, {
+      const res = await fetch(this.api.image(id), {
         mode: "same-origin",
       });
       if (!res.ok) throw new Error("Cannot load image");
@@ -65,13 +69,14 @@ export class BoardFiles {
         if (!url?.startsWith("data:image/")) throw new Error("Missing file");
         const blob = await (await fetch(url)).blob();
         check();
-        return upload(blob);
+        return this.api.upload(blob);
       },
     );
   }
 }
 
 export function useThumbnails(
+  api: Notebook,
   markdown: string,
   documents: DocumentItem[],
   records?: {
@@ -122,7 +127,7 @@ export function useThumbnails(
         if (!doc) continue;
         try {
           const raw: Scene = JSON.parse(doc.content);
-          const files = new BoardFiles();
+          const files = new BoardFiles(api);
           await files.load(raw);
           if (disposed) return;
           const blob = await boardThumbnail(
@@ -149,6 +154,7 @@ export function useThumbnails(
 }
 
 export function Board({
+  readonly = false,
   draft,
   files,
   theme,
@@ -158,6 +164,7 @@ export function Board({
   documents,
   open,
 }: {
+  readonly?: boolean;
   draft: Draft;
   files: BoardFiles;
   theme: "light" | "dark";
@@ -209,13 +216,14 @@ export function Board({
             e.dataTransfer.getData("application/x-mimepad-note"),
           );
           const note = documents.find((d) => d.kind === "note" && d.id === id);
-          if (!note || !api.current) return;
+          if (readonly || !note || !api.current) return;
           e.preventDefault();
           e.stopPropagation();
           insertNoteCard(api.current, note, e);
         }}
       >
         <Drawing
+          viewModeEnabled={readonly}
           initialData={scene}
           theme={theme}
           excalidrawAPI={(instance) => {
@@ -223,7 +231,10 @@ export function Board({
           }}
           onLinkOpen={(el, event) => {
             const note = documents.find(
-              (d) => d.kind === "note" && el.link === "/notes/" + d.id,
+              (d) =>
+                d.kind === "note" &&
+                (el.link === "/notes/" + d.id ||
+                  (!!d.sourceLink && el.link === d.sourceLink)),
             );
             if (note) {
               event.preventDefault();
@@ -231,6 +242,7 @@ export function Board({
             }
           }}
           onChange={(elements, state, assets) => {
+            if (readonly) return;
             const { viewBackgroundColor, gridSize, gridModeEnabled } = state;
             const signature = JSON.stringify([
               viewBackgroundColor,

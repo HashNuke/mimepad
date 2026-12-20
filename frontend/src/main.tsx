@@ -6,7 +6,7 @@ import { Skeleton } from "./Controls";
 import { setSession, request, RequestError, type User } from "./api";
 import "./style.css";
 import type { Theme } from "./Settings";
-import { Workspace } from "./Workspace";
+import { NotebookApp, Join } from "./NotebookApp";
 
 Object.assign(window, { EXCALIDRAW_ASSET_PATH: location.origin + "/" });
 function App({
@@ -81,10 +81,12 @@ function App({
       </main>
     );
   if (user === undefined) return <Skeleton label={t("library.load")} />;
+  if (location.pathname === "/invite")
+    return <Join user={expired ? null : user} profile={profile} />;
   return (
     <>
       {user && (
-        <Workspace
+        <NotebookApp
           key={user.username}
           user={user}
           expired={expired}
