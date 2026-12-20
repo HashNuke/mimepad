@@ -59,7 +59,33 @@ These inserts run in your browser. The notebook saves generated images as PNGs i
 
 For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `frontend/` before building with Cargo. Repeat after changing the lockfile. The build script bundles the UI. Before packaging, run `npm run build` in `frontend/` so that the archive includes current assets. Verify that `git status --porcelain --untracked-files=all` is empty, then run `cargo package --locked --allow-dirty` at the repository root. Cargo counts the generated files in the ignored `frontend/dist` directory as dirty. Packaged builds use those assets directly.
 
+### Install a release
+
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.1.0 archives are `mimepad-v1.1.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.1.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+
+In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
+
+```sh
+# Linux x86-64
+archive=mimepad-v1.1.0-x86_64-unknown-linux-gnu.tar.gz
+grep -F "  $archive" SHA256SUMS | sha256sum -c -
+
+# macOS Apple Silicon
+archive=mimepad-v1.1.0-aarch64-apple-darwin.tar.gz
+grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
+```
+
+Extract with `tar -xzf "$archive"` and check `./mimepad --version`. For a new installation, put the executable on your PATH and follow [manual setup](../README.md#manual-setup). For an existing installation, follow the upgrade steps below before replacing anything.
+
 ### Accounts and upgrades
+
+Builds with update notices show the running version in the account menu. For older releases, including the published v1.1.0 archives, use `mimepad --version` instead. When a newer stable release is available, **View changelog** opens that release on GitHub. The server checks GitHub in the background once a day, sending no notebook or account data. If GitHub is unreachable, the notebook keeps working and the menu uses the last successful check. Set `MIMEPAD_DISABLE_UPDATE_CHECK=1` on the service to stop future requests while keeping the cached result. All upgrades are manual.
+
+1. Download and verify the release as described above.
+2. Stop the service and back up the files described below. Keep the previous executable with the backup.
+3. Replace the executable at the path used by the service. Run that exact path with `--version` and check the result against the release tag.
+4. Restart the service with its existing config. Reload the notebook, sign in, verify the running version in the account menu if available and open an existing note.
+
 
 Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 8 to version 9 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Version 8 installations retain their existing account ownership. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
 
