@@ -2,6 +2,7 @@ mod assets;
 pub(crate) mod releases;
 mod repository;
 mod service;
+mod spaces;
 mod version;
 
 use crate::{issuer::hash, notes::Repository};
@@ -36,6 +37,13 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
     };
     Router::new()
         .route("/api/session", get(profile).post(login).delete(logout))
+        .route("/api/workspaces", get(spaces::list))
+        .route(
+            "/api/workspaces/{id}",
+            get(spaces::details).post(spaces::apply),
+        )
+        .route("/api/invitation", axum::routing::post(spaces::preview))
+        .route("/api/register", axum::routing::post(spaces::register))
         .layer(DefaultBodyLimit::max(16384))
         .route(
             "/api/library",

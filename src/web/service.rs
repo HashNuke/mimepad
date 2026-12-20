@@ -12,9 +12,10 @@ use tokio::sync::Semaphore;
 #[derive(Clone)]
 pub(super) struct Sessions {
     pub repo: Arc<Repository>,
-    enabled: bool,
+    pub(super) enabled: bool,
     checks: Arc<Semaphore>,
     attempts: Arc<Mutex<Vec<Instant>>>,
+    registrations: Arc<Mutex<Vec<Instant>>>,
 }
 
 impl Sessions {
@@ -24,6 +25,7 @@ impl Sessions {
             enabled,
             checks: Arc::new(Semaphore::new(2)),
             attempts: Default::default(),
+            registrations: Default::default(),
         }
     }
     pub fn current(&self, digest: &str) -> anyhow::Result<Option<(i64, String, Option<String>)>> {
@@ -35,20 +37,42 @@ impl Sessions {
     pub fn logout(&self, digest: &str) -> anyhow::Result<()> {
         self.repo.revoke_session(digest)
     }
-    pub async fn login(&self, name: String, password: String) -> anyhow::Result<Option<String>> {
-        if !self.enabled || name.len() > 64 || password.is_empty() {
-            return Ok(None);
-        }
+    fn permit(
+        &self,
+        attempts: &Mutex<Vec<Instant>>,
+    ) -> anyhow::Result<tokio::sync::OwnedSemaphorePermit> {
         let permit = self.checks.clone().try_acquire_owned()?;
         {
-            let mut times = self
-                .attempts
+            let mut times = attempts
                 .lock()
                 .map_err(|_| anyhow::anyhow!("login limiter unavailable"))?;
             times.retain(|t| t.elapsed() < Duration::from_secs(60));
             anyhow::ensure!(times.len() < 30, "login rate exceeded");
             times.push(Instant::now());
         }
+        Ok(permit)
+    }
+    pub async fn register(
+        &self,
+        token: String,
+        name: String,
+        password: String,
+    ) -> anyhow::Result<String> {
+        anyhow::ensure!(self.enabled && !password.is_empty());
+        let permit = self.permit(&self.registrations)?;
+        let repo = self.repo.clone();
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            crate::spaces::eligible(&repo, &token, &name)?;
+            crate::spaces::register(&repo, &token, &name, &password::hash(&password)?)
+        })
+        .await?
+    }
+    pub async fn login(&self, name: String, password: String) -> anyhow::Result<Option<String>> {
+        if !self.enabled || name.len() > 64 || password.is_empty() {
+            return Ok(None);
+        }
+        let permit = self.permit(&self.attempts)?;
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;

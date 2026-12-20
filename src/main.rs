@@ -10,6 +10,7 @@ mod opencode;
 mod password;
 mod patch;
 mod search;
+mod spaces;
 mod tools;
 mod web;
 

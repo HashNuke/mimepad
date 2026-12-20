@@ -626,6 +626,66 @@ async fn notebook_browser_sessions() -> Result<()> {
             .status(),
         401
     );
+    let spaces = format!("{origin}/api/workspaces");
+    let list = client.get(&spaces).header("Cookie", cookie).send().await?;
+    assert_eq!(list.status(), 200);
+    assert_eq!(list.json::<Value>().await?["spaces"][0]["slug"], "personal");
+    let send = |id: i64, body: Value| {
+        client
+            .post(format!("{spaces}/{id}"))
+            .header("Cookie", cookie)
+            .header("Origin", &origin)
+            .json(&body)
+            .send()
+    };
+    let created = send(0, json!({"kind":"create","value":"First team"}))
+        .await?
+        .json::<Value>()
+        .await?;
+    let id = created["id"].as_i64().unwrap();
+    let link = send(id, json!({"kind":"link","role":"editor"}))
+        .await?
+        .json::<Value>()
+        .await?;
+    let token = &link["token"];
+    let register = client
+        .post(format!("{origin}/api/register"))
+        .header("Origin", &origin)
+        .json(&json!({"token":token,"username":"newcomer","password":"demo-password"}))
+        .send()
+        .await?;
+    assert_eq!(register.status(), 200);
+    let account = register.headers()["set-cookie"]
+        .to_str()?
+        .split(';')
+        .next()
+        .unwrap();
+    let join = || {
+        client
+            .post(format!("{spaces}/0"))
+            .header("Origin", &origin)
+            .header("Cookie", account)
+            .json(&json!({"kind":"accept","value":token}))
+            .send()
+    };
+    assert_eq!(join().await?.status(), 200);
+    assert_eq!(join().await?.status(), 404);
+    assert_eq!(
+        send(id, json!({"kind":"remove","value":"newcomer","user_id":1}))
+            .await?
+            .status(),
+        422
+    );
+    assert_eq!(
+        client
+            .delete(&session)
+            .header("Cookie", account)
+            .header("Origin", &origin)
+            .send()
+            .await?
+            .status(),
+        204
+    );
     library_workflow(&client, &origin, cookie).await?;
     let db = Connection::open(data.join("mimepad.sqlite3"))?;
     db.execute("UPDATE browser_sessions SET expires=unixepoch()-1", [])?;
