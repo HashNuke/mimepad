@@ -27,6 +27,7 @@ import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
 export type Demo = {
+  release?: LibraryProps["release"];
   workspaceControl?: (state: SaveState) => {
     control: React.ReactNode;
     page: React.ReactNode;
@@ -58,6 +59,7 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  release,
   workspaceControl,
   memory,
   canPurge,
@@ -238,6 +240,7 @@ export function Workspace({
       {spaces?.dialog}
       <div hidden={!!spaces?.page}>
         <Library
+          release={release}
           workspaceControl={spaces?.control}
           inbox={spaces?.inbox}
           canPurge={canPurge}

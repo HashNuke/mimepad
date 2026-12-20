@@ -154,7 +154,18 @@ export const AccountMenu: Story = {
   ...workspaceScenario({}),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await expect(canvas.queryByText("MimePad v1.1.0")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /Mira Patel/ }));
+    const version = canvas.getByText("MimePad v1.1.0");
+    await expect(version).toBeVisible();
+    await expect(version.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      canvas
+        .getByRole("button", { name: /Settings|Ajustes/ })
+        .getBoundingClientRect().top,
+    );
+    await expect(
+      canvas.queryByRole("link", { name: /View changelog|Ver cambios/ }),
+    ).toBeNull();
     await expect(
       canvas.getByRole("button", { name: /Invitations|Invitaciones/ }),
     ).toHaveTextContent("2");
@@ -474,6 +485,42 @@ function workspaceScenario(options: Scenario): Story {
   };
 }
 export const Workspaces = workspaceScenario({});
+export const UpdateAvailable: Story = {
+  ...workspaceScenario({
+    release: {
+      current: "1.0.0",
+      available: {
+        version: "1.1.0",
+        changelog: "https://github.com/HashNuke/mimepad/releases/tag/v1.1.0",
+      },
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.queryByRole("link", { name: /View changelog|Ver cambios/ }),
+    ).toBeNull();
+    await userEvent.click(c.getByRole("button", { name: /Mira Patel/ }));
+    const link = c.getByRole("link", { name: /View changelog|Ver cambios/ });
+    await expect(link).toBeVisible();
+    await expect(link).toHaveAttribute(
+      "href",
+      "https://github.com/HashNuke/mimepad/releases/tag/v1.1.0",
+    );
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveTextContent("1.0.0");
+    await expect(link).toHaveTextContent("1.1.0");
+    await expect(link.getBoundingClientRect().top).toBeGreaterThanOrEqual(0);
+    await expect(link.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      c
+        .getByRole("button", { name: /Settings|Ajustes/ })
+        .getBoundingClientRect().top,
+    );
+    await expect(
+      c.getByRole("button", { name: /Sign out|Cerrar sesión/ }),
+    ).toBeVisible();
+  },
+};
 export const WorkspaceDropdown: Story = {
   ...workspaceScenario({ panel: "list" }),
   play: async ({ canvasElement }) => {

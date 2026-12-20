@@ -4,6 +4,9 @@ import styles from "./Library.module.css";
 import { useText } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  ArrowRight,
+  ArrowUpRight,
+  CircleArrowUp,
   PanelLeft,
   Trash2,
   Plus,
@@ -80,6 +83,7 @@ export function Library({
   status,
   children,
   tools,
+  release,
   workspaceControl,
   inbox,
   canPurge = true,
@@ -311,6 +315,39 @@ export function Library({
           </button>
           {menu === "account" && (
             <div className={styles.popup}>
+              {release?.available ? (
+                <a
+                  className={styles.update}
+                  href={release.available.changelog}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <strong>
+                    <CircleArrowUp aria-hidden />
+                    {t("update.title")}
+                  </strong>
+                  <span className={styles.versions} aria-hidden="true">
+                    v{release.current} <ArrowRight /> v
+                    {release.available.version}
+                  </span>
+                  <span className="sr">
+                    {t("update.versions", {
+                      current: release.current,
+                      available: release.available.version,
+                    })}
+                  </span>
+                  <span className={styles.changelog}>
+                    {t("update.view")} <ArrowUpRight aria-hidden />
+                  </span>
+                  <span className="sr">{t("update.external")}</span>
+                </a>
+              ) : (
+                release && (
+                  <span className={styles.version}>
+                    MimePad v{release.current}
+                  </span>
+                )
+              )}
               <button
                 onClick={() => {
                   setMenu(undefined);

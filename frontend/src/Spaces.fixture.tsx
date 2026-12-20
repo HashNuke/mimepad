@@ -53,6 +53,7 @@ const inbox: Invitation[] = [
   { id: "archive", name: "Archive", from: "lucas", role: "viewer" },
 ];
 export type Scenario = {
+  release?: Demo["release"];
   start?: string;
   panel?: Panel | Section | "inbox";
   failure?: Failure;
@@ -66,6 +67,7 @@ export type Scenario = {
   pane?: Demo["pane"];
 };
 export function Spaces({
+  release = { current: "1.1.0" },
   start = "team",
   panel,
   failure,
@@ -352,6 +354,7 @@ export function Spaces({
   }
   return (
     <Workspace
+      release={release}
       key={active}
       theme={theme}
       memory={memory.get(active)}

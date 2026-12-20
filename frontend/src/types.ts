@@ -49,6 +49,10 @@ export type LibraryActions = {
   deleteFolder: (folder: string) => void;
 };
 export type LibraryProps = {
+  release?: {
+    current: string;
+    available?: { version: string; changelog: string };
+  };
   trash: TrashEntry[];
   folders: string[];
   colors: ReadonlyMap<string, FolderColor>;

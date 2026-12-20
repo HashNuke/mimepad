@@ -2,6 +2,11 @@ import { IntlProvider, useIntl } from "react-intl";
 import type { ReactNode } from "react";
 
 const en = {
+  "update.title": "Update available",
+  "update.versions":
+    "Current version {current}. Available version {available}.",
+  "update.view": "View changelog",
+  "update.external": "Opens GitHub in a new tab",
   "invite.byLink": "Invite by link",
   "invite.link": "Invite link",
   "invite.generate": "Create link",
@@ -245,6 +250,11 @@ const en = {
 };
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
+  "update.title": "Actualización disponible",
+  "update.versions":
+    "Versión actual {current}. Versión disponible {available}.",
+  "update.view": "Ver cambios",
+  "update.external": "Abre GitHub en una pestaña nueva",
   "invite.byLink": "Invitar por enlace",
   "invite.link": "Enlace de invitación",
   "invite.generate": "Crear enlace",

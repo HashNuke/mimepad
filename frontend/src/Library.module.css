@@ -463,6 +463,67 @@
   inset: 0 auto auto 0;
 }
 
+.version {
+  display: block;
+  padding: 7px 12px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.update {
+  margin-bottom: 5px;
+  display: grid;
+  padding: 11px 12px;
+  border-radius: 10px;
+  background: var(--light);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.update:hover {
+  background: var(--select);
+}
+.update:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.update strong,
+.versions,
+.changelog {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.update strong {
+  font-weight: 600;
+}
+:global(.mp) .update svg {
+  color: var(--accent);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.versions {
+  color: var(--body);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  margin: 3px 0 7px;
+}
+:global(.mp) .versions svg {
+  color: var(--sub);
+  width: 14px;
+}
+.changelog {
+  font-weight: 550;
+  color: var(--accent);
+  gap: 3px;
+}
+:global(.mp) .changelog svg {
+  width: 14px;
+}
 .trash + .account {
   margin-top: 0;
 }
@@ -490,6 +551,8 @@
 .account .popup {
   top: auto;
   bottom: 100%;
+  max-height: calc(100dvh - 82px - env(safe-area-inset-bottom));
+  overflow-y: auto;
   width: max-content;
   min-width: 100%;
   max-width: calc(100vw - 28px);
@@ -505,4 +568,19 @@
   :global(.truncate) {
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+@media (max-height: 420px) {
+  .railBrand {
+    height: 42px;
+  }
+  :global(.mp) .rail .create:global(.primary) {
+    margin: 0 0 4px;
+  }
+  .account {
+    padding-block: 6px;
+  }
+  .account .popup {
+    max-height: calc(100dvh - 64px - env(safe-area-inset-bottom));
+  }
 }
