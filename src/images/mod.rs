@@ -68,6 +68,19 @@ pub async fn download(raw: &str) -> Result<Vec<u8>> {
 
 pub(crate) use repository::sweep;
 
+pub fn new_note_refs(
+    db: &crate::storage::Session,
+    repo: &Notebook,
+    id: i64,
+    source: &str,
+) -> Result<()> {
+    let ids = references(source, repo.workspace_id, repo.origin());
+    for attachment in &ids {
+        repository::check_reference(repo, db, *attachment, true)?;
+    }
+    repository::add_note_refs(db, repo.workspace_id, id, &ids)
+}
+
 // Preserve even unresolved Markdown references as ordinary text. Only this
 // owner's local attachment paths can establish a database association.
 pub fn note_refs(

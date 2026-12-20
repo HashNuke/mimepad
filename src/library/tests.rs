@@ -779,3 +779,25 @@ async fn library_query_count_is_independent_of_page_size() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn create_note_preserves_transport_defaults_without_reloading() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    let (created, statements) =
+        crate::storage::count_queries(|| lib.0.create("work", None, "plain"));
+    let note = created?;
+    assert_eq!(note["revision"], 1);
+    assert_eq!(lib.0.read(1, 1, 1)?["title"], "Untitled");
+    let browser = command(
+        &lib,
+        json!({"op":"create","kind":"note","folder":"work","title":""}),
+    )?;
+    assert_eq!(browser["revision"], 1);
+    assert_ne!(browser["url"], note["url"]);
+    assert!(
+        (1..=8).contains(&statements),
+        "plain note creation {statements}"
+    );
+    Ok(())
+}

@@ -1,8 +1,9 @@
 use crate::storage::Session;
 use crate::storage::bind;
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 
-use serde_json::{Value, json};
+#[cfg(test)]
+use serde_json::json;
 use std::{
     fs,
     os::unix::fs::OpenOptionsExt as _,
@@ -218,19 +219,6 @@ impl Repository {
     }
 }
 
-#[laravel::model::model(table = "notes")]
-struct Note {
-    pub id: i64,
-    pub folder: String,
-    pub title: String,
-    pub content: String,
-    pub revision: i64,
-    #[column("created_at")]
-    pub created_ms: i64,
-    #[column("updated_at")]
-    pub updated_ms: i64,
-}
-
 impl Notebook {
     pub fn origin(&self) -> &str {
         &self.db.origin
@@ -238,78 +226,6 @@ impl Notebook {
 
     pub(crate) fn connect(&self) -> Result<Session> {
         self.db.connect()
-    }
-
-    pub fn create_folder(&self, folder: &str) -> Result<Value> {
-        validate_folder(folder)?;
-        let db = self.connect()?;
-        let tx = db.write()?;
-        self.authorize(&tx, crate::library::policy::Permission::Edit)?;
-        ensure!(Self::unrestricted(&tx)?, "unavailable");
-        let inserted = tx.exists(
-            "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",
-            bind![self.workspace_id, folder],
-        )?;
-        tx.commit()?;
-        ensure!(inserted, "already_exists: {folder}");
-        Ok(json!({"folder": folder}))
-    }
-
-    pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
-        let (db, _) = self.tool_read()?;
-        Ok(db.all("SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",bind![prefix,self.workspace_id])?)
-    }
-
-    pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
-        ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
-        let (db, address) = self.tool_read()?;
-        let Note{folder,content:source,title,created_ms:created_at,updated_ms:updated_at,revision,..} = db
-            .optional("SELECT id,folder,content,title,created_at,updated_at,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![note_id,self.workspace_id])?
-            .context("note does not exist")?;
-        let mut content = String::new();
-        let mut end = None;
-        let mut total = 0;
-        for (i, line) in source.lines().enumerate() {
-            total = i + 1;
-            if total >= offset && total - offset < limit {
-                use std::fmt::Write;
-                writeln!(content, "{total}\t{line}")?;
-                end = Some(total);
-            }
-        }
-        Ok(
-            json!({"folder":folder,"note_id":note_id,"url":format!("{address}/notes/{note_id}"),"revision":revision,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
-            "startLine":end.map(|_| offset),"endLine":end}),
-        )
-    }
-
-    pub fn create(&self, folder: &str, title: Option<&str>, content: &str) -> Result<Value> {
-        validate_folder(folder)?;
-        let db = self.connect()?;
-        let tx = db.write()?;
-        let (_, address) = self.authorize(&tx, crate::library::policy::Permission::Edit)?;
-        self.allow_destination(&tx, folder)?;
-        tx.execute(
-            "INSERT OR IGNORE INTO folders(workspace_id,name) VALUES(?,?)",
-            bind![self.workspace_id, folder],
-        )?;
-        let (note_id, revision): (i64, i64) = tx.one("INSERT INTO notes(workspace_id,folder,title,content) VALUES(?,?,?,?) RETURNING id,revision",bind![
-                self.workspace_id,
-                folder,
-                title.unwrap_or("Untitled"),
-                content
-            ])?;
-        crate::images::note_refs(
-            &tx,
-            self.workspace_id,
-            note_id,
-            content,
-            self.origin(),
-            Some((self, "")),
-        )?;
-        let url = format!("{address}/notes/{note_id}");
-        tx.commit()?;
-        Ok(json!({"folder":folder,"note_id":note_id,"revision":revision,"url":url}))
     }
 }
 

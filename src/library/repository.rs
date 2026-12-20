@@ -5,6 +5,19 @@ use anyhow::{Result, ensure};
 
 use serde_json::{Value, json};
 
+#[laravel::model::model(table = "notes")]
+pub(super) struct Note {
+    pub id: i64,
+    pub folder: String,
+    pub title: String,
+    pub content: String,
+    pub revision: i64,
+    #[column("created_at")]
+    pub created_ms: i64,
+    #[column("updated_at")]
+    pub updated_ms: i64,
+}
+
 #[laravel::model::model(table = "drawings")]
 struct Drawing {
     pub id: i64,
@@ -62,13 +75,15 @@ impl Store<'_> {
             })?;
         Ok(results.finish())
     }
-    pub fn folder(&self, name: &str, reuse: bool) -> Result<()> {
-        let count = self.tx.exists(
-            "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",
-            bind![self.workspace, name],
-        )?;
-        ensure!(reuse || count, "folder exists");
-        Ok(())
+    pub fn insert_folder(&self, name: &str) -> Result<bool> {
+        Ok(self.tx.exists("INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",bind![self.workspace,name])?)
+    }
+    pub fn folder_names(&self, prefix: &str) -> Result<Vec<String>> {
+        Ok(self.tx.all("SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",bind![prefix,self.workspace])?)
+    }
+    pub fn note(&self, id: i64) -> Result<Note> {
+        self.tx.optional("SELECT id,folder,content,title,created_at,updated_at,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![id,self.workspace])?
+            .ok_or_else(|| anyhow::anyhow!("note does not exist"))
     }
     pub fn rename_folder(&self, old: &str, new: &str) -> Result<()> {
         ensure!(
@@ -97,11 +112,17 @@ impl Store<'_> {
         )?;
         Ok(())
     }
-    pub fn create(&self, kind: Kind, folder: &str, title: &str, auto: bool) -> Result<i64> {
-        Ok(match kind{
- Kind::Note=>self.tx.one("INSERT INTO notes(workspace_id,folder,title,auto_title,content) VALUES(?,?,?,?,'') RETURNING id",bind![self.workspace,folder,title,auto])?,
- Kind::Drawing=>self.tx.one("INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{\"elements\":[]}') RETURNING id",bind![self.workspace,folder,title])?,
- })
+    pub fn insert_note(
+        &self,
+        folder: &str,
+        title: &str,
+        auto: bool,
+        content: &str,
+    ) -> Result<(i64, i64)> {
+        Ok(self.tx.one("INSERT INTO notes(workspace_id,folder,title,auto_title,content) VALUES(?,?,?,?,?) RETURNING id,revision",bind![self.workspace,folder,title,auto,content])?)
+    }
+    pub fn insert_drawing(&self, folder: &str, title: &str) -> Result<i64> {
+        Ok(self.tx.one(r#"INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{"elements":[]}') RETURNING id"#,bind![self.workspace,folder,title])?)
     }
     pub fn patch_source(&self, id: i64) -> Result<(String, i64)> {
         self.tx.optional("SELECT content,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![id,self.workspace])?

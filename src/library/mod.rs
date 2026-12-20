@@ -206,7 +206,7 @@ impl Library {
             }
             Command::Folder { name } => {
                 validate_folder(&name)?;
-                store.folder(&name, false)?;
+                ensure!(store.insert_folder(&name)?, "folder exists");
             }
             Command::RenameFolder { folder, name } => {
                 validate_folder(&name)?;
@@ -226,12 +226,24 @@ impl Library {
                 title,
             } => {
                 validate_folder(&folder)?;
-                store.folder(&folder, true)?;
-                let auto = matches!(kind, Kind::Note) && title.trim().is_empty();
-                ensure!(auto || !title.trim().is_empty(), "missing title");
-                let id =
-                    store.create(kind, &folder, if auto { "Untitled" } else { &title }, auto)?;
-                result = json!({"id":id,"revision":1});
+                let (id, revision) = match kind {
+                    Kind::Note => {
+                        let auto = title.trim().is_empty();
+                        self.0.create_note(
+                            &store,
+                            &folder,
+                            if auto { "Untitled" } else { &title },
+                            auto,
+                            "",
+                        )?
+                    }
+                    Kind::Drawing => {
+                        ensure!(!title.trim().is_empty(), "missing title");
+                        store.insert_folder(&folder)?;
+                        (store.insert_drawing(&folder, &title)?, 1)
+                    }
+                };
+                result = json!({"id":id,"revision":revision});
             }
             Command::Save {
                 kind,
@@ -292,16 +304,87 @@ impl Notebook {
     ) -> Result<T> {
         let tx = self.connect()?.write()?;
         let (_, address) = self.authorize(&tx, permission)?;
-        let result = action(
-            Store {
-                tx: &tx,
-                actor: self.actor,
-                workspace: self.workspace_id,
-            },
-            &address,
-        )?;
+        let result = action(self.store(&tx), &address)?;
         tx.commit()?;
         Ok(result)
+    }
+
+    fn store<'a>(&self, tx: &'a crate::storage::Session) -> Store<'a> {
+        Store {
+            tx,
+            actor: self.actor,
+            workspace: self.workspace_id,
+        }
+    }
+
+    pub fn create_folder(&self, folder: &str) -> Result<Value> {
+        validate_folder(folder)?;
+        self.mutate(Permission::Edit, |store, _| {
+            ensure!(Self::unrestricted(store.tx)?, "unavailable");
+            ensure!(store.insert_folder(folder)?, "already_exists: {folder}");
+            Ok(json!({"folder":folder}))
+        })
+    }
+
+    pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
+        let (db, _) = self.tool_read()?;
+        self.store(&db).folder_names(prefix)
+    }
+
+    pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
+        ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
+        let (db, address) = self.tool_read()?;
+        let repository::Note {
+            folder,
+            content: source,
+            title,
+            created_ms: created_at,
+            updated_ms: updated_at,
+            revision,
+            ..
+        } = self.store(&db).note(note_id)?;
+        let mut content = String::new();
+        let mut end = None;
+        let mut total = 0;
+        for (i, line) in source.lines().enumerate() {
+            total = i + 1;
+            if total >= offset && total - offset < limit {
+                use std::fmt::Write;
+                writeln!(content, "{total}\t{line}")?;
+                end = Some(total);
+            }
+        }
+        Ok(
+            json!({"folder":folder,"note_id":note_id,"url":format!("{address}/notes/{note_id}"),"revision":revision,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
+            "startLine":end.map(|_| offset),"endLine":end}),
+        )
+    }
+
+    fn create_note(
+        &self,
+        store: &Store<'_>,
+        folder: &str,
+        title: &str,
+        auto: bool,
+        content: &str,
+    ) -> Result<(i64, i64)> {
+        store.insert_folder(folder)?;
+        let (id, revision) = store.insert_note(folder, title, auto, content)?;
+        if !content.is_empty() {
+            crate::images::new_note_refs(store.tx, self, id, content)?;
+        }
+        Ok((id, revision))
+    }
+
+    pub fn create(&self, folder: &str, title: Option<&str>, content: &str) -> Result<Value> {
+        validate_folder(folder)?;
+        self.mutate(Permission::Edit, |store, address| {
+            self.allow_destination(store.tx, folder)?;
+            let (note_id, revision) =
+                self.create_note(&store, folder, title.unwrap_or("Untitled"), false, content)?;
+            let url = format!("{address}/notes/{note_id}");
+            Ok(json!({"folder":folder,"note_id":note_id,"revision":revision,"url":url}))
+        })
     }
 
     pub fn edit(&self, note_id: i64, revision: i64, patch: &str) -> Result<Value> {

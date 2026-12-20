@@ -332,8 +332,8 @@ pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     ensure!(!p.title.trim().is_empty(), "missing title");
     repo.mutate(super::Permission::Edit, |store, address| {
         repo.allow_destination(store.tx, &p.folder)?;
-        store.folder(&p.folder, true)?;
-        let id = store.create(Kind::Drawing, &p.folder, &p.title, false)?;
+        store.insert_folder(&p.folder)?;
+        let id = store.insert_drawing(&p.folder, &p.title)?;
         write(
             repo,
             &store,

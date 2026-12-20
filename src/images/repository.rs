@@ -70,6 +70,15 @@ pub(super) fn note_refs(
         "DELETE FROM note_attachments WHERE workspace_id=? AND note_id=?",
         bind![user, id],
     )?;
+    add_note_refs(db, user, id, ids)
+}
+
+pub(super) fn add_note_refs(
+    db: &Session,
+    user: i64,
+    id: i64,
+    ids: &std::collections::BTreeSet<i64>,
+) -> Result<()> {
     let add = "INSERT INTO note_attachments(workspace_id,note_id,attachment_id)
  SELECT workspace_id,?1,id FROM attachments WHERE workspace_id=?2 AND id=?3";
     for attachment in ids {
