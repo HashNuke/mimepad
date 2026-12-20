@@ -103,6 +103,10 @@ impl Store<'_> {
  Kind::Drawing=>self.tx.one("INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{\"elements\":[]}') RETURNING id",bind![self.workspace,folder,title])?,
  })
     }
+    pub fn patch_source(&self, id: i64) -> Result<(String, i64)> {
+        self.tx.optional("SELECT content,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![id,self.workspace])?
+            .ok_or_else(|| anyhow::anyhow!("note does not exist"))
+    }
     pub fn save(
         &self,
         kind: Kind,
@@ -113,12 +117,21 @@ impl Store<'_> {
     ) -> Result<Option<i64>> {
         let sql = match kind {
             Kind::Note => {
-                "UPDATE notes SET content=?1,title=CASE WHEN auto_title THEN ?5 ELSE title END,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND trash_id IS NULL RETURNING revision"
+                "UPDATE notes SET content=?1,title=CASE WHEN auto_title THEN ?5 ELSE title END,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND content<>?1 AND trash_id IS NULL RETURNING revision"
             }
             Kind::Drawing => {
-                "UPDATE drawings SET scene=?1,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND trash_id IS NULL RETURNING revision"
+                "UPDATE drawings SET scene=?1,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND scene<>?1 AND trash_id IS NULL RETURNING revision"
             }
         };
+        let params = bind![content, self.workspace, id, revision, title];
+        if let Some(new) = self.tx.optional(
+            sql,
+            params
+                .into_iter()
+                .take(if matches!(kind, Kind::Note) { 5 } else { 4 }),
+        )? {
+            return Ok(Some(new));
+        }
         let identical = match kind {
             Kind::Note => {
                 "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND revision=? AND content=? AND trash_id IS NULL)"
@@ -133,13 +146,7 @@ impl Store<'_> {
         {
             return Ok(Some(revision));
         }
-        let params = bind![content, self.workspace, id, revision, title];
-        Ok(self.tx.optional(
-            sql,
-            params
-                .into_iter()
-                .take(if matches!(kind, Kind::Note) { 5 } else { 4 }),
-        )?)
+        Ok(None)
     }
     pub fn star(&self, kind: Kind, id: i64, starred: bool) -> Result<()> {
         self.document_folder(kind, id)?;

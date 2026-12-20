@@ -155,14 +155,12 @@ impl Library {
         Ok(result)
     }
     pub fn execute(&self, command: Command) -> Result<Value> {
-        let db = self.0.connect()?;
-        let tx = db.write()?;
-        let store = Store {
-            tx: &tx,
-            actor: self.0.actor,
-            workspace: self.0.workspace_id,
-        };
-        let (_, address) = self.0.authorize(&tx, command.permission())?;
+        self.0.mutate(command.permission(), |store, address| {
+            self.apply(command, store, address)
+        })
+    }
+
+    fn apply(&self, command: Command, store: Store<'_>, address: &str) -> Result<Value> {
         let mut target = match &command {
             Command::Create { kind, .. } | Command::Duplicate { kind, .. } => Some((*kind, None)),
             Command::Save { kind, id, .. }
@@ -172,7 +170,9 @@ impl Library {
             | Command::Trash { kind, id } => Some((*kind, Some(*id))),
             _ => None,
         };
-        if let Some((kind, Some(id))) = target {
+        if let Some((kind, Some(id))) = target
+            && !matches!(command, Command::Trash { .. } | Command::Star { .. })
+        {
             store.document_folder(kind, id)?;
         }
         if let Command::Purge { id } = &command {
@@ -249,7 +249,7 @@ impl Library {
                     )?
                 }
                 Kind::Note => {
-                    let new = write_note(&self.0, &tx, id, revision, &content, None)?;
+                    let new = write_note(&self.0, &store, id, revision, &content, None)?;
                     result = json!({"revision":new});
                 }
             },
@@ -277,30 +277,61 @@ impl Library {
                 result["url"] = json!(format!("{address}/{category}/{id}"));
             }
         }
-        tx.commit()?;
         Ok(result)
     }
 }
 
-pub(crate) fn write_note(
+impl Notebook {
+    // All document mutations authorize and persist in the same writer snapshot.
+    fn mutate<T>(
+        &self,
+        permission: Permission,
+        action: impl FnOnce(Store<'_>, &str) -> Result<T>,
+    ) -> Result<T> {
+        let tx = self.connect()?.write()?;
+        let (_, address) = self.authorize(&tx, permission)?;
+        let result = action(
+            Store {
+                tx: &tx,
+                actor: self.actor,
+                workspace: self.workspace_id,
+            },
+            &address,
+        )?;
+        tx.commit()?;
+        Ok(result)
+    }
+
+    pub fn edit(&self, note_id: i64, revision: i64, patch: &str) -> Result<Value> {
+        let hunks = crate::patch::parse(patch)?;
+        self.mutate(Permission::Edit, |store, address| {
+            let (source, current) = store.patch_source(note_id)?;
+            if current != revision {
+                return Err(Conflict.into());
+            }
+            let updated = crate::patch::apply(&source, &hunks)?;
+            let revision = write_note(self, &store, note_id, revision, &updated, Some(&source))?;
+            let url = format!("{address}/notes/{note_id}");
+
+            Ok(json!({"note_id":note_id,"url":url,"revision":revision,"hunksApplied":hunks.len()}))
+        })
+    }
+}
+
+fn write_note(
     repo: &Notebook,
-    tx: &crate::storage::Session,
+    store: &Store<'_>,
     id: i64,
     revision: i64,
     content: &str,
     previous_tool_content: Option<&str>,
 ) -> Result<i64> {
-    let store = Store {
-        tx,
-        actor: repo.actor,
-        workspace: repo.workspace_id,
-    };
     let new = store
         .save(Kind::Note, id, revision, content, &first_line(content))?
         .ok_or(Conflict)?;
     if new != revision {
         crate::images::note_refs(
-            tx,
+            store.tx,
             store.workspace,
             id,
             content,

@@ -319,25 +319,6 @@ impl Notebook {
         tx.commit()?;
         Ok(json!({"folder":folder,"note_id":note_id,"revision":revision,"url":url}))
     }
-
-    pub fn edit(&self, note_id: i64, revision: i64, patch: &str) -> Result<Value> {
-        let hunks = crate::patch::parse(patch)?;
-        let db = self.connect()?;
-        let tx = db.write()?;
-        let (_, address) = self.authorize(&tx, crate::library::policy::Permission::Edit)?;
-        let (source, current): (String, i64) = tx
-            .optional("SELECT content,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![note_id, self.workspace_id])?
-            .context("note does not exist")?;
-        if current != revision {
-            return Err(crate::library::Conflict.into());
-        }
-        let updated = crate::patch::apply(&source, &hunks)?;
-        let revision =
-            crate::library::write_note(self, &tx, note_id, revision, &updated, Some(&source))?;
-        let url = format!("{address}/notes/{note_id}");
-        tx.commit()?;
-        Ok(json!({"note_id":note_id,"url":url,"revision":revision,"hunksApplied":hunks.len()}))
-    }
 }
 
 #[cfg(test)]

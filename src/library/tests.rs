@@ -305,11 +305,17 @@ async fn browser_and_mcp_share_content_revisions() -> Result<()> {
     let note = agent.create("work", None, "one\ntwo")?;
     let id = note["note_id"].as_i64().unwrap();
     let save = |revision| json!({"op":"save","kind":"note","id":id,"revision":revision,"content":"one\nsecond"});
-    assert_eq!(command(&browser, save(1))?["revision"], 2);
+    let (saved, web_queries) = crate::storage::count_queries(|| command(&browser, save(1)));
+    assert_eq!(saved?["revision"], 2);
     let patch = "*** Begin Patch\n@@\n-one\n+first\n*** End Patch";
     assert!(agent.edit(id, 1, patch).unwrap_err().is::<Conflict>());
     assert_eq!(agent.read(id, 1, 2)?["content"], "1\tone\n2\tsecond\n");
-    assert_eq!(agent.edit(id, 2, patch)?["revision"], 3);
+    let (edited, tool_queries) = crate::storage::count_queries(|| agent.edit(id, 2, patch));
+    assert_eq!(edited?["revision"], 3);
+    assert!(
+        (1..=8).contains(&web_queries) && (1..=8).contains(&tool_queries),
+        "web {web_queries}, tool {tool_queries}"
+    );
     assert!(command(&browser, save(2)).unwrap_err().is::<Conflict>());
     assert_eq!(agent.read(id, 1, 2)?["content"], "1\tfirst\n2\tsecond\n");
     Ok(())
