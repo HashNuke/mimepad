@@ -3,7 +3,7 @@ use crate::storage::bind;
 use crate::{notes::Repository, search};
 use std::path::Path;
 
-async fn fixture() -> Result<(tempfile::TempDir, Repository)> {
+pub(super) async fn fixture() -> Result<(tempfile::TempDir, Repository)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp");
     std::fs::create_dir_all(&root)?;
     let dir = tempfile::tempdir_in(root)?;
@@ -913,5 +913,59 @@ async fn model_queries_share_temporary_scope_and_rollback() -> Result<()> {
     assert!(!other.exists("SELECT 1 FROM notes WHERE title='transaction'", [])?);
     drop(other);
     assert_eq!(manager.connection_names(), original);
+    Ok(())
+}
+
+#[tokio::test]
+async fn scoped_models_respect_folder_identity_and_drawing_lifecycle() -> Result<()> {
+    use super::repository::{Drawing, Folder};
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    let created = command(
+        &lib,
+        json!({"op":"create","kind":"drawing","folder":"Case_%","title":"Canvas"}),
+    )?;
+    let id = created["id"].as_i64().unwrap();
+    lib.0.create_folder("case_%")?;
+    assert_eq!(lib.0.folders("Case_%")?, ["Case_%"]);
+    let tx = lib.0.tool_read()?.0;
+    let folder = tx
+        .orm(async {
+            Folder::query()
+                .filter(Folder::workspace_id.eq(1_i64) & Folder::name.eq("Case_%"))
+                .first()
+                .await
+        })?
+        .unwrap();
+    let drawing = tx
+        .orm(async { Drawing::active(1).filter(Drawing::id.eq(id)).first().await })?
+        .unwrap();
+    assert_eq!(drawing.folder, folder.name);
+    drop(tx);
+    command(
+        &lib,
+        json!({"op":"renameFolder","folder":"Case_%","name":"Renamed"}),
+    )?;
+    let second = command(
+        &lib,
+        json!({"op":"create","kind":"drawing","folder":"Renamed","title":"Next"}),
+    )?;
+    repo.connect()?.execute(
+        "UPDATE drawings SET updated_at=100 WHERE workspace_id=1",
+        [],
+    )?;
+    let tx = lib.0.tool_read()?.0;
+    let store = lib.0.store(&tx);
+    assert_eq!(
+        store.folder_by_id(&folder.identity)?.as_deref(),
+        Some("Renamed")
+    );
+    let titles = store.board_titles()?;
+    assert_eq!(titles[0].0, second["id"].as_i64().unwrap());
+    assert_eq!(titles[1].0, id);
+    drop(tx);
+    command(&lib, json!({"op":"trash","kind":"drawing","id":id}))?;
+    let tx = lib.0.tool_read()?.0;
+    assert!(!tx.orm(async { Drawing::active(1).filter(Drawing::id.eq(id)).exists().await })?);
     Ok(())
 }

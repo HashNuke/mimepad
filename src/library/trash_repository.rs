@@ -1,4 +1,26 @@
-use super::{Kind, RETENTION, repository::Store};
+use super::{
+    Kind, RETENTION,
+    repository::{Drawing, Folder, Note, Store},
+};
+use laravel::db::{self, Values, col, table};
+
+#[laravel::model::model(table = "trash")]
+struct Trash {
+    pub id: i64,
+    pub workspace_id: i64,
+    pub folder: String,
+    pub color: String,
+    pub identity: String,
+    pub deleted_at: i64,
+}
+impl Trash {
+    fn recoverable(workspace: i64) -> db::Builder<Self> {
+        Self::query()
+            .filter(Self::workspace_id.eq(workspace))
+            .filter(db::raw!("deleted_at > unixepoch() - {RETENTION}"))
+    }
+}
+
 use crate::storage::Session;
 use crate::storage::bind;
 use anyhow::{Result, ensure};
@@ -7,21 +29,33 @@ use serde_json::{Value, json};
 
 impl Store<'_> {
     pub fn has_folder(&self, folder: &str) -> Result<bool> {
-        Ok(self.tx.one(
-            "SELECT EXISTS(SELECT 1 FROM folders WHERE workspace_id=? AND name=?)",
-            bind![self.workspace, folder],
-        )?)
+        Ok(self.tx.orm(async {
+            Folder::scoped(self.workspace)
+                .filter(Folder::name.eq(folder))
+                .exists()
+                .await
+        })?)
     }
     pub fn document_folder(&self, kind: Kind, id: i64) -> Result<String> {
-        let sql = match kind {
-            Kind::Note => {
-                "SELECT folder FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL"
-            }
-            Kind::Drawing => {
-                "SELECT folder FROM drawings WHERE id=? AND workspace_id=? AND trash_id IS NULL"
-            }
-        };
-        Ok(self.tx.one(sql, bind![id, self.workspace])?)
+        Ok(self
+            .tx
+            .orm(async {
+                match kind {
+                    Kind::Note => {
+                        Note::active(self.workspace)
+                            .filter(Note::id.eq(id))
+                            .value(Note::folder)
+                            .await
+                    }
+                    Kind::Drawing => {
+                        Drawing::active(self.workspace)
+                            .filter(Drawing::id.eq(id))
+                            .value(Drawing::folder)
+                            .await
+                    }
+                }
+            })?
+            .ok_or(crate::storage::Error::Missing)?)
     }
     pub fn discard(&self, folder: &str, target: Option<(Kind, i64)>) -> Result<()> {
         let docs = if let Some(doc) = target {
@@ -32,33 +66,45 @@ impl Store<'_> {
         for (kind, id) in docs {
             let entry:i64=self.tx.one("INSERT INTO trash(workspace_id,folder,color,is_folder,deleted_at,identity)
              SELECT workspace_id,name,color,0,unixepoch(),identity FROM folders WHERE workspace_id=? AND name=? RETURNING id",bind![self.workspace,folder])?;
-            let sql = match kind {
-                Kind::Note => {
-                    "UPDATE notes SET folder=NULL,trash_id=?,revision=revision+1 WHERE workspace_id=? AND folder=? AND id=?"
+            let changed = self.tx.orm(async {
+                let values = Values::new()
+                    .set("folder", Option::<String>::None)
+                    .set("trash_id", entry)
+                    .set("revision", col("revision") + 1);
+                match kind {
+                    Kind::Note => {
+                        Note::active(self.workspace)
+                            .filter(Note::id.eq(id) & Note::folder.eq(folder))
+                            .update_values(values)
+                            .await
+                    }
+                    Kind::Drawing => {
+                        Drawing::active(self.workspace)
+                            .filter(Drawing::id.eq(id) & Drawing::folder.eq(folder))
+                            .update_values(values)
+                            .await
+                    }
                 }
-                Kind::Drawing => {
-                    "UPDATE drawings SET folder=NULL,trash_id=?,revision=revision+1 WHERE workspace_id=? AND folder=? AND id=?"
-                }
-            };
-            ensure!(
-                self.tx
-                    .execute(sql, bind![entry, self.workspace, folder, id])?
-                    == 1
-            );
+            })?;
+            ensure!(changed == 1);
         }
         if target.is_none() {
-            ensure!(self.tx.exists(
-                "DELETE FROM folders WHERE workspace_id=? AND name=? RETURNING 1",
-                bind![self.workspace, folder]
-            )?);
+            ensure!(
+                self.tx.orm(async {
+                    Folder::scoped(self.workspace)
+                        .filter(Folder::name.eq(folder))
+                        .delete()
+                        .await
+                })? > 0
+            );
         }
         Ok(())
     }
     pub fn trash_count(&self) -> Result<i64> {
-        Ok(self.tx.one(
-            "SELECT count(*) FROM trash WHERE workspace_id=? AND deleted_at>unixepoch()-?",
-            bind![self.workspace, RETENTION],
-        )?)
+        Ok(self
+            .tx
+            .orm(async { Trash::recoverable(self.workspace).count().await })?
+            .try_into()?)
     }
     pub fn trash(&self, page: &super::Page) -> Result<Vec<Value>> {
         let mut results = super::repository::Summaries::new(page);
@@ -81,23 +127,42 @@ impl Store<'_> {
         Ok(results.finish())
     }
     pub fn recoverable(&self, id: i64) -> Result<(String, String, String)> {
-        Ok(self.tx.one("SELECT folder,color,identity FROM trash WHERE workspace_id=? AND id=? AND deleted_at>unixepoch()-?",bind![self.workspace,id,RETENTION])?)
+        let row = self
+            .tx
+            .orm(async {
+                Trash::recoverable(self.workspace)
+                    .filter(Trash::id.eq(id))
+                    .first()
+                    .await
+            })?
+            .ok_or(crate::storage::Error::Missing)?;
+        Ok((row.folder, row.color, row.identity))
     }
     pub fn folder_by_id(&self, key: &str) -> Result<Option<String>> {
-        Ok(self.tx.optional(
-            "SELECT name FROM folders WHERE workspace_id=? AND identity=?",
-            bind![self.workspace, key],
-        )?)
+        Ok(self.tx.orm(async {
+            Folder::scoped(self.workspace)
+                .filter(Folder::identity.eq(key))
+                .value(Folder::name)
+                .await
+        })?)
     }
     pub fn recreate(&self, key: &str, name: &str, color: &str) -> Result<()> {
-        self.tx.execute(
-            "INSERT INTO folders(workspace_id,name,color,identity) VALUES(?,?,?,?)",
-            bind![self.workspace, name, color, key],
-        )?;
-        self.tx.execute(
-            "UPDATE trash SET folder=? WHERE workspace_id=? AND identity=?",
-            bind![name, self.workspace, key],
-        )?;
+        self.tx.orm(async {
+            table("folders")
+                .insert(
+                    Values::new()
+                        .set("workspace_id", self.workspace)
+                        .set("name", name)
+                        .set("color", color)
+                        .set("identity", key),
+                )
+                .await?;
+            Trash::query()
+                .filter(Trash::workspace_id.eq(self.workspace) & Trash::identity.eq(key))
+                .update()
+                .folder(name)
+                .await
+        })?;
         Ok(())
     }
     pub fn trashed_document(&self, id: i64) -> Result<(Kind, i64)> {
@@ -105,20 +170,29 @@ impl Store<'_> {
         Ok((if drawing { Kind::Drawing } else { Kind::Note }, id))
     }
     pub fn restore(&self, id: i64, folder: &str) -> Result<()> {
-        for sql in [
-            "UPDATE notes SET folder=?,trash_id=NULL WHERE workspace_id=? AND trash_id=?",
-            "UPDATE drawings SET folder=?,trash_id=NULL WHERE workspace_id=? AND trash_id=?",
-        ] {
-            self.tx.execute(sql, bind![folder, self.workspace, id])?;
-        }
+        self.tx.orm(async {
+            let values = Values::new()
+                .set("folder", folder)
+                .set("trash_id", Option::<i64>::None);
+            Note::query()
+                .filter(Note::workspace_id.eq(self.workspace) & Note::trash_id.eq(id))
+                .update_values(values.clone())
+                .await?;
+            Drawing::query()
+                .filter(Drawing::workspace_id.eq(self.workspace) & Drawing::trash_id.eq(id))
+                .update_values(values)
+                .await
+        })?;
         self.purge(id)
     }
     pub fn purge(&self, id: i64) -> Result<()> {
         ensure!(
-            self.tx.exists(
-                "DELETE FROM trash WHERE workspace_id=? AND id=? AND deleted_at>unixepoch()-? RETURNING id",
-                bind![self.workspace, id, RETENTION]
-            )?,
+            self.tx.orm(async {
+                Trash::recoverable(self.workspace)
+                    .filter(Trash::id.eq(id))
+                    .delete()
+                    .await
+            })? > 0,
             "unknown trash entry"
         );
         Ok(())
@@ -130,4 +204,20 @@ pub(super) fn expire_batch(db: &mut Session) -> Result<usize> {
     let count=tx.all::<i64>("DELETE FROM trash WHERE (workspace_id,id) IN (SELECT workspace_id,id FROM trash WHERE deleted_at<=unixepoch()-? ORDER BY deleted_at LIMIT 100) RETURNING id",bind![RETENTION])?.len();
     tx.commit()?;
     Ok(count)
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn recoverable_model_scopes_by_workspace_and_expiry() -> Result<()> {
+    let (_dir, repo) = super::tests::fixture().await?;
+    let db = repo.connect()?;
+    db.batch(
+        "INSERT INTO trash(workspace_id,folder,color,is_folder,deleted_at,identity)
+    VALUES(1,'recent','slate',0,unixepoch(),'first'),(1,'expired','slate',0,0,'second')",
+    )?;
+    let recent = db.orm(async { Trash::recoverable(1).get().await })?;
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].folder, "recent");
+    assert!(!db.orm(async { Trash::recoverable(2).exists().await })?);
+    Ok(())
 }

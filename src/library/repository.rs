@@ -1,4 +1,28 @@
 use super::Kind;
+use laravel::db::{self, Values, col, table};
+
+// Folder identity is unique within a workspace. Always use scoped builders
+// rather than instance writes that would filter by the identity alone.
+#[laravel::model::model(table = "folders")]
+pub(super) struct Folder {
+    #[key]
+    pub identity: String,
+    pub workspace_id: i64,
+    pub name: String,
+    pub color: String,
+}
+impl Folder {
+    pub(super) fn scoped(workspace: i64) -> db::Builder<Self> {
+        Self::query().filter(Self::workspace_id.eq(workspace))
+    }
+}
+
+fn visible_folders(workspace: i64) -> db::Builder {
+    table("visible_folders")
+        .select(["name"])
+        .filter(col("workspace_id").eq(workspace))
+}
+
 use crate::storage::Session;
 use crate::storage::bind;
 use anyhow::{Result, ensure};
@@ -25,12 +49,33 @@ pub(super) struct Note {
 }
 
 #[laravel::model::model(table = "drawings")]
-struct Drawing {
+pub(super) struct Drawing {
+    pub workspace_id: i64,
+    pub trash_id: Option<i64>,
     pub id: i64,
     pub title: String,
     pub folder: String,
+    #[default]
     pub revision: i64,
     pub scene: String,
+}
+impl Note {
+    pub(super) fn active(workspace: i64) -> db::Builder<Self> {
+        Self::query().filter(
+            Self::workspace_id.eq(workspace)
+                & Self::trash_id.is_null()
+                & Self::folder.is_in(visible_folders(workspace)),
+        )
+    }
+}
+impl Drawing {
+    pub(super) fn active(workspace: i64) -> db::Builder<Self> {
+        Self::query().filter(
+            Self::workspace_id.eq(workspace)
+                & Self::trash_id.is_null()
+                & Self::folder.is_in(visible_folders(workspace)),
+        )
+    }
 }
 pub(super) struct Store<'a> {
     pub tx: &'a Session,
@@ -40,14 +85,15 @@ pub(super) struct Store<'a> {
 
 impl Store<'_> {
     pub fn folders(&self) -> Result<Vec<Value>> {
-        Ok(self
-            .tx
-            .all::<(String, String, String)>(
-                "SELECT name,color,identity FROM folders WHERE workspace_id=? ORDER BY name",
-                bind![self.workspace],
-            )?
+        let rows = self.tx.orm(async {
+            Folder::scoped(self.workspace)
+                .order_by(Folder::name.asc())
+                .get()
+                .await
+        })?;
+        Ok(rows
             .into_iter()
-            .map(|(name, color, identity)| json!({"name":name,"color":color,"identity":identity}))
+            .map(|f| json!({"name":f.name,"color":f.color,"identity":f.identity}))
             .collect())
     }
     pub fn documents(&self, page: &super::Page) -> Result<Vec<Value>> {
@@ -85,48 +131,55 @@ impl Store<'_> {
         Ok(self.tx.exists("INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",bind![self.workspace,name])?)
     }
     pub fn folder_names(&self, prefix: &str) -> Result<Vec<String>> {
-        Ok(self.tx.all("SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",bind![prefix,self.workspace])?)
+        // SQLite LIKE folds ASCII. instr preserves case and literal wildcards.
+        Ok(self.tx.orm(async {
+            table("visible_folders")
+                .filter(col("workspace_id").eq(self.workspace))
+                .filter(db::raw!("instr(name, {prefix}) = 1"))
+                .order_by("name")
+                .pluck("name")
+                .await
+        })?)
     }
     pub fn note(&self, id: i64) -> Result<Note> {
         self.tx
             .orm(async {
-                Note::query()
-                    .filter(
-                        Note::workspace_id.eq(self.workspace)
-                            & Note::id.eq(id)
-                            & Note::trash_id.is_null()
-                            & Note::folder.is_in(self.visible_folders()),
-                    )
+                Note::active(self.workspace)
+                    .filter(Note::id.eq(id))
                     .first()
                     .await
             })?
             .ok_or_else(|| anyhow::anyhow!("note does not exist"))
     }
     pub fn rename_folder(&self, old: &str, new: &str) -> Result<()> {
-        ensure!(
-            self.tx.exists(
-                "UPDATE folders SET name=? WHERE workspace_id=? AND name=? RETURNING 1",
-                bind![new, self.workspace, old]
-            )?,
-            "unknown folder"
-        );
+        let changed = self.tx.orm(async {
+            Folder::scoped(self.workspace)
+                .filter(Folder::name.eq(old))
+                .update()
+                .name(new)
+                .await
+        })?;
+        ensure!(changed > 0, "unknown folder");
         Ok(())
     }
     pub fn color(&self, name: &str, color: &str) -> Result<()> {
-        ensure!(
-            self.tx.exists(
-                "UPDATE folders SET color=? WHERE workspace_id=? AND name=? RETURNING 1",
-                bind![color, self.workspace, name]
-            )?,
-            "unknown folder"
-        );
+        let changed = self.tx.orm(async {
+            Folder::scoped(self.workspace)
+                .filter(Folder::name.eq(name))
+                .update()
+                .color(color)
+                .await
+        })?;
+        ensure!(changed > 0, "unknown folder");
         Ok(())
     }
     pub fn zone(&self, zone: &str) -> Result<()> {
-        self.tx.execute(
-            "UPDATE users SET time_zone=? WHERE id=?",
-            bind![zone, self.actor],
-        )?;
+        self.tx.orm(async {
+            table("users")
+                .filter(col("id").eq(self.actor))
+                .update(Values::new().set("time_zone", zone))
+                .await
+        })?;
         Ok(())
     }
     pub fn insert_note(
@@ -147,18 +200,22 @@ impl Store<'_> {
         })?;
         Ok((note.id, note.revision))
     }
-    fn visible_folders(&self) -> laravel::db::Builder {
-        use laravel::db::{col, table};
-        table("visible_folders")
-            .select(["name"])
-            .filter(col("workspace_id").eq(self.workspace))
-    }
     pub fn insert_drawing(&self, folder: &str, title: &str) -> Result<i64> {
-        Ok(self.tx.one(r#"INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{"elements":[]}') RETURNING id"#,bind![self.workspace,folder,title])?)
+        Ok(self
+            .tx
+            .orm(async {
+                Drawing::create()
+                    .workspace_id(self.workspace)
+                    .folder(folder)
+                    .title(title)
+                    .scene(r#"{"elements":[]}"#)
+                    .await
+            })?
+            .id)
     }
     pub fn patch_source(&self, id: i64) -> Result<(String, i64)> {
-        self.tx.optional("SELECT content,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![id,self.workspace])?
-            .ok_or_else(|| anyhow::anyhow!("note does not exist"))
+        let note = self.note(id)?;
+        Ok((note.content, note.revision))
     }
     pub fn save(
         &self,
@@ -185,70 +242,105 @@ impl Store<'_> {
         )? {
             return Ok(Some(new));
         }
-        let identical = match kind {
-            Kind::Note => {
-                "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND revision=? AND content=? AND trash_id IS NULL)"
+        let same = self.tx.orm(async {
+            match kind {
+                Kind::Note => {
+                    Note::active(self.workspace)
+                        .filter(
+                            Note::id.eq(id)
+                                & Note::revision.eq(revision)
+                                & Note::content.eq(content),
+                        )
+                        .exists()
+                        .await
+                }
+                Kind::Drawing => {
+                    Drawing::active(self.workspace)
+                        .filter(
+                            Drawing::id.eq(id)
+                                & Drawing::revision.eq(revision)
+                                & Drawing::scene.eq(content),
+                        )
+                        .exists()
+                        .await
+                }
             }
-            Kind::Drawing => {
-                "SELECT EXISTS(SELECT 1 FROM drawings WHERE workspace_id=? AND id=? AND revision=? AND scene=? AND trash_id IS NULL)"
-            }
-        };
-        if self
-            .tx
-            .one::<bool>(identical, bind![self.workspace, id, revision, content])?
-        {
-            return Ok(Some(revision));
-        }
-        Ok(None)
+        })?;
+        Ok(same.then_some(revision))
     }
     pub fn star(&self, kind: Kind, id: i64, starred: bool) -> Result<()> {
         self.document_folder(kind, id)?;
-        let sql = match (kind, starred) {
-            (Kind::Note, true) => {
-                "INSERT INTO favorites(workspace_id,user_id,note_id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
-            }
-            (Kind::Drawing, true) => {
-                "INSERT INTO favorites(workspace_id,user_id,drawing_id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
-            }
-            (Kind::Note, false) => {
-                "DELETE FROM favorites WHERE workspace_id=? AND user_id=? AND note_id=?"
-            }
-            (Kind::Drawing, false) => {
-                "DELETE FROM favorites WHERE workspace_id=? AND user_id=? AND drawing_id=?"
-            }
+        let key = match kind {
+            Kind::Note => "note_id",
+            Kind::Drawing => "drawing_id",
         };
-        self.tx
-            .execute(sql, bind![self.workspace, self.actor, id])?;
+        self.tx.orm(async {
+            let favorites = table("favorites");
+            if starred {
+                favorites
+                    .insert_or_ignore(
+                        Values::new()
+                            .set("workspace_id", self.workspace)
+                            .set("user_id", self.actor)
+                            .set(key, id),
+                    )
+                    .await
+            } else {
+                favorites
+                    .filter(
+                        col("workspace_id").eq(self.workspace)
+                            & col("user_id").eq(self.actor)
+                            & col(key).eq(id),
+                    )
+                    .delete()
+                    .await
+            }
+        })?;
         Ok(())
     }
     pub fn rename(&self, kind: Kind, id: i64, title: &str) -> Result<()> {
-        let sql = match kind {
-            Kind::Note => {
-                "UPDATE notes SET title=?,auto_title=0 WHERE workspace_id=? AND id=? AND trash_id IS NULL"
+        let changed = self.tx.orm(async {
+            match kind {
+                Kind::Note => {
+                    Note::active(self.workspace)
+                        .filter(Note::id.eq(id))
+                        .update()
+                        .title(title)
+                        .auto_title(false)
+                        .await
+                }
+                Kind::Drawing => {
+                    Drawing::active(self.workspace)
+                        .filter(Drawing::id.eq(id))
+                        .update()
+                        .title(title)
+                        .await
+                }
             }
-            Kind::Drawing => {
-                "UPDATE drawings SET title=? WHERE workspace_id=? AND id=? AND trash_id IS NULL"
-            }
-        };
-        ensure!(
-            self.tx.execute(sql, bind![title, self.workspace, id])? == 1,
-            "unknown document"
-        );
+        })?;
+        ensure!(changed == 1, "unknown document");
         Ok(())
     }
     pub fn move_to(&self, kind: Kind, id: i64, folder: &str) -> Result<()> {
-        let sql = match kind {
-            Kind::Note => {
-                "UPDATE notes SET folder=? WHERE workspace_id=? AND id=? AND trash_id IS NULL"
+        let changed = self.tx.orm(async {
+            match kind {
+                Kind::Note => {
+                    Note::active(self.workspace)
+                        .filter(Note::id.eq(id))
+                        .update()
+                        .folder(folder)
+                        .await
+                }
+                Kind::Drawing => {
+                    Drawing::active(self.workspace)
+                        .filter(Drawing::id.eq(id))
+                        .update()
+                        .folder(folder)
+                        .await
+                }
             }
-            Kind::Drawing => {
-                "UPDATE drawings SET folder=? WHERE workspace_id=? AND id=? AND trash_id IS NULL"
-            }
-        };
-        ensure!(
-            self.tx.execute(sql, bind![folder, self.workspace, id])? == 1,
-            "unknown document"
-        );
+        })?;
+        ensure!(changed == 1, "unknown document");
         Ok(())
     }
     pub fn duplicate(&self, kind: Kind, id: i64, title: &str) -> Result<i64> {
@@ -276,15 +368,37 @@ impl Store<'_> {
 
 impl Store<'_> {
     pub fn board(&self, id: i64) -> Result<(String, String, i64, Value)> {
-        let Drawing{folder,title,revision:rev,scene:source,..}=self.tx.one("SELECT id,folder,title,revision,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![self.workspace,id])?;
-        Ok((folder, title, rev, serde_json::from_str(&source)?))
+        let row = self
+            .tx
+            .orm(async {
+                Drawing::active(self.workspace)
+                    .filter(Drawing::id.eq(id))
+                    .first()
+                    .await
+            })?
+            .ok_or(crate::storage::Error::Missing)?;
+        Ok((
+            row.folder,
+            row.title,
+            row.revision,
+            serde_json::from_str(&row.scene)?,
+        ))
     }
     pub fn board_titles(&self) -> Result<Vec<(i64, String, String)>> {
-        Ok(self.tx.all("SELECT id,folder,title FROM drawings WHERE workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders) ORDER BY updated_at DESC,id DESC",bind![self.workspace])?)
+        Ok(self.tx.orm(async {
+            table("drawings")
+                .select(["id", "folder", "title"])
+                .filter(
+                    col("workspace_id").eq(self.workspace)
+                        & col("trash_id").is_null()
+                        & col("folder").is_in(visible_folders(self.workspace)),
+                )
+                .latest("updated_at")
+                .latest("id")
+                .get()
+                .await
+        })?)
     }
-}
-
-impl Store<'_> {
     pub fn slugs(
         &self,
         requested: &std::collections::HashSet<&str>,
