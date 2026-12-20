@@ -25,8 +25,27 @@ const meta = {
 } satisfies Meta<typeof MarkdownEditor>;
 export default meta;
 type Story = StoryObj<typeof meta>;
-export const Live: Story = {};
-export const Source: Story = { args: { initialSourceMode: true } };
+export const Live: Story = {
+  play: async ({ canvasElement }) => {
+    const content = within(canvasElement).getByRole("textbox");
+    await expect(getComputedStyle(content).fontFamily).toMatch(
+      /^["']?DM Sans Variable/,
+    );
+    await expect(
+      getComputedStyle(content.querySelector(".cm-line")!).fontFamily,
+    ).toEqual(getComputedStyle(content).fontFamily);
+  },
+};
+export const Source: Story = {
+  args: { initialSourceMode: true },
+  play: async ({ canvasElement }) => {
+    const content = within(canvasElement).getByRole("textbox");
+    await expect(getComputedStyle(content).fontFamily).toMatch(/^["']?DM Mono/);
+    await expect(
+      (await document.fonts.load('15px "DM Mono"', "source")).length,
+    ).toBeGreaterThan(0);
+  },
+};
 export const Empty: Story = { args: { source: "" } };
 const original =
   "---\r\ntitle: Notebook\r\n---\r\n\n__Keep__ user_id  \n\nEdit here.\r\n\r\n| A | B |\n|---|---|\n| a | b |\n\n[^1]: footnote\r\n";

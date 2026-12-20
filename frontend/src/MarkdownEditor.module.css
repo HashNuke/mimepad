@@ -29,12 +29,11 @@
   color: var(--body);
 }
 .live :global(.cm-scroller) {
-  font:
-    18px/1.68 "Source Serif 4 Variable",
-    serif;
+  font: var(--note-text);
+  letter-spacing: normal;
 }
 .source :global(.cm-scroller) {
-  font: 15px/1.8 monospace;
+  font: 15px/1.8 var(--note-mono);
 }
 .live :global(.cm-focused),
 .source :global(.cm-focused) {
@@ -52,10 +51,8 @@
   padding: 0;
 }
 .live .heading {
-  font:
-    650 22px/1.5 "Inter Variable",
-    sans-serif;
-  letter-spacing: -0.03em;
+  font: var(--note-heading);
+  letter-spacing: -0.015em;
   color: var(--ink);
 }
 .live .level3 {
@@ -72,10 +69,8 @@
   color: var(--sub);
 }
 .live .level1 {
-  font-size: clamp(28px, 2.7vw, 39px);
-  font-weight: 690;
-  line-height: 1.2;
-  letter-spacing: -0.038em;
+  font: var(--note-title);
+  letter-spacing: -0.025em;
 }
 .strong {
   font-weight: 700;
@@ -92,7 +87,7 @@
 }
 .code,
 .blockCode {
-  font: 0.87em monospace;
+  font: 0.87em var(--note-mono);
   background: var(--light);
   color: var(--accent);
   border-radius: 4px;
@@ -128,9 +123,6 @@
   :global(.mp) .tools :global(button.icon) {
     width: 32px;
     min-width: 32px;
-  }
-  .live :global(.cm-scroller) {
-    font-size: 17px;
   }
 }
 

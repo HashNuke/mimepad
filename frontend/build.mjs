@@ -10,3 +10,11 @@ cpSync(
   "dist/fonts/mathjax/svg",
   { recursive: true },
 );
+
+for (const [family, pkg] of [
+  ["dm-sans", "@fontsource-variable/dm-sans"],
+  ["dm-mono", "@fontsource/dm-mono"],
+  ["inter", "@fontsource-variable/inter"],
+]) {
+  cpSync(`node_modules/${pkg}/LICENSE`, `dist/fonts/${family}-LICENSE.txt`);
+}

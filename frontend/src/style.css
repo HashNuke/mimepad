@@ -1,9 +1,16 @@
 @import "@fontsource-variable/inter/index.css";
-@import "@fontsource-variable/source-serif-4/index.css";
+@import "@fontsource-variable/dm-sans/index.css";
+@import "@fontsource-variable/dm-sans/wght-italic.css";
+@import "@fontsource/dm-mono/400.css";
 body {
   margin: 0;
 }
 .mp {
+  --note-face: "DM Sans Variable", sans-serif;
+  --note-mono: "DM Mono", monospace;
+  --note-text: 400 1.0625rem/1.6 var(--note-face);
+  --note-title: 700 clamp(1.625rem, 2.2vw, 2rem)/1.25 var(--note-face);
+  --note-heading: 650 1.375rem/1.4 var(--note-face);
   --bg: #fff;
   --rail: #f7f8fa;
   --ink: #21232c;

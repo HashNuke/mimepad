@@ -16,9 +16,19 @@ typography:
     lineHeight: 1.2
     letterSpacing: "-0.038em"
   body:
-    fontFamily: '"Source Serif 4 Variable", serif'
-    fontSize: "18px"
-    lineHeight: 1.68
+    fontFamily: '"DM Sans Variable", sans-serif'
+    fontSize: "1.0625rem"
+    lineHeight: 1.6
+  noteTitle:
+    fontFamily: '"DM Sans Variable", sans-serif'
+    fontSize: "clamp(1.625rem, 2.2vw, 2rem)"
+    fontWeight: 700
+    lineHeight: 1.25
+    letterSpacing: "-0.025em"
+  source:
+    fontFamily: '"DM Mono", monospace'
+    fontSize: "15px"
+    lineHeight: 1.8
   control:
     fontFamily: '"Inter Variable", sans-serif'
     fontSize: "14px"
@@ -57,12 +67,12 @@ components:
 
 MimePad pairs writing with annotated figures. Compact folder names and titles help readers scan the notebook before settling into a spacious column of text.
 
-This snapshot describes the Storybook views in `frontend/src`. Design approval is pending.
+This snapshot describes the Storybook views in `frontend/src`. The bundled editor typography was approved on 2026-12-20.
 
 **Key Characteristics:**
 
 - Cool gray navigation and lilac selection
-- Serif paragraphs with sans-serif headings
+- DM Sans paragraphs and headings with DM Mono for code
 - Editable figures alongside the text they explain
 
 ## Colors
@@ -79,7 +89,7 @@ White paper sits beside a cool gray rail. Use dark ink for headings, softer char
 
 ## Typography
 
-**Reading and editing.** Use Source Serif 4 for paragraphs, Inter for navigation and headings, and monospace for Markdown source.
+**Reading and editing.** Use bundled DM Sans for paragraphs and headings, including read-only previews. Use DM Mono for code and Markdown source. Keep Inter for navigation, toolbars and metadata.
 
 Group labels (12px) sit below controls in size. Section headings (22px) lead into generously spaced paragraphs. The page title scales with the viewport and wraps long words.
 

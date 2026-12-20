@@ -10,9 +10,26 @@ const meta = {
 } satisfies Meta<typeof Workspace>;
 export default meta;
 type Story = StoryObj<typeof meta>;
+async function checkNoteType(root: HTMLElement, heading: string, body: string) {
+  await document.fonts.ready;
+  const title = getComputedStyle(root.querySelector(heading)!);
+  const prose = getComputedStyle(root.querySelector(body)!);
+  await expect(prose.fontFamily).toMatch(/^["']?DM Sans Variable/);
+  const fonts = await document.fonts.load('17px "DM Sans Variable"', "Project");
+  await expect(fonts.length).toBeGreaterThan(0);
+  await expect(title.fontFamily).toBe(prose.fontFamily);
+  await expect(parseFloat(title.fontSize)).toBeGreaterThan(
+    parseFloat(prose.fontSize),
+  );
+}
 export const Reading: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
+    await checkNoteType(
+      canvasElement,
+      "article .cm-line",
+      "article .cm-content",
+    );
     await expect(
       canvas.getByRole("textbox", { name: /Note body|Contenido de la nota/ }),
     ).toBeVisible();
@@ -80,6 +97,7 @@ export const ReadOnly: Story = {
   args: { initial: "readonly" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await checkNoteType(canvasElement, "article h1", "article p");
     await expect(
       c.getByRole("heading", { name: "Designing for offline use" }),
     ).toBeVisible();
