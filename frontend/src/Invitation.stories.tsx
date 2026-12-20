@@ -70,3 +70,19 @@ export const SignInFromLink: Story = {
     await expect(input).toBeValid();
   },
 };
+
+export const TargetedSignIn: Story = {
+  args: { username: "jules", existing: false },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", {
+        name: /Already have an account|Ya tienes cuenta/,
+      }),
+    );
+    await expect(c.getByRole("textbox")).toHaveValue("jules");
+    await expect(
+      c.getByRole("button", { name: /^Sign in$|^Iniciar sesión$/ }),
+    ).toBeVisible();
+  },
+};

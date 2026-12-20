@@ -91,15 +91,13 @@ export function Invitation({
                     {t(register ? "invite.register" : "account.signIn")}
                   </button>
                 </form>
-                {!username && (
-                  <button
-                    className={s.changeMode}
-                    disabled={busy}
-                    onClick={() => toggle(!register)}
-                  >
-                    {t(register ? "invite.existing" : "invite.new")}
-                  </button>
-                )}
+                <button
+                  className={s.changeMode}
+                  disabled={busy}
+                  onClick={() => toggle(!register)}
+                >
+                  {t(register ? "invite.existing" : "invite.new")}
+                </button>
               </>
             )}
             {busy && <p role="status">{t("space.busy")}</p>}
