@@ -1,29 +1,35 @@
 use crate::notes::Repository;
 use crate::storage::bind;
 use anyhow::Result;
+use laravel::db::{self, col, table};
+#[laravel::model::model(table = "release_cache")]
+struct ReleaseCache {
+    pub id: i64,
+    pub attempted: i64,
+    pub tag: Option<String>,
+}
 
 impl Repository {
     pub(super) fn issue_session(&self, id: i64, encoded: &str, digest: &str) -> Result<bool> {
         let db = self.connect()?;
         let tx = db.transaction()?;
-        tx.execute(
-            "DELETE FROM browser_sessions WHERE expires<=unixepoch()",
-            [],
-        )?;
-        let issued = tx.execute(
-            "INSERT INTO browser_sessions(hash,user_id,expires)
- SELECT ?,id,unixepoch()+86400 FROM users WHERE id=? AND password_hash=?",
-            bind![digest, id, encoded],
-        )?;
+        crate::accounts::expire_sessions(&tx)?;
+        let issued = tx.orm(async {
+            let account = table("users")
+                .filter(col("id").eq(id) & col("password_hash").eq(encoded))
+                .select((db::expr(digest), "id", db::raw!("unixepoch()+86400")));
+            table("browser_sessions")
+                .insert_using(["hash", "user_id", "expires"], account)
+                .await
+        })?;
         tx.commit()?;
         Ok(issued == 1)
     }
     pub(super) fn session(&self, digest: &str) -> Result<Option<(i64, String, Option<String>)>> {
-        Ok(self.connect()?.optional("SELECT users.id,username,time_zone FROM browser_sessions JOIN users ON user_id=users.id WHERE hash=? AND expires>unixepoch()",bind![digest])?)
+        Ok(crate::accounts::session_owner(&self.connect()?, digest)?)
     }
     pub(super) fn revoke_session(&self, digest: &str) -> Result<()> {
-        self.connect()?
-            .execute("DELETE FROM browser_sessions WHERE hash=?", bind![digest])?;
+        crate::accounts::revoke_session(&self.connect()?, digest)?;
         Ok(())
     }
 }
@@ -39,35 +45,46 @@ impl Repository {
     }
 
     pub(super) fn store_release(&self, now: i64, tag: &str) -> Result<()> {
-        self.connect()?.execute(
-            "UPDATE release_cache SET tag=? WHERE attempted=?",
-            bind![tag, now],
-        )?;
+        self.connect()?.orm(async {
+            ReleaseCache::query()
+                .filter(ReleaseCache::id.eq(1_i64) & ReleaseCache::attempted.eq(now))
+                .update()
+                .tag(tag)
+                .await
+        })?;
         Ok(())
     }
 
     pub(super) fn latest_release(&self) -> Result<Option<String>> {
         Ok(self
             .connect()?
-            .optional("SELECT tag FROM release_cache WHERE id=1", [])?
+            .orm(async {
+                ReleaseCache::query()
+                    .filter(ReleaseCache::id.eq(1_i64))
+                    .value(ReleaseCache::tag)
+                    .await
+            })?
             .flatten())
     }
 }
 
 impl Repository {
     pub(super) fn page_workspace(&self, slug: Option<&str>, kind: &str, id: i64) -> Result<i64> {
-        let sql = match (slug, kind) {
-            (Some(_), _) => "SELECT id FROM workspaces WHERE slug=?1",
-            (None, "notes") => "SELECT workspace_id FROM notes WHERE id=?2",
-            (None, "drawings") => "SELECT workspace_id FROM drawings WHERE id=?2",
+        let query = match (slug, kind) {
+            (Some(slug), _) => table("workspaces")
+                .select(["id"])
+                .filter(col("slug").eq(slug)),
+            (None, "notes" | "drawings") => {
+                table(if kind == "notes" { "notes" } else { "drawings" })
+                    .select(["workspace_id"])
+                    .filter(col("id").eq(id))
+            }
             _ => anyhow::bail!("missing page"),
         };
-        let db = self.connect()?;
-        Ok(if let Some(slug) = slug {
-            db.one(sql, bind![slug])?
-        } else {
-            db.one(sql, bind![slug, id])?
-        })
+        Ok(self
+            .connect()?
+            .orm(async { query.first().await })?
+            .ok_or(crate::storage::Error::Missing)?)
     }
 }
 
@@ -79,10 +96,17 @@ impl Repository {
         endpoint: &str,
         client: Option<&str>,
     ) -> Result<bool> {
-        Ok(self.connect()?.execute(
-            "DELETE FROM oauth_grants WHERE user_id=?1 AND connection_id=?2 AND resource=?3 AND (?4 IS NULL OR client=?4)",
-            bind![user, id,endpoint,client],
-        )? > 0)
+        Ok(self.connect()?.orm(async {
+            let mut query = table("oauth_grants").filter(
+                col("user_id").eq(user)
+                    & col("connection_id").eq(id)
+                    & col("resource").eq(endpoint),
+            );
+            if let Some(client) = client {
+                query = query.filter(col("client").eq(client));
+            }
+            query.delete().await
+        })? > 0)
     }
     pub(super) fn connections(
         &self,
@@ -163,5 +187,24 @@ async fn connected_clients_load_in_one_query() -> Result<()> {
         serde_json::json!(["shared"])
     );
     assert_eq!(count, 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn release_cache_model_ignores_stale_writers() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+        .await?
+        .0;
+    assert!(repo.claim_check(100_000)?);
+    assert!(repo.claim_check(200_000)?);
+    repo.store_release(200_000, "v2.0.0")?;
+    repo.store_release(100_000, "v1.0.0")?;
+    let cache = repo
+        .connect()?
+        .orm(async { ReleaseCache::query().find(1_i64).await })?
+        .unwrap();
+    assert_eq!(cache.tag.as_deref(), Some("v2.0.0"));
     Ok(())
 }

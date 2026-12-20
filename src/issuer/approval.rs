@@ -59,9 +59,7 @@ pub(super) fn issue(
     logo: Option<Vec<u8>>,
 ) -> Result<Outcome> {
     let tx = db.write()?;
-    let encoded: Option<String> = tx
-        .optional("SELECT password_hash FROM users WHERE id=?", bind![r.user])?
-        .flatten();
+    let encoded = crate::accounts::credential(&tx, r.user)?;
     let spaces = workspaces(&tx, r.user)?;
     if encoded.as_deref().map(hash).as_ref() != Some(&r.credential)
         || r.started.elapsed() >= Duration::from_secs(300)

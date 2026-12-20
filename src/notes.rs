@@ -367,7 +367,7 @@ mod tests {
                 }
             );
             assert_eq!(db.one::<i64>("SELECT count(*) FROM oauth_tokens WHERE grant_id=3 AND hash IN ('access-hash','refresh-hash')",[])?,2);
-            crate::password::insert(&db, "alice", "test-hash")?;
+            crate::password::insert(&database.connect()?, "alice", "test-hash")?;
             let alice = database.for_user(2)?;
             assert!(alice.folders("")?.is_empty());
             assert!(alice.read(42, 1, 1).is_err());

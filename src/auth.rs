@@ -157,10 +157,7 @@ impl Guard {
                 }
                 (None, None, None) => {
                     let issuer = resource.origin().ascii_serialization();
-                    if repo
-                        .connect()?
-                        .one::<bool>("SELECT password_hash IS NOT NULL FROM users WHERE id=1", [])?
-                    {
+                    if crate::accounts::configured(&repo.connect()?)? {
                         let local = crate::issuer::Issuer::new(
                             repo,
                             client,

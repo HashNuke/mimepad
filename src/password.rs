@@ -1,4 +1,4 @@
-use crate::storage::bind;
+use crate::accounts;
 use anyhow::{Context, Result, anyhow, ensure};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use std::{fs, io::Write, path::Path};
@@ -81,10 +81,7 @@ fn check_name(name: &str) -> Result<()> {
 }
 
 fn preflight(db: &crate::storage::Session, name: &str) -> Result<bool> {
-    let (first, configured): (bool, bool) = db.one(
-        "SELECT username='',password_hash IS NOT NULL FROM users WHERE id=1",
-        [],
-    )?;
+    let (first, configured) = accounts::owner_state(db)?;
     ensure!(
         !first || (!configured && !Repository::seed_has_data(db)?),
         "notebook changed during setup, retry to recover it"
@@ -94,7 +91,7 @@ fn preflight(db: &crate::storage::Session, name: &str) -> Result<bool> {
         "recover the existing notebook with mimepad password owner before adding accounts"
     );
     ensure!(
-        !db.exists("SELECT 1 FROM users WHERE username=?", bind![name])?,
+        !accounts::exists(db, name)?,
         "username already exists, choose another or run mimepad password {name}"
     );
     Ok(first)
@@ -116,10 +113,7 @@ pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
         "another setup completed, check the accounts before retrying"
     );
     if first {
-        tx.execute(
-            "UPDATE users SET username=?,password_hash=? WHERE id=1 AND username='' AND password_hash IS NULL",
-            bind![name, encoded],
-        )?;
+        accounts::claim(&tx, name, &encoded)?;
     } else {
         insert(&tx, name, &encoded)?;
     }
@@ -132,18 +126,14 @@ pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
 }
 
 pub(crate) fn insert(db: &crate::storage::Session, name: &str, encoded: &str) -> Result<()> {
-    db.execute(
-        "INSERT INTO users(username,password_hash) VALUES(?,?)",
-        bind![name, encoded],
-    )?;
+    accounts::insert(db, name, encoded)?;
     Ok(())
 }
 
 pub fn reset(repo: &Repository, name: &str) -> Result<()> {
     check_name(name)?;
     ensure!(
-        repo.connect()?
-            .exists("SELECT 1 FROM users WHERE username=?", bind![name])?,
+        accounts::exists(&repo.connect()?, name)?,
         "unknown account, use mimepad adduser <username> for first setup"
     );
     let encoded = read_password(name, false)?;
@@ -155,13 +145,10 @@ pub fn reset(repo: &Repository, name: &str) -> Result<()> {
 pub fn save(repo: &Repository, name: &str, encoded: &str) -> Result<()> {
     let db = repo.connect()?;
     let tx = db.write()?;
-    let id: i64 = tx
-        .one(
-            "UPDATE users SET password_hash=? WHERE username=? RETURNING id",
-            bind![encoded, name],
-        )
-        .context("unknown user")?;
-    tx.execute("DELETE FROM oauth_grants WHERE user_id=?", bind![id])?;
+    accounts::change_password(&tx, name, encoded).map_err(|error| match error {
+        crate::storage::Error::Missing => anyhow!("unknown user"),
+        other => other.into(),
+    })?;
     tx.commit()?;
     Ok(())
 }
@@ -184,12 +171,8 @@ pub fn import(path: &Path, repo: &Repository, encoded: &str) -> Result<()> {
         "configuration changed during import, restart"
     );
     // A crash between these two writes leaves identical hashes. Never restore an old password.
-    let changed=repo.connect()?.execute(
-        "UPDATE users SET password_hash=?1 WHERE id=1 AND (password_hash IS NULL OR password_hash=?1)",
-        bind![encoded],
-    )?;
     ensure!(
-        changed > 0,
+        accounts::import_password(&repo.connect()?, encoded)?,
         "database owner password differs, remove the obsolete owner_password_hash from config"
     );
     oauth.remove("owner_password_hash");
@@ -249,4 +232,26 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[tokio::test]
+async fn failed_revocation_rolls_back_password_and_reports_storage_error() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+        .await?
+        .0;
+    let db = repo.connect()?;
+    db.batch("UPDATE users SET username='owner',password_hash='old' WHERE id=1;
+        INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp)
+        VALUES(1,'client','resource','redirect','s256','old',0);
+        CREATE TRIGGER reject_delete BEFORE DELETE ON oauth_grants BEGIN SELECT RAISE(ABORT,'reject'); END;")?;
+    assert_eq!(
+        save(&repo, "missing", "test").unwrap_err().to_string(),
+        "unknown user"
+    );
+    let err = save(&repo, "owner", "new").unwrap_err();
+    assert_eq!(err.to_string(), "database constraint failed");
+    assert_eq!(accounts::credential(&db, 1)?.as_deref(), Some("old"));
+    Ok(())
 }
