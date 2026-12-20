@@ -65,3 +65,18 @@ export const MixedItems: Story = {
     await expect(args.actions?.purge).toHaveBeenCalledWith(args.entries[1]);
   },
 };
+
+export const Editor: Story = {
+  args: { canPurge: false },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.queryByRole("button", {
+        name: /Delete permanently|Eliminar definitivamente/,
+      }),
+    ).toBeNull();
+    await expect(
+      c.getAllByRole("button", { name: /Restore|Restaurar/ })[0],
+    ).toBeEnabled();
+  },
+};

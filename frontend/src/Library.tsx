@@ -79,10 +79,14 @@ export function Library({
   status,
   children,
   tools,
+  workspaceControl,
+  canPurge = true,
   startPane = "page",
 }: LibraryProps & {
   children: ReactNode;
   tools?: ReactNode;
+  workspaceControl?: ReactNode;
+  canPurge?: boolean;
   startPane?: "page" | "list" | "nav";
 }) {
   const t = useText();
@@ -195,6 +199,7 @@ export function Library({
         <div className={styles.pop}>
           <button
             className={"primary " + styles.create}
+            disabled={!actions}
             aria-expanded={menu === "new"}
             onClick={() => toggle("new")}
           >
@@ -218,6 +223,7 @@ export function Library({
             </div>
           )}
         </div>
+        {workspaceControl}
         <div className={styles.navigation}>
           {Object.entries(collections).map(([label, Glyph]) => (
             <button
@@ -237,12 +243,14 @@ export function Library({
           ))}
           <div className={"row " + styles.folders}>
             {t("library.folders")}
-            <IconButton
-              label={t("library.new.folder")}
-              onClick={() => open("folder")}
-            >
-              <Plus />
-            </IconButton>
+            {actions && (
+              <IconButton
+                label={t("library.new.folder")}
+                onClick={() => open("folder")}
+              >
+                <Plus />
+              </IconButton>
+            )}
           </div>
           <div className={styles.folderList}>
             {folders.map((name) => (
@@ -270,15 +278,17 @@ export function Library({
             ))}
           </div>
         </div>
-        <button
-          className={styles.trash}
-          aria-haspopup="dialog"
-          onClick={() => showTrash(true)}
-        >
-          <Trash2 />
-          {t("trash.title")}
-          {trash.length > 0 && <span>{trash.length}</span>}
-        </button>
+        {actions && (
+          <button
+            className={styles.trash}
+            aria-haspopup="dialog"
+            onClick={() => showTrash(true)}
+          >
+            <Trash2 />
+            {t("trash.title")}
+            {trash.length > 0 && <span>{trash.length}</span>}
+          </button>
+        )}
         <div className={styles.pop + " " + styles.account}>
           {menu === "account" && (
             <div className={styles.popup}>
@@ -408,9 +418,13 @@ export function Library({
                   ) : (
                     t("library.empty")
                   )}
-                  <button onClick={() => (term ? onSearch("") : open("note"))}>
-                    {term ? t("library.clear") : t("library.new.note")}
-                  </button>
+                  {(term || actions) && (
+                    <button
+                      onClick={() => (term ? onSearch("") : open("note"))}
+                    >
+                      {term ? t("library.clear") : t("library.new.note")}
+                    </button>
+                  )}
                 </div>
               )}
               {visible.map((d, i) => {
@@ -581,6 +595,7 @@ export function Library({
       {trashOpen && (
         <Trash
           entries={trash}
+          canPurge={canPurge}
           actions={actions}
           onClose={() => showTrash(false)}
         />

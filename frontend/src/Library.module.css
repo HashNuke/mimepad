@@ -36,7 +36,7 @@
   padding-left: 6px;
   flex-shrink: 0;
 }
-:global(.mp) .rail button:not(:global(.icon)) {
+:global(.mp) .rail button:not(:global(.icon)):where(:not(dialog *)) {
   justify-content: start;
   padding: 0 12px;
   text-align: left;
@@ -419,7 +419,7 @@
   :global(.mp) .rail {
     padding-bottom: env(safe-area-inset-bottom);
   }
-  :global(.mp) .rail button:not(:global(.icon)) {
+  :global(.mp) .rail button:not(:global(.icon)):where(:not(dialog *)) {
     min-height: 42px;
   }
 }

@@ -26,10 +26,12 @@ function title(entry: TrashEntry) {
 
 export function Trash({
   entries,
+  canPurge = true,
   actions,
   onClose,
 }: {
   entries: TrashEntry[];
+  canPurge?: boolean;
   actions?: Pick<LibraryActions, "restore" | "purge">;
   onClose: () => void;
 }) {
@@ -37,7 +39,7 @@ export function Trash({
   const contents = useContentsLabel();
   const [pending, confirm] = useState<TrashEntry>();
   const cancel = () => confirm(undefined);
-  if (pending && actions)
+  if (pending && actions && canPurge)
     return (
       <Modal key="purge" title={t("trash.purge")} onClose={cancel}>
         <p className={menu.detail + " " + styles.warning}>
@@ -107,12 +109,14 @@ export function Trash({
                     <button onClick={() => actions.restore(entry)}>
                       {t("trash.restore")}
                     </button>
-                    <IconButton
-                      label={t("trash.purgeItem", { name: title(entry) })}
-                      onClick={() => confirm(entry)}
-                    >
-                      <Trash2 />
-                    </IconButton>
+                    {canPurge && (
+                      <IconButton
+                        label={t("trash.purgeItem", { name: title(entry) })}
+                        onClick={() => confirm(entry)}
+                      >
+                        <Trash2 />
+                      </IconButton>
+                    )}
                   </>
                 )}
               </li>
