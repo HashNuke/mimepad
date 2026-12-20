@@ -46,7 +46,10 @@ const en = {
   "mcp.missing": "Choose at least one folder in each selected workspace.",
   "mcp.allow": "Allow access",
   "mcp.deny": "Deny",
-  "mcp.signin": "Sign in to choose workspaces",
+  "mcp.signin": "Sign in to MimePad",
+  "mcp.clientRequest": "{client} is requesting access",
+  "mcp.reviewSignIn":
+    "Sign in to review and approve access to the workspaces and folders you choose.",
   "mcp.expired": "This request expired. Start again in your client.",
   "mcp.changed": "Your access changed. Review the available workspaces again.",
   "mcp.busy": "Authorizing…",
@@ -354,7 +357,10 @@ const es: Record<Message, string> = {
   "mcp.missing": "Elige al menos una carpeta en cada espacio seleccionado.",
   "mcp.allow": "Permitir acceso",
   "mcp.deny": "Denegar",
-  "mcp.signin": "Inicia sesión para elegir espacios",
+  "mcp.signin": "Inicia sesión en MimePad",
+  "mcp.clientRequest": "{client} solicita acceso",
+  "mcp.reviewSignIn":
+    "Inicia sesión para revisar y aprobar el acceso a los espacios y carpetas que elijas.",
   "mcp.expired": "La solicitud caducó. Vuelve a empezar en tu cliente.",
   "mcp.changed": "Tus permisos cambiaron. Revisa los espacios disponibles.",
   "mcp.busy": "Autorizando…",

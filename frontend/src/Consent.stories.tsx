@@ -56,6 +56,19 @@ export const SignIn: Story = {
     await expect(within(canvasElement).queryByText("Engineering")).toBeNull();
     const c = within(canvasElement);
     await expect(c.queryByText(client.clientId)).toBeNull();
+    await expect(
+      c.getByRole("heading", {
+        name: /chatgpt\.com (is requesting access|solicita acceso)/i,
+      }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("form", {
+        name: /Sign in to MimePad|Inicia sesión en MimePad/,
+      }),
+    ).toBeVisible();
+    await expect(
+      c.getByText(/review and approve|revisar y aprobar/i),
+    ).toBeVisible();
     const info = c.getByRole("button", { name: /chatgpt.com/ });
     await userEvent.hover(info);
     const tip = await c.findByRole("tooltip");

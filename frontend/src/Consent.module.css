@@ -149,3 +149,19 @@
 .detailsTip bdi + span {
   margin-top: 9px;
 }
+.client:first-child {
+  margin-top: 0;
+  gap: 10px;
+}
+:global(.mp) .client h1 {
+  font-size: clamp(18px, 3vw, 22px);
+}
+.intro p {
+  font-size: 15px;
+  margin: 12px 0 22px;
+}
+:global(.mp) .intro h2 {
+  border-top: 1px solid var(--line);
+  padding-top: 22px;
+  font-size: 18px;
+}

@@ -57,6 +57,7 @@ function ConsentForm(props: Props) {
     else next[id] = value;
     set(next);
   }
+  const host = new URL(clientId).host;
   const ready = !!user && !loading && error !== "expired";
   const chosen = workspaces.filter((w) => choices[w.id]);
   const valid =
@@ -80,12 +81,16 @@ function ConsentForm(props: Props) {
           )}
         </header>
         <main className={s.card}>
-          <h1>{t(user ? "mcp.title" : "mcp.signin")}</h1>
+          {user && <h1>{t("mcp.title")}</h1>}
           <div className={s.client}>
             <ClientIcon src={props.logo} />
-            <strong>{new URL(clientId).host}</strong>
+            {user ? (
+              <strong>{host}</strong>
+            ) : (
+              <h1>{t("mcp.clientRequest", { client: host })}</h1>
+            )}
             <DetailTip
-              label={t("mcp.details", { client: new URL(clientId).host })}
+              label={t("mcp.details", { client: host })}
               detail={
                 <span className={s.detailsTip}>
                   <span>{t("mcp.document")}</span>
@@ -96,6 +101,12 @@ function ConsentForm(props: Props) {
               }
             />
           </div>
+          {!user && error !== "expired" && (
+            <div className={s.intro}>
+              <p>{t("mcp.reviewSignIn")}</p>
+              <h2>{t("mcp.signin")}</h2>
+            </div>
+          )}
           {error && (
             <p role="alert">
               {t(
@@ -110,6 +121,7 @@ function ConsentForm(props: Props) {
           {error !== "expired" &&
             (!user ? (
               <form
+                aria-label={t("mcp.signin")}
                 onSubmit={(e) => {
                   e.preventDefault();
                   const data = new FormData(e.currentTarget);
