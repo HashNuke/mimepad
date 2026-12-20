@@ -1,4 +1,4 @@
-pub(crate) use repository::valid_username;
+pub(crate) use repository::{Workspace, valid_username};
 mod repository;
 #[cfg(test)]
 mod tests;

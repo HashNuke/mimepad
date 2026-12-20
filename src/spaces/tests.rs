@@ -276,3 +276,46 @@ fn race_error(outcomes: [Result<Value>; 2]) -> crate::storage::Error {
         .downcast::<crate::storage::Error>()
         .unwrap()
 }
+
+#[tokio::test]
+async fn workspace_invitations_load_in_one_batch() -> Result<()> {
+    use super::repository::Workspace;
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://notes.example/mcp")?)
+        .await?
+        .0;
+    let db = repo.connect()?;
+    let tx = db.write()?;
+    for name in ["one", "two"] {
+        let id = Store(&tx, 1, 0).create(name, name)?;
+        let store = Store(&tx, 1, id);
+        let link = store.invite(None, "editor")?;
+        let named = store.invite(Some("future"), "viewer")?;
+        let details = store.details(true)?;
+        let pending = &details["pending"];
+        assert_eq!(
+            pending[0],
+            json!({"id":named,"role":"viewer","username":"future"})
+        );
+        assert_eq!(pending[1]["id"], link);
+        assert!(pending[1]["createdAt"].is_i64());
+    }
+    let (spaces, queries) = crate::storage::count_queries(|| {
+        tx.orm(async {
+            Workspace::query()
+                .filter(Workspace::personal_owner.is_null())
+                .with(Workspace::invitations)
+                .get()
+                .await
+        })
+    });
+    let spaces = spaces?;
+    assert_eq!(spaces.len(), 2);
+    for space in spaces {
+        assert_eq!(space.invitations.len(), 2);
+        assert_eq!(space.invitations[0].workspace_id, space.id);
+    }
+    assert_eq!(queries, 2);
+    Ok(())
+}

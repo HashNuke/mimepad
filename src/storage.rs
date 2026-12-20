@@ -225,6 +225,7 @@ impl Session {
     ) -> Result<Vec<T>> {
         self.with_query(sql, params, |q| run(q.select_as()))
     }
+    #[cfg(test)]
     pub fn rows(
         &self,
         sql: &'static str,

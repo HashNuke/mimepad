@@ -202,10 +202,16 @@ impl Repository {
     }
 
     pub fn for_user(&self, user_id: i64) -> Result<Notebook> {
-        let workspace_id = self.connect()?.one(
-            "SELECT id FROM workspaces WHERE personal_owner=?",
-            bind![user_id],
-        )?;
+        use crate::spaces::Workspace;
+        let workspace_id = self
+            .connect()?
+            .orm(async {
+                Workspace::query()
+                    .filter(Workspace::personal_owner.eq(user_id))
+                    .value(Workspace::id)
+                    .await
+            })?
+            .ok_or(crate::storage::Error::Missing)?;
         Ok(Notebook {
             access: None,
             db: self.clone(),
