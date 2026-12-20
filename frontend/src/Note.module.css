@@ -60,7 +60,11 @@
   background: var(--rail);
   border-radius: 8px;
 }
-.prose code {
+.prose pre code {
+  font: 0.9375rem/1.6 var(--note-mono);
+  tab-size: 4;
+}
+.prose :not(pre) > code {
   font: 0.84em var(--note-mono);
   color: var(--accent);
   background: var(--light);

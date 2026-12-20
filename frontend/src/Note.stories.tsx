@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { fn } from "storybook/test";
+import { fenced } from "./codeBlocks.fixture";
+import { expect, fn } from "storybook/test";
 import { Note } from "./Note";
 const meta = {
   title: "MimePad/Notebook/components/Note",
@@ -30,5 +31,17 @@ export const LongTitle: Story = {
 export const SourcePreserved: Story = {
   args: {
     source: "| Team | Open |\n| --- | --- |\n| Design | 4 |\n",
+  },
+};
+
+export const CodeBlocks: Story = {
+  args: { state: "readonly", source: fenced },
+  play: async ({ canvasElement }) => {
+    const blocks = canvasElement.querySelectorAll("pre code");
+    await expect(blocks).toHaveLength(2);
+    await expect(blocks[0]).toHaveTextContent("const prices");
+    await expect(getComputedStyle(blocks[0]).backgroundColor).toBe(
+      "rgba(0, 0, 0, 0)",
+    );
   },
 };

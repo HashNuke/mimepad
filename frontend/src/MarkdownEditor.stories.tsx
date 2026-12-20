@@ -1,3 +1,4 @@
+import { fenced } from "./codeBlocks.fixture";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 import { EditorView } from "@codemirror/view";
@@ -235,5 +236,67 @@ export const ShortRows: Story = {
     await expect(args.onChange).toHaveBeenLastCalledWith(args.source);
     view.contentDOM.blur();
     await c.findByRole("table");
+  },
+};
+
+export const CodeBlocks: Story = {
+  args: { source: fenced, onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement);
+    const view = EditorView.findFromDOM(canvas.getByRole("textbox"))!;
+    const content = view.contentDOM;
+    const expectPreview = async () => {
+      await expect(content).not.toHaveTextContent("```");
+      await expect(content).not.toHaveTextContent("~~~");
+      await expect(content).toHaveTextContent("const prices");
+    };
+    await expectPreview();
+    const lines = content.querySelectorAll(".cm-line");
+    await expect(lines[2]).toHaveTextContent(/^ts$/);
+    await expect(lines[10]).toHaveTextContent(/^sh$/);
+    const code = getComputedStyle(lines[3]);
+    await expect(code.fontFamily).toContain("DM Mono");
+    await expect(code.backgroundColor).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(getComputedStyle(lines[4]).backgroundColor).toBe(
+      code.backgroundColor,
+    );
+    await expect(getComputedStyle(lines[7]).backgroundColor).not.toBe(
+      code.backgroundColor,
+    );
+    await expect(args.onChange).not.toHaveBeenCalled();
+    view.focus();
+    view.dispatch({ selection: { anchor: fenced.indexOf("12") } });
+    await expectPreview();
+    view.dispatch({ changes: { from: fenced.indexOf("12"), insert: "3" } });
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      fenced.replace("12", "312"),
+    );
+    undo(view);
+    await expect(view.state.doc.toString()).toBe(fenced);
+    view.dispatch({ selection: { anchor: fenced.indexOf("ts\n") } });
+    await expect(content).toHaveTextContent("```ts");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
+    );
+    await expect(content).toHaveTextContent("~~~sh");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /Live preview|Vista previa/ }),
+    );
+    view.dispatch({ selection: { anchor: 0 } });
+    view.contentDOM.blur();
+    await expectPreview();
+    view.dispatch({
+      changes: {
+        from: 0,
+        to: fenced.length,
+        insert: "```\nplain\n```\n\n    indented",
+      },
+    });
+    await expect(content).not.toHaveTextContent("```");
+    const plain = content.querySelectorAll(".cm-line");
+    await expect(getComputedStyle(plain[1]).fontFamily).toContain("DM Mono");
+    await expect(getComputedStyle(plain[4]).fontFamily).toContain("DM Mono");
+    undo(view);
+    await expect(view.state.doc.toString()).toBe(fenced);
   },
 };

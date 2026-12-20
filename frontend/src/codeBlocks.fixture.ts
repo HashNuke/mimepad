@@ -1,0 +1,15 @@
+export const fenced = [
+  "Calculate the total",
+  "",
+  "```ts",
+  "const prices = [12, 24];",
+  "",
+  "const total = prices.reduce((a, b) => a + b, 0);",
+  "```",
+  "",
+  "Verify the result",
+  "",
+  "~~~sh",
+  'echo "$total"',
+  "~~~",
+].join("\n");

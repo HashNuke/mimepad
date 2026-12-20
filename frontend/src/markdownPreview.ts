@@ -88,7 +88,6 @@ const marks: Record<string, string> = {
   Strikethrough: styles.strike,
   InlineCode: styles.code,
   Link: styles.link,
-  CodeText: styles.blockCode,
 };
 function decorate(
   view: EditorView,
@@ -111,6 +110,33 @@ function decorate(
     enter(ref) {
       const { name, from: a, to: b, node } = ref;
       if (name === "Table") return false;
+      if (name === "FencedCode" || name === "CodeBlock") {
+        // Keep the content in CodeMirror so selections, edits and undo stay native.
+        const first = state.doc.lineAt(a).number;
+        const last = state.doc.lineAt(b).number;
+        const fences = node.getChildren("CodeMark");
+        const start = state.doc.lineAt(Math.max(a, from)).number;
+        const end = state.doc.lineAt(Math.min(b, to)).number;
+        for (let i = start; i <= end; i++) {
+          const line = state.doc.line(i);
+          const classes = [styles.blockCode];
+          if (i === first) classes.push(styles.blockStart);
+          if (i === last) classes.push(styles.blockEnd);
+          const fence = fences.find(
+            (mark) => mark.from >= line.from && mark.to <= line.to,
+          );
+          if (fence && !selected(line.from, line.to)) {
+            hide(fence.from, fence.to);
+            classes.push(styles.fence);
+            if (!node.getChild("CodeInfo") || i !== first)
+              classes.push(styles.emptyFence);
+          }
+          ranges.push(
+            Decoration.line({ class: classes.join(" ") }).range(line.from),
+          );
+        }
+        return false;
+      }
       if (name.startsWith("ATXHeading") || name.startsWith("SetextHeading")) {
         ranges.push(
           Decoration.line({
