@@ -3,14 +3,16 @@ import type { ReactNode } from "react";
 
 const en = {
   "invite.byLink": "Invite by link",
-  "invite.link": "One-time link",
+  "invite.link": "Invite link",
   "invite.generate": "Create link",
-  "invite.created": "Link created. Copy it below to share it.",
+  "invite.method": "Invitation method",
+  "invite.created": "Created {when}",
+  "invite.now": "just now",
+  "invite.share": "One person can use this link to join {name} as {role}.",
   "invite.copy": "Copy link",
   "invite.copied": "Copied",
   "invite.manual": "Select and copy the invitation link",
-  "invite.info":
-    "Anyone with this link can join once as {role}. Share it privately.",
+  "invite.info": "Each link lets one person join.",
   "invite.named":
     "If they don’t have an account, share the link below so they can sign up.",
   "invite.join": "Join {name}",
@@ -244,14 +246,17 @@ const en = {
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
   "invite.byLink": "Invitar por enlace",
-  "invite.link": "Enlace de un solo uso",
+  "invite.link": "Enlace de invitación",
   "invite.generate": "Crear enlace",
-  "invite.created": "Enlace creado. Cópialo abajo para compartirlo.",
+  "invite.method": "Método de invitación",
+  "invite.created": "Creado {when}",
+  "invite.now": "ahora",
+  "invite.share":
+    "Una persona puede usar este enlace para unirse a {name} como {role}.",
   "invite.copy": "Copiar enlace",
   "invite.copied": "Copiado",
   "invite.manual": "Selecciona y copia el enlace de invitación",
-  "invite.info":
-    "Quien tenga el enlace podrá unirse una vez como {role}. Compártelo en privado.",
+  "invite.info": "Cada enlace permite el acceso a una persona.",
   "invite.named":
     "Si no tienen cuenta, comparte el enlace de abajo para que puedan registrarse.",
   "invite.join": "Unirse a {name}",

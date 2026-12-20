@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useIntl } from "react-intl";
+import { useId, useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Building2,
@@ -29,7 +30,8 @@ import s from "./WorkspaceSettings.module.css";
 
 export type Section = "settings" | "members" | "leave";
 export type PendingInvite = { id: string; role: Role } & (
-  { username: string; number?: never } | { username?: never; number: number }
+  | { username: string; createdAt?: never }
+  | { username?: never; createdAt: number }
 );
 type Props = {
   invitationURL: (invitation: PendingInvite) => string;
@@ -37,6 +39,7 @@ type Props = {
   current: Space;
   origin: string;
   initialSection: Section;
+  initialInviteMethod?: "username" | "link";
   canLeave: boolean;
   canEdit: boolean;
   roster?: { members: Member[]; pending: PendingInvite[] };
@@ -81,6 +84,7 @@ export function WorkspaceSettings({
   invitationURL,
   onCopy,
   initialSection,
+  initialInviteMethod,
   roster,
   canEdit,
   canLeave,
@@ -97,13 +101,15 @@ export function WorkspaceSettings({
   >(initialSection === "leave" && canLeave ? { kind: "leave" } : undefined);
   const [name, rename] = useState(title);
   const [slug, edit] = useState(current.slug);
-  const [byLink, linkMode] = useState(false);
+  const tabId = useId();
+  const [linkId, showLink] = useState<string>();
+  const created = roster?.pending.find((m) => m.id === linkId);
+  const generate = useRef<HTMLButtonElement>(null);
+  const [byLink, linkMode] = useState(initialInviteMethod === "link");
   const [username, invite] = useState("");
   const [role, choose] = useState<Role>("viewer");
   const [error, fail] = useState<Failure | "invalid" | "badSlug">();
-  const [notice, notify] = useState<
-    "space.invited" | "shared.saved" | "invite.created"
-  >();
+  const [notice, notify] = useState<"space.invited" | "shared.saved">();
   const [busy, wait] = useState(false);
   const request = useRef<AbortController | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -151,13 +157,8 @@ export function WorkspaceSettings({
       }
       if (action.kind === "invite") invite("");
       ask(undefined);
-      notify(
-        action.kind === "link"
-          ? "invite.created"
-          : action.kind === "invite"
-            ? "space.invited"
-            : "shared.saved",
-      );
+      if (action.kind !== "link")
+        notify(action.kind === "invite" ? "space.invited" : "shared.saved");
     } catch {
       if (!task.signal.aborted) fail("failed");
     } finally {
@@ -329,13 +330,39 @@ export function WorkspaceSettings({
         ) : (
           roster && (
             <>
-              <div className={s.methods}>
+              <div
+                className={s.methods}
+                role="tablist"
+                aria-label={t("invite.method")}
+              >
                 {([false, true] as const).map((mode) => (
                   <button
                     type="button"
                     disabled={busy}
                     key={String(mode)}
-                    aria-pressed={mode === byLink}
+                    role="tab"
+                    id={tabId + mode}
+                    aria-controls={tabId}
+                    aria-selected={mode === byLink}
+                    tabIndex={mode === byLink ? 0 : -1}
+                    onKeyDown={(e) => {
+                      if (
+                        !["ArrowRight", "ArrowLeft", "Home", "End"].includes(
+                          e.key,
+                        )
+                      )
+                        return;
+                      e.preventDefault();
+                      const next =
+                        e.key === "Home"
+                          ? false
+                          : e.key === "End"
+                            ? true
+                            : !mode;
+                      const target = document.getElementById(tabId + next);
+                      target?.click();
+                      target?.focus();
+                    }}
                     onClick={() => {
                       linkMode(mode);
                       clear();
@@ -347,16 +374,20 @@ export function WorkspaceSettings({
                 ))}
               </div>
               <form
+                id={tabId}
+                role="tabpanel"
+                aria-labelledby={tabId + byLink}
                 className={s.invite}
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (byLink) void send({ kind: "link", role });
+                  if (byLink)
+                    void send({ kind: "link", role, onCreated: showLink });
                   else if (username.trim())
                     void send({ kind: "invite", value: username.trim(), role });
                 }}
               >
                 {byLink ? (
-                  <span className={s.linkLabel}>{t("invite.link")}</span>
+                  <p className={s.linkLabel}>{t("invite.info")}</p>
                 ) : (
                   <input
                     aria-label={t("space.user")}
@@ -377,17 +408,46 @@ export function WorkspaceSettings({
                 />
                 <button
                   className="primary"
+                  ref={generate}
                   disabled={busy || (!byLink && !username.trim())}
                 >
                   {t(byLink ? "invite.generate" : "space.send")}
                 </button>
-                <p>
-                  {byLink
-                    ? t("invite.info", { role: t(`space.${role}`) })
-                    : t("invite.named")}
-                </p>
+                {!byLink && <p>{t("invite.named")}</p>}
               </form>
               {!confirm && status}
+              <section>
+                <h2>
+                  {t("space.pending")} <span>{roster.pending.length}</span>
+                </h2>
+                {!roster.pending.length && <p>{t("space.empty")}</p>}
+                {roster.pending.map((m) => (
+                  <div key={m.id} className={s.row + " " + s.pending}>
+                    <span className={s.avatar}>
+                      {m.username ? <Mail /> : <Link2 />}
+                    </span>
+                    <strong>
+                      {m.username ?? t("invite.link")}
+                      {m.createdAt !== undefined && (
+                        <CreatedAt value={m.createdAt} />
+                      )}
+                    </strong>
+                    <span className={s.pill}>{t(`space.${m.role}`)}</span>
+                    <CopyInvite
+                      url={invitationURL(m)}
+                      onCopy={onCopy}
+                      disabled={busy}
+                    />
+                    <button
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => send({ kind: "revoke", value: m.id })}
+                    >
+                      {t("space.revoke")}
+                    </button>
+                  </div>
+                ))}
+              </section>
               <section>
                 <h2>
                   {t("space.members")} <span>{roster.members.length}</span>
@@ -425,37 +485,32 @@ export function WorkspaceSettings({
                 ))}
                 {!canLeave && <p>{t("space.last")}</p>}
               </section>
-              <section>
-                <h2>
-                  {t("space.pending")} <span>{roster.pending.length}</span>
-                </h2>
-                {!roster.pending.length && <p>{t("space.empty")}</p>}
-                {roster.pending.map((m) => (
-                  <div key={m.id} className={s.row + " " + s.pending}>
-                    <span className={s.avatar}>
-                      {m.username ? <Mail /> : <Link2 />}
-                    </span>
-                    <strong>
-                      {m.username ?? t("invite.link") + " " + m.number}
-                    </strong>
-                    <span className={s.pill}>{t(`space.${m.role}`)}</span>
-                    <CopyInvite
-                      url={invitationURL(m)}
-                      onCopy={onCopy}
-                      disabled={busy}
-                    />
-                    <button
-                      className="outline"
-                      disabled={busy}
-                      onClick={() => send({ kind: "revoke", value: m.id })}
-                    >
-                      {t("space.revoke")}
-                    </button>
-                  </div>
-                ))}
-              </section>
             </>
           )
+        )}
+        {created && (
+          <Modal
+            title={t("invite.link")}
+            onClose={() => {
+              showLink(undefined);
+              requestAnimationFrame(() => generate.current?.focus());
+            }}
+          >
+            <p className={s.share}>
+              {t("invite.share", {
+                name: title,
+                role: t(`space.${created.role}`),
+              })}
+            </p>
+            <div className={s.linkBox}>
+              <CopyInvite
+                expanded
+                url={invitationURL(created)}
+                onCopy={onCopy}
+                disabled={false}
+              />
+            </div>
+          </Modal>
         )}
         {confirm && (
           <Modal title={t(`space.${confirm.kind}`)} onClose={cancel}>
@@ -484,16 +539,49 @@ export function WorkspaceSettings({
   );
 }
 
+function CreatedAt({ value }: { value: number }) {
+  const t = useText();
+  const intl = useIntl();
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+  const minutes = Math.floor((now - value) / 60000);
+  const when =
+    minutes < 1
+      ? t("invite.now")
+      : minutes < 60
+        ? intl.formatRelativeTime(-minutes, "minute")
+        : minutes < 1440
+          ? intl.formatRelativeTime(-Math.floor(minutes / 60), "hour")
+          : intl.formatRelativeTime(-Math.floor(minutes / 1440), "day");
+  return (
+    <time
+      dateTime={new Date(value).toISOString()}
+      title={intl.formatDate(value, {
+        dateStyle: "medium",
+        timeStyle: "medium",
+      })}
+    >
+      {t("invite.created", { when })}
+    </time>
+  );
+}
+
 function CopyInvite({
+  expanded,
   url,
   onCopy,
   disabled,
 }: {
+  expanded?: boolean;
   url: string;
   onCopy: Props["onCopy"];
   disabled: boolean;
 }) {
   const t = useText();
+  const field = useRef<HTMLInputElement>(null);
   const [state, set] = useState<"idle" | "copying" | "done" | "manual">("idle");
   useEffect(() => {
     if (state !== "done") return;
@@ -502,8 +590,17 @@ function CopyInvite({
   }, [state]);
   return (
     <>
+      {expanded && (
+        <input
+          ref={field}
+          readOnly
+          aria-label={t("invite.link")}
+          value={url}
+          onFocus={(e) => e.target.select()}
+        />
+      )}
       <button
-        className={s.copy}
+        className={expanded ? "primary" : s.copy}
         disabled={disabled || state === "copying"}
         onClick={async () => {
           set("copying");
@@ -512,6 +609,8 @@ function CopyInvite({
             set("done");
           } catch {
             set("manual");
+            field.current?.focus();
+            field.current?.select();
           }
         }}
       >
@@ -520,7 +619,10 @@ function CopyInvite({
           {t(state === "done" ? "invite.copied" : "invite.copy")}
         </span>
       </button>
-      {state === "manual" && (
+      {expanded && state === "manual" && (
+        <p role="status">{t("invite.manual")}</p>
+      )}
+      {!expanded && state === "manual" && (
         <label className={s.manual}>
           {t("invite.manual")}
           <input

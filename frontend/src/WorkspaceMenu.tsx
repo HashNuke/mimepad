@@ -37,7 +37,7 @@ export type Request =
       value: string;
     }
   | { kind: "role" | "invite"; value: string; role: Role }
-  | { kind: "link"; role: Role }
+  | { kind: "link"; role: Role; onCreated: (id: string) => void }
   | { kind: "leave" }
   | { kind: "general"; name: string; slug: string };
 export type Failure =

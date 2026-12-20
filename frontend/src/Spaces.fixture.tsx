@@ -5,7 +5,7 @@ import {
   type Section,
 } from "./WorkspaceSettings";
 import { docs } from "./fixtures";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Workspace, type Demo } from "./Workspace.fixture";
 import {
   WorkspaceMenu,
@@ -61,6 +61,7 @@ export type Scenario = {
   initial?: SaveState;
   noInvites?: boolean;
   copyBlocked?: boolean;
+  initialInviteMethod?: "username" | "link";
   theme?: Demo["theme"];
   pane?: Demo["pane"];
 };
@@ -73,6 +74,7 @@ export function Spaces({
   initial,
   noInvites,
   copyBlocked,
+  initialInviteMethod,
   theme,
   pane = "nav",
 }: Scenario) {
@@ -95,7 +97,6 @@ export function Spaces({
         ...inbox.map((i) => i.name.toLowerCase().replace(" ", "-")),
       ]),
   );
-  const linkNumber = useRef(0);
   const current = all.find((w) => w.id === active)!;
   const [requests, respond] = useState(noInvites ? [] : inbox);
   const [groups, save] = useState<
@@ -204,18 +205,16 @@ export function Spaces({
           claimed.add(action.slug);
           amend({ slug: action.slug, name: action.name });
           break;
-        case "link":
-          members({
-            pending: [
-              ...roster.pending,
-              {
-                id: crypto.randomUUID(),
-                role: action.role,
-                number: ++linkNumber.current,
-              },
-            ],
-          });
+        case "link": {
+          const link = {
+            id: crypto.randomUUID(),
+            role: action.role,
+            createdAt: Date.now(),
+          };
+          members({ pending: [link, ...roster.pending] });
+          action.onCreated(link.id);
           break;
+        }
         case "invite":
           if (
             [...roster.members, ...roster.pending].some(
@@ -294,6 +293,7 @@ export function Spaces({
       <WorkspaceSettings
         current={current}
         initialSection={section}
+        initialInviteMethod={initialInviteMethod}
         onBack={() => navigate(undefined)}
         onCreate={() => {
           navigate(undefined);

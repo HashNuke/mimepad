@@ -113,12 +113,43 @@ export const ReturnToNotebook: Story = {
 };
 
 export const InviteLink: Story = {
+  args: { panel: "members", initialInviteMethod: "link" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.getByRole("tab", {
+        name: /^Invite by link$|^Invitar por enlace$/,
+        selected: true,
+      }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: /Create link|Crear enlace/ }),
+    ).toBeEnabled();
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(c.queryByText(/Link created|Enlace creado/)).toBeNull();
+    await expect(
+      c.queryByText(/^Invite link$|^Enlace de invitación$/),
+    ).toBeNull();
+  },
+};
+
+export const CreateInviteLink: Story = {
   args: { panel: "members" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(
-      c.getByRole("button", { name: /^Invite by link$|^Invitar por enlace$/ }),
-    );
+    const username = c.getByRole("tab", { selected: true });
+    await userEvent.type(c.getByRole("textbox"), "devon");
+    await userEvent.click(username);
+    await userEvent.keyboard("{ArrowRight}");
+    const link = c.getByRole("tab", {
+      name: /^Invite by link$|^Invitar por enlace$/,
+      selected: true,
+    });
+    await expect(link).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(c.getByRole("textbox")).toHaveValue("devon");
+    await userEvent.clear(c.getByRole("textbox"));
+    await userEvent.click(link);
     await userEvent.selectOptions(
       c.getByRole("combobox", { name: /^Role$|^Rol$/ }),
       "editor",
@@ -126,11 +157,42 @@ export const InviteLink: Story = {
     await userEvent.click(
       c.getByRole("button", { name: /Create link|Crear enlace/ }),
     );
-    await waitFor(() =>
-      expect(
-        c.getAllByRole("button", { name: /Copy link|Copiar enlace/ }),
-      ).toHaveLength(2),
+    const modal = within(
+      await c.findByRole("dialog", {
+        name: /^Invite link$|^Enlace de invitación$/,
+      }),
     );
+    await expect(
+      (modal.getByRole("textbox") as HTMLInputElement).value,
+    ).toContain("role=editor");
+    await expect(
+      modal.getByRole("button", { name: /Copy link|Copiar enlace/ }),
+    ).toBeVisible();
+    await expect(c.getByText(/Created just now|Creado ahora/)).toBeVisible();
+  },
+};
+
+export const PendingLink: Story = {
+  args: { panel: "members", copyBlocked: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("tab", { name: /Invite by link|Invitar por enlace/ }),
+    );
+    const create = c.getByRole("button", { name: /Create link|Crear enlace/ });
+    await userEvent.click(create);
+    const modal = within(await c.findByRole("dialog"));
+    await userEvent.click(
+      modal.getByRole("button", { name: /Copy link|Copiar enlace/ }),
+    );
+    await waitFor(() => expect(modal.getByRole("textbox")).toHaveFocus());
+    await userEvent.click(modal.getByRole("button", { name: /Close|Cerrar/ }));
+    await waitFor(() => expect(c.queryByRole("dialog")).toBeNull());
+    await waitFor(() => expect(create).toHaveFocus());
+    await expect(
+      c.getByText(/^Invite link$|^Enlace de invitación$/),
+    ).toBeVisible();
+    await expect(c.getByText(/Created just now|Creado ahora/)).toBeVisible();
   },
 };
 
