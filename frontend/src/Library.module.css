@@ -194,7 +194,8 @@
   outline: none;
 }
 .search:focus-within {
-  outline: 2px solid var(--accent);
+  border-color: var(--sub);
+  box-shadow: inset 0 0 0 1px var(--sub);
 }
 .search kbd {
   font: 12px "Inter Variable";
@@ -440,7 +441,8 @@
 }
 :global(.mp) .crumb .title:focus {
   text-overflow: clip;
-  outline: 2px solid var(--accent);
+  outline: none;
+  box-shadow: inset 0 -2px var(--sub);
 }
 @media (max-width: 780px) {
   :global(.mp) .crumb .title {

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
+import { expect, within, userEvent } from "storybook/test";
 import { SignIn } from "./SignIn";
 const meta = {
   title: "MimePad/Account/SignIn",
@@ -38,5 +38,18 @@ export const StableLayout: Story = {
     await expect(canvas.getByRole("alert")).toBeVisible();
     await expect(canvas.getByRole("button")).toBeEnabled();
     await expect(geometry()).toEqual(initial);
+  },
+};
+
+export const FieldFocus: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const input = c.getByRole("textbox");
+    await userEvent.click(input);
+    await expect(getComputedStyle(input).outlineStyle).toBe("none");
+    await userEvent.tab();
+    const password = canvasElement.querySelector("input[type=password]")!;
+    await expect(password).toHaveFocus();
+    await expect(getComputedStyle(password).boxShadow).not.toBe("none");
   },
 };

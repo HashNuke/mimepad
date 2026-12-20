@@ -65,7 +65,9 @@ export function Modal({
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
-    el.querySelector("[data-initial-focus]")?.setAttribute("autofocus", "");
+    const focusTarget =
+      el.querySelector("[data-initial-focus]") ?? el.querySelector("h2");
+    focusTarget?.setAttribute("autofocus", "");
     el.showModal();
     return () => el.close();
   }, []);
@@ -79,7 +81,7 @@ export function Modal({
       }}
     >
       <div className="row">
-        <h2>{title}</h2>
+        <h2 tabIndex={-1}>{title}</h2>
         <IconButton label={t("shared.close")} onClick={onClose}>
           <X />
         </IconButton>
