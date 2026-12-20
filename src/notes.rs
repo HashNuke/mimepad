@@ -1,4 +1,5 @@
 use crate::storage::Session;
+#[cfg(test)]
 use crate::storage::bind;
 use anyhow::{Result, ensure};
 
@@ -162,22 +163,16 @@ impl Repository {
         // Only a brand-new local database can offer the seed notebook for setup.
         // An empty username is outside the set accepted by every sign-in and creation flow.
         if reserve_legacy_identity
-            || (version != 0
-                && tx.exists("SELECT 1 FROM users WHERE id=1 AND username=''", [])?
-                && Self::seed_has_data(&tx)?)
+            || (version != 0 && crate::accounts::owner_state(&tx)?.0 && Self::seed_has_data(&tx)?)
         {
-            tx.execute("UPDATE users SET username='owner' WHERE id=1 AND username='' AND password_hash IS NULL", [])?;
+            crate::accounts::seed_name(&tx, true)?;
         } else if version == 0 {
-            tx.execute(
-                "UPDATE users SET username='' WHERE id=1 AND password_hash IS NULL",
-                [],
-            )?;
+            crate::accounts::seed_name(&tx, false)?;
         }
-        if tx.execute("DELETE FROM pending_image_index", [])? != 0 {
+        if tx.orm(async { laravel::db::table("pending_image_index").delete().await })? != 0 {
             let mut first = i64::MIN;
             loop {
-                let rows=tx.all::<(i64,i64,String)>(
-                    "SELECT workspace_id,id,content FROM notes WHERE id>=?1 AND instr(content,'/api/')>0 ORDER BY id LIMIT 32",bind![first])?;
+                let rows = Self::index_batch(&tx, first)?;
                 let done = rows.len() < 32 || rows.last().is_some_and(|row| row.1 == i64::MAX);
                 for (workspace, id, body) in rows {
                     crate::images::note_refs(&tx, workspace, id, &body, &repo.origin, None)?;
@@ -190,6 +185,21 @@ impl Repository {
         }
         tx.commit()?;
         Ok((repo, app))
+    }
+
+    // One-time repair also covers trashed notes whose active folder is NULL.
+    fn index_batch(db: &Session, first: i64) -> Result<Vec<(i64, i64, String)>> {
+        use laravel::db::{self, col, table};
+        Ok(db.orm(async {
+            table("notes")
+                .select(["workspace_id", "id", "content"])
+                .filter(col("id").ge(first))
+                .filter(db::raw!("instr(content,'/api/') > 0"))
+                .order_by("id")
+                .limit(32)
+                .get()
+                .await
+        })?)
     }
 
     pub fn workspace(&self, actor: i64, workspace_id: i64) -> Notebook {
@@ -559,5 +569,24 @@ async fn workspace_cutover_retries_and_preserves_deleted_ids() -> Result<()> {
         [],
     )?;
     assert!(Repository::open(dir.path(), &url).await.is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn attachment_backfill_projection_seeks_across_batches() -> Result<()> {
+    fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+        .await?
+        .0;
+    let db = repo.connect()?;
+    db.batch("INSERT INTO folders(workspace_id,name) VALUES(1,'sample');
+        WITH RECURSIVE seq(id) AS (VALUES(1) UNION ALL SELECT id+1 FROM seq WHERE id<33)
+        INSERT INTO notes(workspace_id,folder,title,content) SELECT 1,'sample','sample','/api/attachments/1' FROM seq;")?;
+    let first = Repository::index_batch(&db, i64::MIN)?;
+    assert_eq!(first.len(), 32);
+    let next = Repository::index_batch(&db, first[31].1 + 1)?;
+    assert_eq!(next.len(), 1);
+    assert_eq!(next[0].1, 33);
     Ok(())
 }

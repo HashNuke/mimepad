@@ -105,6 +105,22 @@ pub(crate) fn exists(db: &Session, name: &str) -> DbResult<bool> {
     })
 }
 
+pub(crate) fn seed_name(db: &Session, reserve: bool) -> DbResult<()> {
+    db.orm(async {
+        let owner =
+            Account::query().filter(Account::id.eq(1_i64) & Account::password_hash.is_null());
+        if reserve {
+            owner
+                .filter(Account::username.eq(""))
+                .update()
+                .username("owner")
+                .await
+        } else {
+            owner.update().username("").await
+        }
+    })?;
+    Ok(())
+}
 pub(crate) fn claim(db: &Session, name: &str, encoded: &str) -> DbResult<()> {
     db.orm(async {
         Account::query()
