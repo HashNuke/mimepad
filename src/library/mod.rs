@@ -95,7 +95,8 @@ impl Library {
         let tx = db.transaction()?;
         let store = Store {
             tx: &tx,
-            user: self.0.user_id,
+            actor: self.0.actor,
+            workspace: self.0.workspace_id,
         };
         let result = json!({"folders":store.folders()?,"documents":store.documents()?,"trash":store.trash()?});
         tx.commit()?;
@@ -106,7 +107,8 @@ impl Library {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let store = Store {
             tx: &tx,
-            user: self.0.user_id,
+            actor: self.0.actor,
+            workspace: self.0.workspace_id,
         };
         let mut result = json!({});
         match command {
@@ -182,7 +184,7 @@ impl Library {
                         .save(kind, id, revision, &content, &first_line(&content))?
                         .ok_or(Conflict)?;
                     if new != revision {
-                        crate::images::note_refs(&tx, store.user, id, &content)?;
+                        crate::images::note_refs(&tx, store.workspace, id, &content)?;
                     }
                     result = json!({"revision":new});
                 }

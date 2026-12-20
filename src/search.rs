@@ -44,8 +44,8 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
         validate_folder(name)?;
         ensure!(
             db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM folders WHERE name=? AND user_id=?)",
-                rusqlite::params![name, repo.user_id],
+                "SELECT EXISTS(SELECT 1 FROM folders WHERE name=? AND workspace_id=?)",
+                rusqlite::params![name, repo.workspace_id],
                 |r| r.get::<_, bool>(0)
             )?,
             "unknown folder"
@@ -62,9 +62,9 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let after = opts.after_context.or(opts.context).unwrap_or(default);
     let mut hits = Vec::new();
     let mut query = db.prepare(
-        "SELECT folder,id,content,title FROM notes WHERE user_id=?2 AND trash_id IS NULL AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
+        "SELECT folder,id,content,title FROM notes WHERE workspace_id=?2 AND trash_id IS NULL AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
     )?;
-    let mut rows = query.query(rusqlite::params![folder_filter, repo.user_id])?;
+    let mut rows = query.query(rusqlite::params![folder_filter, repo.workspace_id])?;
     while let Some(row) = rows.next()? {
         let folder: String = row.get(0)?;
         let note_id: i64 = row.get(1)?;

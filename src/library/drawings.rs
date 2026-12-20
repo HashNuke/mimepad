@@ -82,7 +82,8 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
     let db = repo.connect()?;
     let store = Store {
         tx: &db,
-        user: repo.user_id,
+        actor: repo.actor,
+        workspace: repo.workspace_id,
     };
     let id = p.drawing_id;
     let (folder, title, revision, mut scene) = store.board(id)?;
@@ -166,7 +167,8 @@ pub fn search(repo: &Notebook, p: Search) -> Result<Value> {
     let db = repo.connect()?;
     let store = Store {
         tx: &db,
-        user: repo.user_id,
+        actor: repo.actor,
+        workspace: repo.workspace_id,
     };
     let term = p.query.trim().to_lowercase();
     let rows=store.board_titles()?.into_iter().filter(|(_,_,title)|title.to_lowercase().contains(&term)).map(|(id,folder,title)|json!({"drawing_id":id,"title":title,"folder":folder,"url":url(repo,id)})).collect::<Vec<_>>();
@@ -234,7 +236,7 @@ pub(super) fn write(
     let new = store
         .save(Kind::Drawing, id, revision, &body, "")?
         .ok_or(Conflict)?;
-    crate::images::drawing_refs(store.tx, store.user, id, &scene)?;
+    crate::images::drawing_refs(store.tx, store.workspace, id, &scene)?;
     Ok(json!({"drawing_id":id,"revision":new,"url":url(repo,id)}))
 }
 
@@ -245,7 +247,8 @@ pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let store = Store {
         tx: &tx,
-        user: repo.user_id,
+        actor: repo.actor,
+        workspace: repo.workspace_id,
     };
     store.folder(&p.folder, true)?;
     let id = store.create(Kind::Drawing, &p.folder, &p.title, false)?;
@@ -265,7 +268,8 @@ pub fn edit(repo: &Notebook, p: Edit) -> Result<Value> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let store = Store {
         tx: &tx,
-        user: repo.user_id,
+        actor: repo.actor,
+        workspace: repo.workspace_id,
     };
     let (_, _, revision, mut scene) = store.board(p.drawing_id)?;
     if revision != p.revision {

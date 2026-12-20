@@ -417,8 +417,10 @@ impl NotesServer {
             .extensions
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
-        let repo = self.repo.for_user(access.user_id);
+        let db = self.repo.clone();
+        let user = access.user_id;
         tokio::task::spawn_blocking(move || {
+            let repo = db.for_user(user).map_err(|_| "image unavailable")?;
             let (mime, bytes) =
                 crate::images::read(&repo, p.attachment_id).map_err(|_| "image unavailable")?;
             let mut result = CallToolResult::structured(crate::images::metadata(
@@ -480,8 +482,10 @@ impl NotesServer {
             .extensions
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
-        let repo = self.repo.for_user(access.user_id);
+        let db = self.repo.clone();
+        let user = access.user_id;
         tokio::task::spawn_blocking(move || {
+            let repo = db.for_user(user)?;
             let mut value = action(&repo)?;
             let link = |v: &mut Value| {
                 if let Some(id) = v["note_id"].as_i64() {

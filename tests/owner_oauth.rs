@@ -220,8 +220,11 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         digest(&code)
     );
     assert_eq!(
-        db.query_row("SELECT count(*) FROM folders WHERE user_id=1", [], |r| r
-            .get::<_, i64>(0))?,
+        db.query_row(
+            "SELECT count(*) FROM folders WHERE workspace_id=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
         1
     );
     db.execute(
@@ -329,8 +332,11 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         "1\tpersisted\n"
     );
     assert_eq!(
-        db.query_row("SELECT count(*) FROM folders WHERE user_id=1", [], |r| r
-            .get::<_, i64>(0))?,
+        db.query_row(
+            "SELECT count(*) FROM folders WHERE workspace_id=1",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
         1
     );
     let tool_request = json!({"name":"list_threads","arguments":{"agent":"other"}});

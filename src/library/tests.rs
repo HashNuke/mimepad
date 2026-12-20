@@ -20,8 +20,8 @@ fn command(lib: &Library, value: Value) -> Result<Value> {
 #[tokio::test]
 async fn recover_folder_and_enforce_retention() -> Result<()> {
     let (_dir, repo) = fixture().await?;
-    let a = Library(repo.for_user(1));
-    let b = Library(repo.for_user(2));
+    let a = Library(repo.for_user(1)?);
+    let b = Library(repo.for_user(2)?);
     for lib in [&a, &b] {
         lib.0.create("work", Some("title"), "secret")?;
         command(
@@ -65,8 +65,8 @@ async fn recover_folder_and_enforce_retention() -> Result<()> {
 async fn attachments_follow_owner_and_document_references() -> Result<()> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let (_dir, repo) = fixture().await?;
-    let a = Library(repo.for_user(1));
-    let b = Library(repo.for_user(2));
+    let a = Library(repo.for_user(1)?);
+    let b = Library(repo.for_user(2)?);
     let bytes=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")?;
     let image = crate::images::upload(&a.0, bytes, None)?;
     assert_eq!(image["attachment_id"], 1);
@@ -127,8 +127,8 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
 async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()> {
     use super::drawings::*;
     let (_dir, repo) = fixture().await?;
-    let a = Library(repo.for_user(1));
-    repo.for_user(2).create("work", None, "private")?;
+    let a = Library(repo.for_user(1)?);
+    repo.for_user(2)?.create("work", None, "private")?;
     a.0.create("work", None, "own")?;
     let new = |note| {
         serde_json::from_value(json!({"folder":"work","title":"Flow","scene":{"elements":[
@@ -176,8 +176,8 @@ async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()>
 async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal() -> Result<()> {
     use super::drawings::*;
     let (_dir, repo) = fixture().await?;
-    let owner = Library(repo.for_user(1));
-    repo.for_user(2)
+    let owner = Library(repo.for_user(1)?);
+    repo.for_user(2)?
         .create("private", None, "another user's note")?;
     let folder = "Owner's 100%_notes";
     let note = owner
@@ -213,5 +213,33 @@ async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal()
     let hidden = get()?;
     assert_eq!(hidden["elements"][0]["unavailable"], true);
     assert!(hidden["elements"][0]["text"].is_null());
+    Ok(())
+}
+
+#[tokio::test]
+async fn account_settings_follow_the_actor() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let db = repo.connect()?;
+    db.execute(
+        "INSERT INTO workspaces(name,slug) VALUES('Team','team')",
+        [],
+    )?;
+    db.execute("INSERT INTO users(username) VALUES('bob'),('carol')", [])?;
+    let bob = Library(repo.for_user(3)?);
+    assert_eq!(bob.0.workspace_id, 4);
+    command(&bob, json!({"op":"timeZone","zone":"Asia/Kolkata"}))?;
+    assert_eq!(
+        db.query_row(
+            "SELECT username FROM users WHERE time_zone='Asia/Kolkata'",
+            [],
+            |r| r.get::<_, String>(0)
+        )?,
+        "bob"
+    );
+    assert!(db.query_row(
+        "SELECT time_zone IS NULL FROM users WHERE username='carol'",
+        [],
+        |r| r.get::<_, bool>(0)
+    )?);
     Ok(())
 }

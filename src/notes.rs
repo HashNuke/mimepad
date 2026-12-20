@@ -17,7 +17,8 @@ pub struct Repository {
 // Only an explicitly scoped notebook can run note and folder operations.
 pub struct Notebook {
     db: Repository,
-    pub(crate) user_id: i64,
+    pub(crate) actor: i64,
+    pub(crate) workspace_id: i64,
 }
 
 pub fn default_directory(home: &Path) -> Result<PathBuf> {
@@ -81,7 +82,7 @@ impl Repository {
             tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                matches!(version, 7..=9) && app == 1296649537,
+                matches!(version, 7..=10) && app == 1296649537,
                 "unrecognized MimePad database version"
             );
         }
@@ -91,16 +92,24 @@ impl Repository {
                 [], |r|r.get(0)
             )?;
             ensure!(baseline == 1, "missing migration history");
+            let workspaces: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM migrations WHERE migration='2026_12_20_000002_workspaces')",
+                [], |r|r.get(0)
+            )?;
+            ensure!(
+                workspaces == (version == 10),
+                "inconsistent workspace migration history"
+            );
             let migrated:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM migrations WHERE migration='2026_12_19_000002_notebook')",[],|r|r.get(0))?;
             ensure!(
-                migrated == (version == 9),
+                migrated == (version >= 9),
                 "inconsistent notebook migration history"
             );
         }
         tx.commit()?;
         let app = crate::app::boot(&repo.path, resource).await?;
         ensure!(
-            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 9,
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 10,
             "incomplete migrations"
         );
         ensure!(
@@ -110,11 +119,17 @@ impl Repository {
         Ok((repo, app))
     }
 
-    pub fn for_user(&self, user_id: i64) -> Notebook {
-        Notebook {
+    pub fn for_user(&self, user_id: i64) -> Result<Notebook> {
+        let workspace_id = self.connect()?.query_row(
+            "SELECT id FROM workspaces WHERE personal_owner=?",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        Ok(Notebook {
             db: self.clone(),
-            user_id,
-        }
+            actor: user_id,
+            workspace_id,
+        })
     }
 
     pub fn connect(&self) -> Result<Connection> {
@@ -140,8 +155,8 @@ impl Notebook {
     pub fn create_folder(&self, folder: &str) -> Result<Value> {
         validate_folder(folder)?;
         let inserted = self.connect()?.execute(
-            "INSERT INTO folders(user_id,name) VALUES(?,?) ON CONFLICT(user_id,name) DO NOTHING",
-            params![self.user_id, folder],
+            "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING",
+            params![self.workspace_id, folder],
         )?;
         ensure!(inserted == 1, "already_exists: {folder}");
         Ok(json!({"folder": folder}))
@@ -150,10 +165,10 @@ impl Notebook {
     pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
         let db = self.connect()?;
         let mut query = db.prepare(
-            "SELECT name FROM folders WHERE user_id=?2 AND instr(name,?1)=1 ORDER BY name",
+            "SELECT name FROM folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",
         )?;
         Ok(query
-            .query_map(params![prefix, self.user_id], |row| row.get(0))?
+            .query_map(params![prefix, self.workspace_id], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
 
@@ -162,8 +177,8 @@ impl Notebook {
         let (folder, source, title, created_at, updated_at) = self
             .connect()?
             .query_row(
-                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND user_id=? AND trash_id IS NULL",
-                [note_id,self.user_id],
+                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL",
+                [note_id,self.workspace_id],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -198,15 +213,20 @@ impl Notebook {
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
-            "INSERT OR IGNORE INTO folders(user_id,name) VALUES(?,?)",
-            params![self.user_id, folder],
+            "INSERT OR IGNORE INTO folders(workspace_id,name) VALUES(?,?)",
+            params![self.workspace_id, folder],
         )?;
         let note_id: i64 = tx.query_row(
-            "INSERT INTO notes(user_id,folder,title,content) VALUES(?,?,?,?) RETURNING id",
-            params![self.user_id, folder, title.unwrap_or("Untitled"), content],
+            "INSERT INTO notes(workspace_id,folder,title,content) VALUES(?,?,?,?) RETURNING id",
+            params![
+                self.workspace_id,
+                folder,
+                title.unwrap_or("Untitled"),
+                content
+            ],
             |r| r.get(0),
         )?;
-        crate::images::note_refs(&tx, self.user_id, note_id, content)?;
+        crate::images::note_refs(&tx, self.workspace_id, note_id, content)?;
         tx.commit()?;
         Ok(json!({"folder":folder,"note_id":note_id}))
     }
@@ -217,8 +237,8 @@ impl Notebook {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source: String = tx
             .query_row(
-                "SELECT content FROM notes WHERE id=? AND user_id=? AND trash_id IS NULL",
-                [note_id, self.user_id],
+                "SELECT content FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL",
+                [note_id, self.workspace_id],
                 |r| r.get(0),
             )
             .optional()?
@@ -227,11 +247,11 @@ impl Notebook {
         tx.execute(
             "UPDATE notes SET content=?1, revision=revision+1, title=CASE WHEN auto_title THEN ?4 ELSE title END,
              updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
-             WHERE id=?2 AND user_id=?3 AND trash_id IS NULL AND content<>?1",
-            params![updated, note_id, self.user_id,crate::library::first_line(&updated)],
+             WHERE id=?2 AND workspace_id=?3 AND trash_id IS NULL AND content<>?1",
+            params![updated, note_id, self.workspace_id,crate::library::first_line(&updated)],
         )?;
         if source != updated {
-            crate::images::note_refs(&tx, self.user_id, note_id, &updated)?;
+            crate::images::note_refs(&tx, self.workspace_id, note_id, &updated)?;
         }
         tx.commit()?;
         Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
@@ -253,7 +273,7 @@ mod tests {
             let db = repo.connect()?;
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                9
+                10
             );
             db.prepare("SELECT scene, revision, trash_id FROM drawings")?;
             db.prepare("SELECT revision,auto_title,starred,trash_id FROM notes")?;
@@ -280,8 +300,8 @@ mod tests {
         db.execute_batch("DROP TABLE attachments; INSERT INTO users(username) VALUES('alice');
          INSERT INTO folders VALUES(2,'shared'); INSERT INTO notes VALUES(77,2,'shared','title','body',11,22)")?;
         let repo = Repository::open(dir.path(), &url).await?.0;
-        assert!(repo.for_user(1).read(77, 1, 1).is_err());
-        let note = repo.for_user(2).read(77, 1, 1)?;
+        assert!(repo.for_user(1)?.read(77, 1, 1).is_err());
+        let note = repo.for_user(2)?.read(77, 1, 1)?;
         assert_eq!(note["content"], "1\tbody\n");
         assert_eq!(note["updatedAt"], 22);
         Ok(())
@@ -295,7 +315,7 @@ mod tests {
         let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
             .await?
             .0;
-        let owner = repo.for_user(1);
+        let owner = repo.for_user(1)?;
         let id = owner.create("work", None, "before")?["note_id"]
             .as_i64()
             .unwrap();
@@ -352,7 +372,7 @@ mod tests {
             }
             db.pragma_update(None, "user_version", version)?;
             let database = Repository::open(dir.path(), &url).await?.0;
-            let owner = database.for_user(1);
+            let owner = database.for_user(1)?;
             assert_eq!(owner.folders("")?, ["empty", "work"]);
             let note = owner.read(42, 1, 1)?;
             assert_eq!(note["content"], "1\tsecret\n");
@@ -372,7 +392,7 @@ mod tests {
             );
             assert_eq!(db.query_row("SELECT count(*) FROM oauth_tokens WHERE grant_id=3 AND hash IN ('access-hash','refresh-hash')",[],|r|r.get::<_,i64>(0))?,2);
             crate::password::save(&database, "alice", "test-hash", true)?;
-            let alice = database.for_user(2);
+            let alice = database.for_user(2)?;
             assert!(alice.folders("")?.is_empty());
             assert!(alice.read(42, 1, 1).is_err());
             assert!(
@@ -395,7 +415,7 @@ mod tests {
                 Repository::open(dir.path(), &url)
                     .await?
                     .0
-                    .for_user(1)
+                    .for_user(1)?
                     .read(42, 1, 1)?,
                 note
             );
@@ -441,7 +461,7 @@ mod tests {
             Repository::open(dir.path(), &url)
                 .await?
                 .0
-                .for_user(1)
+                .for_user(1)?
                 .folders("")?,
             ["old"]
         );
@@ -456,7 +476,7 @@ mod tests {
         let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
             .await?
             .0
-            .for_user(1);
+            .for_user(1)?;
         let id = repo.create("work", None, "first")?["note_id"]
             .as_i64()
             .unwrap();
@@ -481,10 +501,79 @@ mod tests {
             Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
                 .await?
                 .0
-                .for_user(1)
+                .for_user(1)?
                 .read(id, 1, 1)?,
             edited
         );
         Ok(())
     }
+}
+
+#[tokio::test]
+async fn personal_workspace_provisioning() -> Result<()> {
+    fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let url = url::Url::parse("https://example.com/mcp")?;
+    let repo = Repository::open(dir.path(), &url).await?.0;
+    let db = repo.connect()?;
+    db.execute("INSERT INTO users(username) VALUES('alice')", [])?;
+    assert_eq!(db.query_row("SELECT count(*) FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.user_id=w.personal_owner WHERE role='admin' AND name='Personal'",[],|r|r.get::<_,i64>(0))?,2);
+    assert_eq!(
+        db.query_row(
+            "SELECT slug FROM workspaces WHERE personal_owner=2",
+            [],
+            |r| r.get::<_, String>(0)
+        )?,
+        "personal-2"
+    );
+    db.execute(
+        "UPDATE workspaces SET slug='alice' WHERE personal_owner=2",
+        [],
+    )?;
+    for sql in [
+        "INSERT INTO memberships VALUES(2,1,'viewer')",
+        "DELETE FROM memberships WHERE workspace_id=2",
+        "UPDATE memberships SET role='viewer' WHERE workspace_id=2",
+        "UPDATE workspaces SET personal_owner=NULL WHERE id=2",
+        "UPDATE workspaces SET slug='personal-2' WHERE id=1",
+    ] {
+        assert!(db.execute(sql, []).is_err(), "{sql}");
+    }
+    drop(db);
+    Repository::open(dir.path(), &url).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_cutover_retries_and_preserves_deleted_ids() -> Result<()> {
+    fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let url = url::Url::parse("https://example.com/mcp")?;
+    let db = Connection::open(dir.path().join("mimepad.sqlite3"))?;
+    db.execute_batch(include_str!("schema.sql"))?;
+    db.execute_batch("CREATE TABLE workspaces(blocker TEXT)")?;
+    assert!(Repository::open(dir.path(), &url).await.is_err());
+    assert_eq!(
+        db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
+        9
+    );
+    db.execute_batch("DROP TABLE workspaces;
+        INSERT INTO users(username) VALUES('alice');
+        INSERT INTO folders(user_id,name) VALUES(2,'notes'),(2,'empty');
+        INSERT INTO notes(id,user_id,folder,title,content) VALUES(81,2,'notes','old','gone');
+        DELETE FROM notes WHERE id=81;
+        INSERT INTO drawings(id,user_id,folder,title,scene,revision,starred) VALUES(11,2,'notes','board','{}',4,1);
+        INSERT INTO attachments(user_id,digest,mime_type,bytes) VALUES(2,X'00','image/png',X'12');
+        INSERT INTO drawing_attachments VALUES(2,11,'a',1);")?;
+    let repo = Repository::open(dir.path(), &url).await?.0;
+    let alice = repo.for_user(2)?;
+    assert_eq!(alice.folders("")?, ["empty", "notes"]);
+    assert_eq!(alice.create("notes", None, "new")?["note_id"], 82);
+    assert_eq!(db.query_row("SELECT revision FROM drawings JOIN drawing_attachments a ON a.drawing_id=drawings.id AND a.workspace_id=drawings.workspace_id WHERE starred AND a.workspace_id=2",[],|r|r.get::<_,i64>(0))?,4);
+    db.execute(
+        "DELETE FROM migrations WHERE migration='2026_12_20_000002_workspaces'",
+        [],
+    )?;
+    assert!(Repository::open(dir.path(), &url).await.is_err());
+    Ok(())
 }

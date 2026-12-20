@@ -162,7 +162,7 @@ async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {
 use crate::library::{Command, Conflict, Library};
 async fn library(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
     let user = web.user(&h).await?.0;
-    let service = Library(web.sessions.repo.for_user(user));
+    let service = Library(blocking(move || web.sessions.repo.for_user(user)).await?);
     blocking(move || service.snapshot()).await.map(Json)
 }
 async fn change(
@@ -171,7 +171,7 @@ async fn change(
     Json(command): Json<Command>,
 ) -> Http<Json<serde_json::Value>> {
     let user = web.user(&h).await?.0;
-    let service = Library(web.sessions.repo.for_user(user));
+    let service = Library(blocking(move || web.sessions.repo.for_user(user)).await?);
     tokio::task::spawn_blocking(move || service.execute(command))
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
@@ -191,7 +191,7 @@ async fn upload(
     mut data: axum::extract::Multipart,
 ) -> Http<Json<serde_json::Value>> {
     let user = web.user(&h).await?.0;
-    let repo = web.sessions.repo.for_user(user);
+    let repo = blocking(move || web.sessions.repo.for_user(user)).await?;
     let field = data
         .next_field()
         .await
@@ -216,7 +216,7 @@ async fn image(
     axum::extract::Path(id): axum::extract::Path<i64>,
 ) -> Http<Response> {
     let user = web.user(&h).await?.0;
-    let repo = web.sessions.repo.for_user(user);
+    let repo = blocking(move || web.sessions.repo.for_user(user)).await?;
     let (mime, bytes) = blocking(move || crate::images::read(&repo, id))
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
