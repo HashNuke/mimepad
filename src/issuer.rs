@@ -1,7 +1,7 @@
 use crate::storage::Session;
-use crate::storage::bind;
 mod approval;
 mod logo;
+mod repository;
 use crate::{auth::endpoint, notes::Repository};
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -180,14 +180,7 @@ impl Issuer {
         let resource = &self.resource;
         let client = self.metadata_url.as_deref();
         let digest = hash(token);
-        db::query!(
-            "SELECT g.scope,g.user_id,g.connection_id FROM oauth_tokens t
-                 JOIN oauth_grants g ON g.id=t.grant_id
-                 WHERE t.hash={digest} AND t.kind='access' AND t.expires>unixepoch()
-                   AND g.resource={resource} AND ({client} IS NULL OR g.client={client})"
-        )
-        .select_one_as()
-        .await
+        repository::accepts(&digest, resource, client).await
     }
 }
 
@@ -512,7 +505,7 @@ struct Exchange {
 
 fn exchange(db: &mut Session, form: Exchange, resource: &str) -> Result<Option<Value>> {
     let tx = db.write()?;
-    let grant = if form.grant_type == "authorization_code" {
+    let (grant, scope) = if form.grant_type == "authorization_code" {
         let (Some(code), Some(redirect), Some(verifier)) =
             (form.code, form.redirect_uri, form.code_verifier)
         else {
@@ -525,71 +518,55 @@ fn exchange(db: &mut Session, form: Exchange, resource: &str) -> Result<Option<V
         {
             return Ok(None);
         }
-        let record: Option<(i64, bool)> = tx.optional(
-            "SELECT id,exchanged FROM oauth_grants
-             WHERE code_hash=? AND client=? AND resource=? AND redirect=?
-               AND challenge=? AND code_exp>unixepoch()",
-            bind![
-                hash(&code),
-                form.client_id,
-                resource,
-                redirect,
-                hash(&verifier)
-            ],
-        )?;
-        let Some((id, used)) = record else {
+        let Some((id, used, scope)) = repository::code(
+            &tx,
+            &hash(&code),
+            &form.client_id,
+            resource,
+            &redirect,
+            &hash(&verifier),
+        )?
+        else {
             return Ok(None);
         };
         if used {
-            tx.execute("DELETE FROM oauth_grants WHERE id=?", bind![id])?;
+            repository::revoke_grant(&tx, id)?;
             tx.commit()?;
             return Ok(None);
         }
-        tx.execute("UPDATE oauth_grants SET exchanged=1 WHERE id=?", bind![id])?;
-        id
+        repository::consume_code(&tx, id)?;
+        (id, scope)
     } else {
         let Some(token) = form.refresh_token else {
             return Ok(None);
         };
         let digest = hash(&token);
-        let record: Option<(i64, bool)> = tx.optional(
-            "SELECT g.id,t.used FROM oauth_tokens t
-             JOIN oauth_grants g ON g.id=t.grant_id
-             WHERE t.hash=? AND t.kind='refresh' AND t.expires>unixepoch()
-               AND g.client=? AND g.resource=?",
-            bind![digest, form.client_id, resource],
-        )?;
-        let Some((id, used)) = record else {
+        let Some((id, used, scope)) = repository::refresh(&tx, &digest, &form.client_id, resource)?
+        else {
             return Ok(None);
         };
         if used {
-            tx.execute("DELETE FROM oauth_grants WHERE id=?", bind![id])?;
+            repository::revoke_grant(&tx, id)?;
             tx.commit()?;
             return Ok(None);
         }
-        tx.execute("UPDATE oauth_tokens SET used=1 WHERE hash=?", bind![digest])?;
-        id
+        repository::consume_refresh(&tx, &digest)?;
+        (id, scope)
     };
-    tx.execute(
-        "DELETE FROM oauth_tokens WHERE grant_id=? AND expires<=unixepoch()",
-        bind![grant],
-    )?;
-    let scope: String = tx.one("SELECT scope FROM oauth_grants WHERE id=?", bind![grant])?;
     // Legacy mixed grants retain only notebook access. Never promote other grants.
     if !scope.split_ascii_whitespace().any(|s| s == "notes") {
         return Ok(None);
     }
     let access = secret()?;
     let refresh = secret()?;
-    for (token, kind, ttl) in [
-        (&access, "access", ACCESS_LIFETIME),
-        (&refresh, "refresh", REFRESH_LIFETIME),
-    ] {
-        tx.execute(
-            "INSERT INTO oauth_tokens(hash,grant_id,kind,expires) VALUES(?,?,?,unixepoch()+?)",
-            bind![hash(token), grant, kind, ttl],
-        )?;
-    }
+    repository::rotate(
+        &tx,
+        grant,
+        [
+            (hash(&access), "access", ACCESS_LIFETIME),
+            (hash(&refresh), "refresh", REFRESH_LIFETIME),
+        ],
+    )?;
     tx.commit()?;
     Ok(Some(
         json!({"access_token":access,"refresh_token":refresh,"token_type":"Bearer","expires_in":ACCESS_LIFETIME,"scope":"notes"}),
@@ -643,11 +620,7 @@ async fn revoke(State(s): State<Issuer>, Form(form): Form<Revocation>) -> Respon
     let resource = s.resource.clone();
     let removed = s
         .database(move |db| {
-            db.execute(
-                "DELETE FROM oauth_grants WHERE client=? AND resource=?
-             AND id IN (SELECT grant_id FROM oauth_tokens WHERE hash=?)",
-                bind![form.client_id, resource, hash(&form.token)],
-            )?;
+            repository::revoke_token(db, &form.client_id, &resource, &hash(&form.token))?;
             Ok(())
         })
         .await;
@@ -680,4 +653,26 @@ mod tests {
             assert!(public_address(addr.parse().unwrap()), "{addr}");
         }
     }
+}
+
+#[tokio::test]
+async fn expired_grants_keep_only_live_token_relationships() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &Url::parse("https://example.com/mcp")?)
+        .await?
+        .0;
+    let db = repo.connect()?;
+    db.batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp)
+        VALUES(1,'client','resource','redirect','s256','old',0),(1,'client','resource','redirect','s256','live',0);
+        INSERT INTO oauth_tokens VALUES('past',1,'refresh',0,0),('present',2,'refresh',unixepoch()+500,0);")?;
+    repository::expire_grants(&db)?;
+    assert!(!db.exists("SELECT 1 FROM oauth_grants WHERE id=1", [])?);
+    assert!(db.exists("SELECT 1 FROM oauth_grants WHERE id=2", [])?);
+    let (refresh, queries) =
+        crate::storage::count_queries(|| repository::refresh(&db, "present", "client", "resource"));
+    assert_eq!(refresh?.map(|r| r.0), Some(2));
+    assert_eq!(queries, 1);
+    assert!(repository::refresh(&db, "present", "client", "other")?.is_none());
+    Ok(())
 }

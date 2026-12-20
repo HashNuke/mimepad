@@ -34,18 +34,7 @@ impl Reviews {
     }
 }
 
-pub(super) fn workspaces(db: &Session, user: i64) -> Result<Vec<Value>> {
-    let rows=db.all::<(i64,String,String,String)>("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,m.role,
-      (SELECT json_group_array(json_object('id',identity,'name',name) ORDER BY name,identity) FROM folders WHERE workspace_id=w.id)
-      FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
-      WHERE m.user_id=? ORDER BY w.personal_owner IS NULL,w.name,w.id",bind![user])?;
-    let mut result = vec![];
-    for (id, name, role, folders) in rows {
-        let folders: Value = serde_json::from_str(&folders)?;
-        result.push(json!({"id":id,"name":name,"role":role,"folders":folders}));
-    }
-    Ok(result)
-}
+pub(super) use super::repository::workspaces;
 pub(super) enum Outcome {
     Granted(String),
     Changed(Box<Review>, Vec<Value>),
@@ -84,14 +73,19 @@ pub(super) fn issue(
     };
     let code = secret()?;
     let q = r.request;
-    tx.execute(
-        "DELETE FROM oauth_grants WHERE code_exp<=unixepoch() AND NOT EXISTS(
-        SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch())",
-        [],
+    repository::expire_grants(&tx)?;
+    let grant = repository::issue(
+        &tx,
+        r.user,
+        &q,
+        &hash(&code),
+        if selection.is_some() {
+            "selected"
+        } else {
+            "all"
+        },
+        logo,
     )?;
-    let grant:i64=tx.one("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,scope,code_exp,access_mode,logo)
-        VALUES(?,?,?,?,?,?,'notes',unixepoch()+300,?,?) RETURNING id", bind![r.user,q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),if selection.is_some(){"selected"}else{"all"},logo])?;
-
     if let Some(selected) = selection {
         for (key, folders) in selected {
             let Ok(id) = key.parse::<i64>() else {
@@ -104,10 +98,7 @@ pub(super) fn issue(
                 return Ok(Outcome::Invalid);
             };
             let all = folders == "all";
-            tx.execute(
-                "INSERT INTO grant_workspaces(grant_id,workspace_id,all_folders) VALUES(?,?,?)",
-                bind![grant, id, all],
-            )?;
+            repository::grant_workspace(&tx, grant, id, all)?;
             if all {
                 continue;
             }
@@ -120,6 +111,7 @@ pub(super) fn issue(
                 .iter()
                 .filter_map(|f| f["id"].as_str())
                 .collect::<HashSet<_>>();
+            let mut selected_ids = Vec::new();
             for item in ids {
                 let Some(identity) = item.as_str() else {
                     return Ok(Outcome::Invalid);
@@ -127,11 +119,9 @@ pub(super) fn issue(
                 if !available.remove(identity) {
                     return Ok(Outcome::Invalid);
                 }
-                tx.execute(
-                    "INSERT INTO grant_folders(grant_id,workspace_id,identity) VALUES(?,?,?)",
-                    bind![grant, id, identity],
-                )?;
+                selected_ids.push(identity);
             }
+            repository::grant_folders(&tx, grant, id, &selected_ids)?;
         }
     }
     tx.commit()?;
