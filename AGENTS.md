@@ -71,6 +71,13 @@ Protect the HTTP MCP endpoint using OAuth and RFC 9728 resource discovery. Built
 
 Use Controller–Service–Repository for backend features. HTTP controllers and MCP handlers authenticate callers, decode transport inputs and map responses. Share application services across transports for validation, authorization, business rules and transaction boundaries. Keep SQL, persistence and owner-scoped queries in repositories. Test each boundary and exercise the complete flow with disposable SQLite databases.
 
+### Shared application actions
+
+- Keep web controllers and MCP handlers thin. Authenticate and decode transport inputs, call the same application service for the same action, then translate the result. Never call one transport from the other or duplicate its workflow.
+- Put authorization, business rules and the transaction boundary in the application service. For example, a Markdown patch and a full browser save must share the revision check, write and attachment reconciliation in one transaction. Pass the authenticated scope and transaction to repositories.
+- Keep Laravel models, database queries and persistence details in repositories. Use typed Laravel models for entity reads and Laravel database queries for projections, joins and conditional writes. Keep the SQLite driver behind Laravel. Do not start a second connection for work that belongs to the current transaction.
+- Test both transports against the shared action. For model changes that could introduce redundant reads, check query counts with representative data. Reuse current, authorized data within the same transaction and scope instead of reloading it to hydrate a model. Fetch related records in batches and avoid queries inside per-record loops.
+
 ## Secure implementation
 
 - Bind all runtime SQL values as parameters. Never splice input into SQL. Use static queries or select identifiers and sort directions from a closed set of trusted constants.
