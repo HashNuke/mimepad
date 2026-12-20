@@ -207,8 +207,18 @@ export const TimeZone: Story = {
     const c = within(canvasElement);
     await userEvent.click(c.getByRole("button", { name: /Mira Patel/ }));
     await userEvent.click(c.getByRole("button", { name: /Settings|Ajustes/ }));
-    await userEvent.type(c.getByRole("combobox"), "Kolkata");
-    await userEvent.click(await c.findByRole("option", { name: /Kolkata/ }));
+    const trigger = c.getByRole("combobox");
+    const city = trigger.textContent?.includes("+05:30")
+      ? "Nairobi"
+      : "Kolkata";
+    await userEvent.click(trigger);
+    await userEvent.type(
+      within(await c.findByRole("dialog")).getByRole("combobox"),
+      city,
+    );
+    await userEvent.click(
+      await c.findByRole("option", { name: new RegExp(city) }),
+    );
     await expect(
       c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
     ).toBeEnabled();

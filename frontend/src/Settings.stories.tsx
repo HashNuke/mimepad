@@ -59,6 +59,8 @@ export const Appearance: Story = {
 export const Dropdown: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await expect(c.getByText(/Local time|Hora local/).tagName).toBe("SMALL");
+    await expect(c.getByRole("combobox").tagName).toBe("BUTTON");
     await expect(c.queryByRole("listbox")).toBeNull();
     await userEvent.click(c.getByRole("combobox"));
     await c.findByRole("listbox");
@@ -80,18 +82,22 @@ export const Connections: Story = {
 export const Keyboard: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement),
-      input = c.getByRole("combobox");
-    await userEvent.click(input);
-    await userEvent.clear(input);
+      trigger = c.getByRole("combobox");
+    await userEvent.click(trigger);
+    const input = within(await c.findByRole("dialog")).getByRole("combobox");
+    await waitFor(() => expect(input).toHaveFocus());
     await userEvent.type(input, "xyzzy");
     await c.findByText(/No time zones|No hay zonas/);
     await userEvent.keyboard("{Escape}");
     await expect(c.queryByRole("listbox")).toBeNull();
-    await userEvent.click(input);
-    await userEvent.clear(input);
-    await userEvent.type(input, "Kolkata");
-    await userEvent.keyboard("{ArrowDown}{Enter}");
-    await expect(input).toHaveValue("Asia/Kolkata");
+    await waitFor(() => expect(trigger).toHaveFocus());
+    await userEvent.click(trigger);
+    const search = within(await c.findByRole("dialog")).getByRole("combobox");
+    await expect(search).toHaveValue("");
+    await userEvent.type(search, "Mumbai GMT+05:30");
+    await c.findByRole("option", { name: /Mumbai/ });
+    await userEvent.keyboard("{Enter}");
+    await expect(trigger).toHaveTextContent("GMT +05:30");
   },
 };
 export const LoadingClients: Story = {
@@ -208,5 +214,24 @@ export const RetryRevoke: Story = {
       expect(within(canvasElement).queryByRole("dialog")).toBeNull(),
     );
     await expect(within(canvasElement).queryByText("ChatGPT")).toBeNull();
+  },
+};
+export const SavedAlias: Story = {
+  args: { timeZone: "Asia/Calcutta" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    for (const city of ["Nairobi", "Kolkata"]) {
+      await userEvent.click(c.getByRole("combobox"));
+      await userEvent.type(
+        within(await c.findByRole("dialog")).getByRole("combobox"),
+        city,
+      );
+      await userEvent.click(
+        await c.findByRole("option", { name: new RegExp(city) }),
+      );
+    }
+    await expect(
+      c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
+    ).toBeDisabled();
   },
 };

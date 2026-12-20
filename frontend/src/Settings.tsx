@@ -1,8 +1,8 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useIntl } from "react-intl";
 import { Combobox } from "@base-ui/react/combobox";
 import { getTimeZones } from "@vvo/tzdb";
-import { Check, Clock3, Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import { Connections, type Account } from "./Connections";
 import layout from "./WorkspaceSettings.module.css";
 import {
@@ -10,7 +10,7 @@ import {
   Plug,
   Settings2,
   UserRound,
-  ChevronDown,
+  ChevronsUpDown,
 } from "lucide-react";
 import { Brand, Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
@@ -28,6 +28,49 @@ type Props = {
   busy?: boolean;
   failed?: boolean;
 };
+function normalize(text: string) {
+  return text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replaceAll("_", " ")
+    .replaceAll("−", "-")
+    .toLocaleLowerCase()
+    .trim();
+}
+function matchesZone(zone: { label: string; search: string }, query: string) {
+  return normalize(query)
+    .replace(/(?:gmt|utc)\s*(?=[+-]\d)/g, "")
+    .split(/\s+/)
+    .every((word) => {
+      const offset = /^([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(word);
+      if (!offset) return zone.search.includes(word);
+      return zone.label.startsWith(
+        "GMT " +
+          offset[1] +
+          offset[2].padStart(2, "0") +
+          ":" +
+          (offset[3] ?? ""),
+      );
+    });
+}
+function LocalTime({ zone, id }: { zone: string; id: string }) {
+  const intl = useIntl(),
+    t = useText();
+  const [now, tick] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => tick(Date.now()),
+      60000 - (Date.now() % 60000),
+    );
+    return () => window.clearTimeout(timer);
+  }, [now]);
+  return (
+    <small id={id} className={styles.hint}>
+      {t("account.local")} ·{" "}
+      {intl.formatTime(now, { timeZone: zone, timeStyle: "short" })}
+    </small>
+  );
+}
 export function Settings({
   account,
   section = "general",
@@ -45,26 +88,63 @@ export function Settings({
   const t = useText();
   const intl = useIntl();
   const [selected, select] = useState(timeZone);
-  const zones = useMemo(
-    () =>
-      getTimeZones({ includeUtc: true, locale: intl.locale }).map((zone) => ({
+  const search = useRef<HTMLInputElement>(null);
+  const zones = useMemo(() => {
+    const date = new Date();
+    const options = getTimeZones({
+      includeUtc: true,
+      includeGmtOffsets: true,
+      locale: intl.locale,
+      date,
+    }).map((zone) => {
+      const offset = zone.currentTimeFormat.split(" ")[0];
+      const name = new Intl.DateTimeFormat(intl.locale, {
+        timeZone: zone.name,
+        timeZoneName: "long",
+      })
+        .formatToParts(date)
+        .find((p) => p.type === "timeZoneName")?.value;
+      const title =
+        name && !/^(GMT|UTC)([+−-]|$)/.test(name) ? name : zone.alternativeName;
+      const label =
+        "GMT " +
+        offset +
+        (!title || /^(GMT|UTC)([+−-]|$)/.test(title) ? "" : " " + title);
+      const places = zone.mainCities.filter(Boolean);
+      const city = zone.name.split("/").at(-1)?.replaceAll("_", " ");
+      if (places.length && city && !places.includes(city)) places.push(city);
+      const cities = places.join(", ");
+      return {
         id: zone.name,
-        label: zone.name.replaceAll("_", " "),
-        offset: "GMT" + zone.currentTimeFormat.split(" ")[0],
-        search: [
-          zone.currentTimeFormat,
-          zone.countryName,
-          zone.currentAbbreviation,
-          ...zone.group,
-          ...zone.mainCities,
-        ]
-          .join(" ")
-          .replaceAll("_", " ")
-          .toLocaleLowerCase(intl.locale),
-      })),
-    [intl.locale],
-  );
-  const value = zones.find((z) => z.id === selected);
+        label,
+        cities,
+        aliases: zone.group,
+        search: normalize(
+          [
+            zone.name,
+            label,
+            cities,
+            zone.countryName,
+            zone.currentAbbreviation,
+            zone.alternativeName,
+            ...zone.group,
+          ].join(" "),
+        ),
+      };
+    });
+    if (!options.some((z) => z.id === timeZone || z.aliases.includes(timeZone)))
+      options.push({
+        id: timeZone,
+        label: timeZone.replaceAll("_", " "),
+        cities: "",
+        aliases: [],
+        search: normalize(timeZone),
+      });
+    return options;
+  }, [intl.locale, timeZone]);
+  const value =
+    zones.find((z) => z.id === selected) ??
+    zones.find((z) => z.aliases.includes(selected));
   const [tab, change] = useState(section);
   const form = (
     <form
@@ -75,57 +155,48 @@ export function Settings({
           onSave(selected, appearance);
       }}
     >
-      <div className={styles.preview}>
-        <Clock3 />
-        <div>
-          <strong>{selected.replaceAll("_", " ")}</strong>
-          <div>
-            {t("account.local")} ·{" "}
-            {intl.formatTime(new Date(), {
-              timeZone: selected,
-              timeStyle: "short",
-            })}
-          </div>
-        </div>
-      </div>
-      <Combobox.Root
-        openOnInputClick
-        items={zones}
-        disabled={busy}
-        value={value ?? null}
-        onValueChange={(zone) => {
-          if (zone) select(zone.id);
-        }}
-        itemToStringLabel={(zone) => zone.label}
-        filter={(zone, q) =>
-          zone.search.includes(
-            q
-              .trim()
-              .replaceAll("_", " ")
-              .replace(/^GMT/i, "")
-              .toLocaleLowerCase(intl.locale),
-          )
-        }
-      >
-        <div ref={popupRoot} className={styles.field}>
-          <label htmlFor={inputId}>{t("account.zone")}</label>
-          <div className={styles.search}>
-            <Search />
-            <Combobox.Input
-              id={inputId}
-              placeholder={t("account.search")}
-              onFocus={(e) => e.target.select()}
-            />
-            <Combobox.Trigger
-              aria-label={t("account.zone")}
-              className={styles.toggle}
-            >
-              <ChevronDown />
-            </Combobox.Trigger>
-          </div>
+      <div ref={popupRoot} className={styles.field}>
+        <label htmlFor={inputId}>{t("account.zone")}</label>
+        <Combobox.Root<(typeof zones)[number]>
+          items={zones}
+          autoHighlight
+          disabled={busy}
+          value={value ?? null}
+          onValueChange={(zone) => {
+            if (zone && zone !== value)
+              select(zone.aliases.includes(timeZone) ? timeZone : zone.id);
+          }}
+          itemToStringLabel={(zone) => zone.label}
+          filter={matchesZone}
+        >
+          <Combobox.Trigger
+            id={inputId}
+            aria-describedby={inputId + "-time"}
+            className={styles.trigger}
+          >
+            <span>{value?.label}</span>
+            <ChevronsUpDown aria-hidden />
+          </Combobox.Trigger>
           <Combobox.Portal container={popupRoot}>
-            <Combobox.Positioner sideOffset={5} className={styles.position}>
-              <Combobox.Popup className={styles.popup}>
+            <Combobox.Positioner
+              align="start"
+              sideOffset={6}
+              collisionPadding={10}
+              className={styles.position}
+            >
+              <Combobox.Popup
+                initialFocus={search}
+                aria-label={t("account.zone")}
+                className={styles.popup}
+              >
+                <div className={styles.search}>
+                  <Search aria-hidden />
+                  <Combobox.Input
+                    ref={search}
+                    aria-label={t("account.search")}
+                    placeholder={t("account.search")}
+                  />
+                </div>
                 <Combobox.Empty className={styles.empty}>
                   {t("account.none")}
                 </Combobox.Empty>
@@ -136,19 +207,22 @@ export function Settings({
                       value={zone}
                       className={styles.zone}
                     >
+                      <span>
+                        {zone.label}
+                        {zone.cities && <small>{zone.cities}</small>}
+                      </span>
                       <Combobox.ItemIndicator>
                         <Check />
                       </Combobox.ItemIndicator>
-                      <span>{zone.label}</span>
-                      <small>{zone.offset}</small>
                     </Combobox.Item>
                   )}
                 </Combobox.List>
               </Combobox.Popup>
             </Combobox.Positioner>
           </Combobox.Portal>
-        </div>
-      </Combobox.Root>
+        </Combobox.Root>
+        <LocalTime zone={selected} id={inputId + "-time"} />
+      </div>
       <label className={styles.appearance}>
         <input
           type="checkbox"

@@ -1,4 +1,3 @@
-.preview,
 .actions,
 .zone,
 .search {
@@ -6,16 +5,25 @@
   align-items: center;
   gap: 10px;
 }
-.preview {
-  padding: 14px;
-  background: var(--light);
-  color: var(--accent);
-  border-radius: 10px;
-  font-size: 13px;
+:global(.mp) button.trigger {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--sub) 40%, var(--bg));
+  text-align: start;
+  min-height: 44px;
 }
-.preview strong {
-  font-size: 15px;
-  color: var(--ink);
+:global(.mp) button.trigger[data-popup-open] {
+  border-color: var(--accent);
+}
+.trigger svg,
+.hint {
+  color: var(--sub);
+  flex: none;
+}
+.hint {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
 }
 .field {
   display: grid;
@@ -35,7 +43,10 @@
   font-size: 14px;
 }
 .list {
-  height: min(32dvh, 260px);
+  max-height: min(50dvh, 304px);
+  min-height: 0;
+  overscroll-behavior: contain;
+  padding: 5px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
@@ -44,22 +55,19 @@
   display: none;
 }
 .zone {
-  position: relative;
-  padding: 9px 8px 9px 30px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  justify-content: space-between;
+  border-radius: 7px;
   cursor: pointer;
+  font-weight: 500;
   overflow-wrap: anywhere;
-}
-.zone svg {
-  position: absolute;
-  left: 7px;
-  top: 12px;
-}
-.zone small {
-  margin-left: auto;
-  color: var(--sub);
-  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+:global(.mp) .zone small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  margin-top: 2px;
 }
 .zone[data-selected] {
   color: var(--accent);
@@ -99,21 +107,21 @@
   border: 1px solid var(--line);
   background: var(--bg);
   box-shadow: var(--shadow);
-  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  max-height: var(--available-height);
+  overflow: hidden;
 }
-.list {
-  max-height: calc(var(--available-height) - 12px);
+.search {
+  border-bottom: 1px solid var(--line);
+  flex: none;
 }
-:global(.mp) .search .toggle {
-  position: absolute;
-  right: 4px;
-  width: 32px;
-}
-.search .toggle svg {
-  position: static;
-}
-.search.search input[role="combobox"] {
-  padding-right: 40px;
+:global(.mp) .search.search input[role="combobox"] {
+  height: 46px;
+  background: var(--bg);
+  border: none;
+  border-radius: 0;
+  font-size: 16px;
 }
 .connections h2 {
   margin-bottom: 14px;
