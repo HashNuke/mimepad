@@ -168,9 +168,6 @@
   border-bottom: 1px dotted;
   cursor: help;
 }
-.grant small + small {
-  margin-bottom: 12px;
-}
 .name strong {
   font-size: 16px;
 }
@@ -181,14 +178,6 @@
   margin-left: auto;
   color: var(--warning);
   background: var(--rail);
-}
-.tip {
-  z-index: 10;
-  color: var(--bg);
-  background: var(--ink);
-  border-radius: 7px;
-  padding: 5px 9px;
-  font-size: 12px;
 }
 .connections .tabs {
   gap: 16px;

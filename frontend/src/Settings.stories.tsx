@@ -72,6 +72,16 @@ export const Dropdown: Story = {
     await c.findByRole("listbox");
   },
 };
+async function checkCount(root: HTMLElement, count?: number) {
+  const heading = within(root).getByRole("heading", {
+    name: /Connected clients|Clientes conectados/,
+  });
+  const suffix = count === undefined ? "" : " (" + count + ")";
+  await expect([
+    "Connected clients" + suffix,
+    "Clientes conectados" + suffix,
+  ]).toContain(heading.textContent);
+}
 export const Connections: Story = {
   args: { section: "mcp" },
   play: async ({ canvasElement }) => {
@@ -82,6 +92,7 @@ export const Connections: Story = {
           .width,
       ).toBe(28),
     );
+    await checkCount(canvasElement, 2);
     const folders = within(c.getByRole("list", { name: "Design" }));
     await expect(
       folders.getAllByRole("listitem").map((item) => item.textContent),
@@ -118,12 +129,15 @@ export const Keyboard: Story = {
   },
 };
 export const LoadingClients: Story = {
+  play: async ({ canvasElement }) => checkCount(canvasElement),
   args: { section: "mcp", account: { ...account, state: "loading" } },
 };
 export const LoadingFailed: Story = {
+  play: async ({ canvasElement }) => checkCount(canvasElement),
   args: { section: "mcp", account: { ...account, state: "error" } },
 };
 export const NoClients: Story = {
+  play: async ({ canvasElement }) => checkCount(canvasElement, 0),
   args: { section: "mcp", account: { ...account, grants: [] } },
 };
 export const AccessRevoked: Story = {
@@ -225,12 +239,14 @@ export const RetryRevoke: Story = {
     const submit = d.getByRole("button", { name: revoke });
     await userEvent.click(submit);
     await d.findByRole("alert");
+    await checkCount(canvasElement, 2);
     await userEvent.click(submit);
     await expect(args.account!.onRevoke).toHaveBeenLastCalledWith("a");
     await waitFor(() =>
       expect(within(canvasElement).queryByRole("dialog")).toBeNull(),
     );
     await expect(within(canvasElement).queryByText("ChatGPT")).toBeNull();
+    await checkCount(canvasElement, 1);
   },
 };
 export const SavedAlias: Story = {
@@ -280,5 +296,24 @@ export const CopyFeedback: Story = {
       () => expect(button.querySelector(".lucide-copy")).toBeInTheDocument(),
       { timeout: 3200 },
     );
+  },
+};
+export const ClientIdentity: Story = {
+  args: { section: "mcp" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const url = account.grants[0].clientId;
+    await expect(c.queryByText(url)).toBeNull();
+    const info = c.getByRole("button", { name: /URL.*ChatGPT/ });
+    await userEvent.hover(info);
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(url);
+    await userEvent.unhover(info);
+    await waitFor(() => expect(c.queryByRole("tooltip")).toBeNull());
+    info.focus();
+    await c.findByRole("tooltip");
+    await userEvent.keyboard("{Escape}");
+    await expect(c.queryByRole("tooltip")).toBeNull();
+    await userEvent.click(info);
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(url);
   },
 };

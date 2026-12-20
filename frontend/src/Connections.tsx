@@ -1,12 +1,6 @@
-import { useEffect, useRef, useId, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useIntl } from "react-intl";
-import {
-  autoUpdate,
-  flip,
-  offset,
-  shift,
-  useFloating,
-} from "@floating-ui/react-dom";
+import { DetailTip } from "./DetailTip";
 import { Tabs } from "@base-ui/react/tabs";
 import { Building2, Check, Copy, UserRound } from "lucide-react";
 import { ClientIcon, Modal, Skeleton } from "./Controls";
@@ -38,15 +32,7 @@ export type Account = {
 };
 function ConnectedTime({ at, now }: { at: number; now: number }) {
   const t = useText(),
-    intl = useIntl(),
-    id = useId();
-  const [hover, setHover] = useState(false),
-    [focus, setFocus] = useState(false);
-  const { refs, floatingStyles } = useFloating({
-    placement: "top",
-    middleware: [offset(6), flip(), shift({ padding: 8 })],
-    whileElementsMounted: autoUpdate,
-  });
+    intl = useIntl();
   const seconds = (at - now) / 1000;
   const unit =
     Math.abs(seconds) >= 86400
@@ -64,37 +50,11 @@ function ConnectedTime({ at, now }: { at: number; now: number }) {
   );
   const iso = new Date(at).toISOString();
   return (
-    <>
-      <time
-        ref={refs.setReference}
-        dateTime={iso}
-        tabIndex={0}
-        aria-describedby={hover || focus ? id : undefined}
-        onMouseEnter={() => setHover(true)}
-        onMouseLeave={() => setHover(false)}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") {
-            setFocus(false);
-            setHover(false);
-          }
-        }}
-      >
-        {t("mcp.when", { time })}
-      </time>
-      {(hover || focus) && (
-        <span
-          ref={refs.setFloating}
-          style={floatingStyles}
-          id={id}
-          role="tooltip"
-          className={s.tip}
-        >
-          {iso.slice(0, 19).replace("T", " ")} UTC
-        </span>
-      )}
-    </>
+    <DetailTip
+      dateTime={iso}
+      label={t("mcp.when", { time })}
+      detail={iso.slice(0, 19).replace("T", " ") + " UTC"}
+    />
   );
 }
 function CopyCommand({ command }: { command: string }) {
@@ -202,7 +162,11 @@ export function Connections({ account }: { account: Account }) {
           </Tabs.Panel>
         ))}
       </Tabs.Root>
-      <h2>{t("mcp.connections")}</h2>
+      <h2>
+        {state === "loading" || state === "error"
+          ? t("mcp.connections")
+          : t("mcp.connectionCount", { count: grants.length })}
+      </h2>
       {state === "revoked" && <p role="status">{t("mcp.revoked")}</p>}
       {state === "loading" ? (
         <Skeleton rows={3} label={t("mcp.load")} />
@@ -219,6 +183,10 @@ export function Connections({ account }: { account: Account }) {
             <div className={s.name}>
               <ClientIcon src={g.logo} />
               <strong>{g.name}</strong>
+              <DetailTip
+                label={t("mcp.identity", { client: g.name })}
+                detail={g.clientId}
+              />
               <button
                 className={s.revoke}
                 onClick={() => {
@@ -229,7 +197,6 @@ export function Connections({ account }: { account: Account }) {
                 {t("mcp.revoke")}
               </button>
             </div>
-            <small>{g.clientId}</small>
             <small>
               {g.connected === null ? (
                 t("mcp.unknown")

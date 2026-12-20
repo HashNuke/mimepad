@@ -5,6 +5,7 @@ const en = {
   "mcp.account": "Account settings",
   "mcp.connect": "Connect a client",
   "mcp.connections": "Connected clients",
+  "mcp.connectionCount": "Connected clients ({count, number})",
   "mcp.general": "Add this server URL to your MCP client and choose OAuth.",
   "mcp.verify":
     "Sign in, approve access and ask the client to list your workspaces.",
@@ -24,6 +25,7 @@ const en = {
   "mcp.loadError": "Couldn’t load connections.",
   "mcp.unavailable": "Unavailable",
   "mcp.unknown": "Connection date unknown",
+  "mcp.identity": "Client URL for {client}",
   "mcp.when": "Connected {time}",
   "mcp.title": "Allow access to MimePad?",
   "mcp.request":
@@ -310,6 +312,7 @@ const es: Record<Message, string> = {
   "mcp.account": "Ajustes de cuenta",
   "mcp.connect": "Conectar un cliente",
   "mcp.connections": "Clientes conectados",
+  "mcp.connectionCount": "Clientes conectados ({count, number})",
   "mcp.general": "Añade esta URL a tu cliente MCP y selecciona OAuth.",
   "mcp.verify":
     "Inicia sesión, autoriza el acceso y pide al cliente que muestre tus espacios.",
@@ -329,6 +332,7 @@ const es: Record<Message, string> = {
   "mcp.loadError": "No se pudieron cargar las conexiones.",
   "mcp.unavailable": "No disponible",
   "mcp.unknown": "Fecha de conexión desconocida",
+  "mcp.identity": "URL del cliente {client}",
   "mcp.when": "Conexión {time}",
   "mcp.title": "¿Permitir acceso a MimePad?",
   "mcp.request":

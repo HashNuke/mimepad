@@ -1,0 +1,28 @@
+.tip {
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 6px solid transparent;
+  background-clip: padding-box;
+  max-width: min(360px, calc(100vw - 24px));
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  z-index: 10;
+  color: var(--bg);
+  background-color: var(--ink);
+  border-radius: 13px;
+  padding: 5px 9px;
+  font-size: 12px;
+}
+:global(.mp) button.info {
+  margin-left: -6px;
+  min-height: 28px;
+  width: 28px;
+  padding: 0;
+  flex: none;
+}
+:global(.mp) .info svg {
+  color: var(--sub);
+  width: 15px;
+  height: 15px;
+}
