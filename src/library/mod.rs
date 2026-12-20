@@ -502,7 +502,11 @@ impl Library {
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
-        let mut doc = store.document(kind, id, role >= Permission::Edit)?;
+        let mut doc = store.document(
+            kind,
+            id,
+            self.0.access.is_none() && role >= Permission::Edit,
+        )?;
 
         if kind == Kind::Drawing {
             let mut scene: Value = serde_json::from_str(doc["content"].as_str().unwrap())?;

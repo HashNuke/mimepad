@@ -375,22 +375,42 @@ impl Store<'_> {
     pub fn duplicate(&self, kind: Kind, id: i64, title: &str) -> Result<i64> {
         let sql = match kind {
             Kind::Note => {
-                "INSERT INTO notes(workspace_id,folder,title,content) SELECT workspace_id,folder,?,content FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL RETURNING id"
+                "INSERT INTO notes(workspace_id,folder,title,content) SELECT workspace_id,folder,?,content FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?2) RETURNING id"
             }
             Kind::Drawing => {
-                "INSERT INTO drawings(workspace_id,folder,title,scene) SELECT workspace_id,folder,?,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL RETURNING id"
+                "INSERT INTO drawings(workspace_id,folder,title,scene) SELECT workspace_id,folder,?,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?2) RETURNING id"
             }
         };
         let new = self.tx.one::<i64>(sql, bind![title, self.workspace, id])?;
-        let refs = match kind {
-            Kind::Note => {
-                "INSERT INTO note_attachments SELECT workspace_id,?,attachment_id FROM note_attachments WHERE workspace_id=? AND note_id=?"
+        self.tx.orm(async {
+            match kind {
+                Kind::Note => {
+                    table("note_attachments")
+                        .insert_using(
+                            ["workspace_id", "note_id", "attachment_id"],
+                            table("note_attachments")
+                                .select(("workspace_id", db::expr(new), "attachment_id"))
+                                .filter(
+                                    col("workspace_id").eq(self.workspace) & col("note_id").eq(id),
+                                ),
+                        )
+                        .await
+                }
+                Kind::Drawing => {
+                    table("drawing_attachments")
+                        .insert_using(
+                            ["workspace_id", "drawing_id", "file_id", "attachment_id"],
+                            table("drawing_attachments")
+                                .select(("workspace_id", db::expr(new), "file_id", "attachment_id"))
+                                .filter(
+                                    col("workspace_id").eq(self.workspace)
+                                        & col("drawing_id").eq(id),
+                                ),
+                        )
+                        .await
+                }
             }
-            Kind::Drawing => {
-                "INSERT INTO drawing_attachments SELECT workspace_id,?,file_id,attachment_id FROM drawing_attachments WHERE workspace_id=? AND drawing_id=?"
-            }
-        };
-        self.tx.execute(refs, bind![new, self.workspace, id])?;
+        })?;
         Ok(new)
     }
 }
@@ -461,29 +481,24 @@ impl Store<'_> {
     }
 
     pub fn document(&self, kind: Kind, id: i64, trash: bool) -> Result<Value> {
-        let sql=match kind {
-            Kind::Note=>"SELECT 'note',n.title,n.content,n.created_at,n.updated_at,n.revision,n.auto_title,
-              EXISTS(SELECT 1 FROM favorites WHERE note_id=n.id AND user_id=?3),coalesce(n.folder,t.folder),n.trash_id
-              FROM notes n LEFT JOIN trash t ON t.id=n.trash_id AND t.workspace_id=n.workspace_id
-              WHERE n.id=?1 AND n.workspace_id=?2 AND (n.trash_id IS NULL OR (?4 AND t.deleted_at>unixepoch()-?5))",
-            Kind::Drawing=>"SELECT 'drawing',n.title,n.scene,n.created_at,n.updated_at,n.revision,0,
-              EXISTS(SELECT 1 FROM favorites WHERE drawing_id=n.id AND user_id=?3),coalesce(n.folder,t.folder),n.trash_id
-              FROM drawings n LEFT JOIN trash t ON t.id=n.trash_id AND t.workspace_id=n.workspace_id
-              WHERE n.id=?1 AND n.workspace_id=?2 AND (n.trash_id IS NULL OR (?4 AND t.deleted_at>unixepoch()-?5))"
+        let (source, kind, body, auto, key) = match kind {
+            Kind::Note => (
+                "notes as n",
+                "note",
+                "n.content",
+                col("n.auto_title"),
+                "favorites.note_id",
+            ),
+            Kind::Drawing => (
+                "drawings as n",
+                "drawing",
+                "n.scene",
+                db::expr(false),
+                "favorites.drawing_id",
+            ),
         };
-        let (
-            kind,
-            title,
-            content,
-            created,
-            updated,
-            revision,
-            auto_title,
-            starred,
-            folder,
-            trash_id,
-        ): (
-            String,
+        let retention = super::RETENTION;
+        let (title, content, created, updated, revision, auto_title, starred, folder, trash_id): (
             String,
             String,
             i64,
@@ -493,10 +508,46 @@ impl Store<'_> {
             bool,
             String,
             Option<i64>,
-        ) = self.tx.one(
-            sql,
-            bind![id, self.workspace, self.actor, trash, super::RETENTION],
-        )?;
+        ) = self
+            .tx
+            .orm(async {
+                let active = col("n.trash_id").is_null()
+                    & col("n.folder").is_in(visible_folders(self.workspace));
+                let readable = if trash {
+                    active | db::raw!("trash.deleted_at > unixepoch() - {retention}")
+                } else {
+                    active
+                };
+                table(source)
+                    .left_join(
+                        "trash",
+                        col("trash.id").eq(col("n.trash_id"))
+                            & col("trash.workspace_id").eq(col("n.workspace_id")),
+                    )
+                    .left_join(
+                        "favorites",
+                        col(key).eq(col("n.id"))
+                            & col("favorites.user_id").eq(self.actor)
+                            & col("favorites.workspace_id").eq(col("n.workspace_id")),
+                    )
+                    .filter(
+                        col("n.id").eq(id) & col("n.workspace_id").eq(self.workspace) & readable,
+                    )
+                    .select((
+                        "n.title",
+                        body,
+                        "n.created_at",
+                        "n.updated_at",
+                        "n.revision",
+                        auto,
+                        db::raw!("favorites.user_id IS NOT NULL"),
+                        db::raw!("coalesce(n.folder,trash.folder)"),
+                        "n.trash_id",
+                    ))
+                    .first()
+                    .await
+            })?
+            .ok_or(crate::storage::Error::Missing)?;
         Ok(
             json!({"kind":kind,"id":id,"title":title,"content":content,"created":created,"updated":updated,"revision":revision,"autoTitle":auto_title,"starred":starred,"folder":folder,"trashId":trash_id}),
         )

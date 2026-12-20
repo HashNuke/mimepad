@@ -102,6 +102,18 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     let save =
         json!({"op":"save","kind":"drawing","id":1,"revision":1,"content":scene.to_string()});
     command(&a, save.clone())?;
+    {
+        let tx = a.0.connect()?.write()?;
+        a.0.authorize(&tx, Permission::Edit)?;
+        let store = a.0.store(&tx);
+        let note = store.duplicate(Kind::Note, 1, "copy")?;
+        let drawing = store.duplicate(Kind::Drawing, 1, "copy")?;
+        assert!(tx.exists(
+            "SELECT 1 FROM note_attachments WHERE note_id=? AND attachment_id=1",
+            bind![note]
+        )?);
+        assert!(tx.exists("SELECT 1 FROM drawing_attachments WHERE drawing_id=? AND attachment_id=1 AND file_id='abc'",bind![drawing])?);
+    }
     command(
         &b,
         json!({"op":"create","kind":"drawing","folder":"work","title":"Other"}),
@@ -606,6 +618,15 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
         connection_id: Some(db.one("SELECT connection_id FROM oauth_grants", [])?),
     };
     let scoped = repo.tool_notebook(&access, 3);
+    let restricted = Library(repo.tool_notebook(&access, 3));
+    assert!(restricted.read("notes", 1).is_err());
+    assert!(
+        command(
+            &restricted,
+            json!({"op":"duplicate","kind":"note","id":1,"title":"copy"})
+        )
+        .is_err()
+    );
     assert_eq!(
         repo.discovery(&access)?["workspaces"]
             .as_array()
