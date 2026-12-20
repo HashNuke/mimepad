@@ -484,7 +484,18 @@ function workspaceScenario(options: Scenario): Story {
     render: (_, ctx) => <Spaces theme={ctx.globals.theme} {...options} />,
   };
 }
-export const Workspaces = workspaceScenario({});
+export const Workspaces: Story = {
+  ...workspaceScenario({}),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const favorites = c.getByRole("button", {
+      name: /^Favorites$|^Favoritos$/,
+    });
+    const trash = c.getByRole("button", { name: /^Trash|^Papelera/ });
+    await expect(favorites.nextElementSibling).toBe(trash);
+    await expect(trash).toBeVisible();
+  },
+};
 export const UpdateAvailable: Story = {
   ...workspaceScenario({
     release: {

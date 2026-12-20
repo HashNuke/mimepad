@@ -250,6 +250,17 @@ export function Library({
               {labels[label as keyof typeof labels]}
             </button>
           ))}
+          {actions && (
+            <button
+              className={styles.trash}
+              aria-haspopup="dialog"
+              onClick={() => showTrash(true)}
+            >
+              <Trash2 />
+              {t("trash.title")}
+              {trash.length > 0 && <span>{trash.length}</span>}
+            </button>
+          )}
           <div className={"row " + styles.folders}>
             {t("library.folders")}
             {actions && (
@@ -287,17 +298,6 @@ export function Library({
             ))}
           </div>
         </div>
-        {actions && (
-          <button
-            className={styles.trash}
-            aria-haspopup="dialog"
-            onClick={() => showTrash(true)}
-          >
-            <Trash2 />
-            {t("trash.title")}
-            {trash.length > 0 && <span>{trash.length}</span>}
-          </button>
-        )}
         <div className={styles.pop + " " + styles.account}>
           <button
             ref={accountButton}
