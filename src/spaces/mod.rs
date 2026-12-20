@@ -1,4 +1,4 @@
-pub(crate) use repository::{Workspace, valid_username};
+pub(crate) use repository::Workspace;
 mod repository;
 #[cfg(test)]
 mod tests;
@@ -25,6 +25,29 @@ pub enum Action {
     Leave,
     Accept { value: String },
     Decline { value: String },
+}
+
+pub fn valid_username(n: &str) -> bool {
+    (1..=64).contains(&n.len())
+        && n.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+}
+
+fn invite(store: &Store<'_>, username: Option<&str>, role: &str) -> Result<String> {
+    if let Some(name) = username {
+        ensure!(valid_username(name));
+    }
+    let token = crate::issuer::secret()?;
+    store.insert_invite(&token, username, role)?;
+    Ok(token)
+}
+
+fn respond(store: &Store<'_>, token: &str, accept: bool) -> Result<Value> {
+    let invite = store.take_invite(token)?;
+    if accept {
+        store.join(&invite)?;
+    }
+    Ok(json!({"id":invite.workspace_id}))
 }
 
 fn name(raw: &str) -> Result<&str> {
@@ -56,9 +79,12 @@ fn slug(n: &str) -> String {
 impl Spaces<'_> {
     pub fn apply(&self, id: i64, action: Action) -> Result<Value> {
         use Action::*;
-        let mut db = self.0.connect()?;
+        let db = self.0.connect()?;
         if matches!(action, Create { .. } | General { .. }) {
-            repository::limit(&mut db, self.1)?;
+            // A rejected slug still counts towards the rate limit.
+            let attempt = db.write()?;
+            repository::limit(&attempt, self.1)?;
+            attempt.commit()?;
         }
         let tx = db.write()?;
         let store = Store(&tx, self.1, id);
@@ -80,8 +106,8 @@ impl Spaces<'_> {
                 let created = store.create(n, &candidate)?;
                 json!({"id":created,"slug":candidate})
             }
-            Accept { value } => store.respond(&value, true)?,
-            Decline { value } => store.respond(&value, false)?,
+            Accept { value } => respond(&store, &value, true)?,
+            Decline { value } => respond(&store, &value, false)?,
             other => {
                 let (role, personal, _) = store.access()?;
                 match other {
@@ -106,12 +132,12 @@ impl Spaces<'_> {
                         ensure!(role == "admin" && !personal);
                         match action {
                             Invite { value, role } => {
-                                let token = store.invite(Some(&value), &role)?;
+                                let token = invite(&store, Some(&value), &role)?;
                                 tx.commit()?;
                                 return Ok(json!({"token":token}));
                             }
                             Link { role } => {
-                                let token = store.invite(None, &role)?;
+                                let token = invite(&store, None, &role)?;
                                 tx.commit()?;
                                 return Ok(json!({"token":token}));
                             }
@@ -148,12 +174,12 @@ pub fn preview(repo: &Repository, token: &str) -> Result<Value> {
     repository::preview(&repo.connect()?, token)
 }
 pub fn eligible(repo: &Repository, token: &str, username: &str) -> Result<()> {
-    ensure!(repository::valid_username(username));
+    ensure!(valid_username(username));
     repository::eligible(&repo.connect()?, token, username)
 }
 pub fn register(repo: &Repository, token: &str, username: &str, encoded: &str) -> Result<String> {
     let session = crate::issuer::secret()?;
-    ensure!(repository::valid_username(username));
+    ensure!(valid_username(username));
     let db = repo.connect()?;
     let tx = db.write()?;
     repository::enroll(

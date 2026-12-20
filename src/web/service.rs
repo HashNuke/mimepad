@@ -81,9 +81,11 @@ impl Sessions {
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || {
             let token = secret()?;
-            Ok(repo
-                .issue_session(id, &encoded, &hash(&token))?
-                .then_some(token))
+            let tx = repo.connect()?.transaction()?;
+            crate::accounts::expire_sessions(&tx)?;
+            let issued = crate::notes::Repository::issue_session(&tx, id, &encoded, &hash(&token))?;
+            tx.commit()?;
+            Ok(issued.then_some(token))
         })
         .await?
     }

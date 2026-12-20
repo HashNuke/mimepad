@@ -39,8 +39,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 pub(super) struct Store<'a>(pub &'a Session, pub i64, pub i64);
 
-pub fn limit(db: &mut Session, user: i64) -> Result<()> {
-    let tx = db.write()?;
+pub fn limit(tx: &Session, user: i64) -> Result<()> {
     tx.orm(async {
         table("slug_attempts")
             .filter(db::raw!("attempted <= unixepoch()-60"))
@@ -48,7 +47,6 @@ pub fn limit(db: &mut Session, user: i64) -> Result<()> {
             .await
     })?;
     ensure!(tx.execute("INSERT INTO slug_attempts(user_id) SELECT ?1 WHERE (SELECT count(*) FROM slug_attempts WHERE user_id=?1)<30",bind![user])?==1,"unavailable");
-    tx.commit()?;
     Ok(())
 }
 
@@ -149,11 +147,7 @@ impl Store<'_> {
         ensure!(changed > 0);
         Ok(())
     }
-    pub fn invite(&self, username: Option<&str>, role: &str) -> Result<String> {
-        if let Some(n) = username {
-            ensure!(valid_username(n));
-        }
-        let token = crate::issuer::secret()?;
+    pub fn insert_invite(&self, token: &str, username: Option<&str>, role: &str) -> Result<()> {
         self.0.orm(async {
             Invitation::query()
                 .filter(Invitation::workspace_id.eq(self.2))
@@ -168,7 +162,7 @@ impl Store<'_> {
         ensure!(self.0.execute("INSERT INTO invitations(token,workspace_id,sender,username,recipient,role)
       SELECT ?1,?2,?3,?4,(SELECT id FROM users WHERE username=?4),?5
       WHERE NOT EXISTS(SELECT 1 FROM memberships m JOIN users u ON u.id=m.user_id WHERE m.workspace_id=?2 AND u.username=?4)",bind![token,self.2,self.1,username,role])?==1);
-        Ok(token)
+        Ok(())
     }
     pub fn revoke(&self, token: &str) -> Result<()> {
         let changed = self.0.orm(async {
@@ -180,7 +174,7 @@ impl Store<'_> {
         ensure!(changed == 1, crate::storage::Error::Missing);
         Ok(())
     }
-    pub fn respond(&self, token: &str, accept: bool) -> Result<Value> {
+    pub fn take_invite(&self, token: &str) -> Result<Invitation> {
         let invite = self
             .0
             .orm(async {
@@ -211,16 +205,20 @@ impl Store<'_> {
                 .delete()
                 .await
         })?;
-        if accept {
-            self.add_member(id, &invite.role)?;
-            self.0.orm(async {
-                Invitation::query()
-                    .filter(Invitation::workspace_id.eq(id) & Invitation::recipient.eq(self.1))
-                    .delete()
-                    .await
-            })?;
-        }
-        Ok(json!({"id":id}))
+        Ok(invite)
+    }
+    pub fn join(&self, invite: &Invitation) -> Result<()> {
+        self.add_member(invite.workspace_id, &invite.role)?;
+        self.0.orm(async {
+            Invitation::query()
+                .filter(
+                    Invitation::workspace_id.eq(invite.workspace_id)
+                        & Invitation::recipient.eq(self.1),
+                )
+                .delete()
+                .await
+        })?;
+        Ok(())
     }
     pub fn details(&self, admin: bool) -> Result<Value> {
         if !admin {
@@ -267,12 +265,6 @@ impl Store<'_> {
             .collect::<Vec<_>>();
         Ok(json!({"members":members,"pending":pending}))
     }
-}
-
-pub fn valid_username(n: &str) -> bool {
-    (1..=64).contains(&n.len())
-        && n.bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
 impl Store<'_> {

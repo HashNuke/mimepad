@@ -290,8 +290,9 @@ async fn workspace_invitations_load_in_one_batch() -> Result<()> {
     for name in ["one", "two"] {
         let id = Store(&tx, 1, 0).create(name, name)?;
         let store = Store(&tx, 1, id);
-        let link = store.invite(None, "editor")?;
-        let named = store.invite(Some("future"), "viewer")?;
+        assert!(invite(&store, Some("bad/name"), "editor").is_err());
+        let link = invite(&store, None, "editor")?;
+        let named = invite(&store, Some("future"), "viewer")?;
         let details = store.details(true)?;
         let pending = &details["pending"];
         assert_eq!(

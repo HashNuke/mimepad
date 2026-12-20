@@ -10,10 +10,12 @@ struct ReleaseCache {
 }
 
 impl Repository {
-    pub(super) fn issue_session(&self, id: i64, encoded: &str, digest: &str) -> Result<bool> {
-        let db = self.connect()?;
-        let tx = db.transaction()?;
-        crate::accounts::expire_sessions(&tx)?;
+    pub(super) fn issue_session(
+        tx: &crate::storage::Session,
+        id: i64,
+        encoded: &str,
+        digest: &str,
+    ) -> Result<bool> {
         let issued = tx.orm(async {
             let account = table("users")
                 .filter(col("id").eq(id) & col("password_hash").eq(encoded))
@@ -22,7 +24,7 @@ impl Repository {
                 .insert_using(["hash", "user_id", "expires"], account)
                 .await
         })?;
-        tx.commit()?;
+
         Ok(issued == 1)
     }
     pub(super) fn session(&self, digest: &str) -> Result<Option<(i64, String, Option<String>)>> {
