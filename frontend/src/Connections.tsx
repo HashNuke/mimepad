@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useRef, useId, useState } from "react";
 import { useIntl } from "react-intl";
 import {
   autoUpdate,
@@ -97,13 +97,58 @@ function ConnectedTime({ at, now }: { at: number; now: number }) {
     </>
   );
 }
+function CopyCommand({ command }: { command: string }) {
+  const t = useText();
+  const [feedback, show] = useState<"copied" | "failed">();
+  const timer = useRef<number>(undefined);
+  const attempt = useRef(0);
+  useEffect(
+    () => () => {
+      attempt.current++;
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  async function copy() {
+    const current = ++attempt.current;
+    show(undefined);
+    window.clearTimeout(timer.current);
+    try {
+      await navigator.clipboard.writeText(command);
+      if (current !== attempt.current) return;
+      show("copied");
+      timer.current = window.setTimeout(() => show(undefined), 2000);
+    } catch {
+      if (current !== attempt.current) return;
+      show("failed");
+      timer.current = window.setTimeout(() => show(undefined), 5000);
+    }
+  }
+  return (
+    <>
+      <div className={s.command}>
+        <code>{command}</code>
+        <button aria-label={t("mcp.copy")} onClick={copy}>
+          {feedback === "copied" ? <Check /> : <Copy />}
+        </button>
+        {feedback === "failed" && (
+          <span className={s.copyError} role="alert">
+            {t("mcp.copyError")}
+          </span>
+        )}
+      </div>
+      <span role="status" className="sr">
+        {feedback === "copied" ? t("mcp.copied") : ""}
+      </span>
+    </>
+  );
+}
 export function Connections({ account }: { account: Account }) {
   const t = useText();
   const { endpoint, grants, state, onRetry, onRevoke, now } = account;
   const [grant, confirm] = useState<Grant>();
   const [busy, wait] = useState(false),
     [error, fail] = useState(false);
-  const [copied, mark] = useState<boolean>();
   const commands = [
     endpoint,
     "codex mcp add mimepad --url " +
@@ -130,7 +175,7 @@ export function Connections({ account }: { account: Account }) {
   return (
     <div className={s.connections}>
       <h2>{t("mcp.connect")}</h2>
-      <Tabs.Root defaultValue={0} onValueChange={() => mark(undefined)}>
+      <Tabs.Root defaultValue={0}>
         <Tabs.List
           className={layout.methods + " " + s.tabs}
           aria-label={t("mcp.connect")}
@@ -144,29 +189,14 @@ export function Connections({ account }: { account: Account }) {
           )}
         </Tabs.List>
         {commands.map((command, i) => (
-          <Tabs.Panel key={command} value={i}>
+          <Tabs.Panel
+            key={command}
+            value={i}
+            tabIndex={-1}
+            className={s.instructions}
+          >
             {i === 0 && <p>{t("mcp.general")}</p>}
-            <div className={s.command}>
-              <code>{command}</code>
-              <button
-                aria-label={t(copied ? "mcp.copied" : "mcp.copy")}
-                onClick={async () => {
-                  try {
-                    await navigator.clipboard.writeText(command);
-                    mark(true);
-                  } catch {
-                    mark(false);
-                  }
-                }}
-              >
-                {copied ? <Check /> : <Copy />}
-              </button>
-            </div>
-            {copied !== undefined && (
-              <small role="status">
-                {t(copied ? "mcp.copied" : "mcp.copyError")}
-              </small>
-            )}
+            <CopyCommand command={command} />
             {i === 2 && <p>{t("mcp.claude")}</p>}
             <p>{t("mcp.verify")}</p>
           </Tabs.Panel>

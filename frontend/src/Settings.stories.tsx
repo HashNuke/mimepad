@@ -93,6 +93,7 @@ export const Connections: Story = {
     await userEvent.click(c.getByRole("tab", { name: "OpenCode CLI" }));
     await c.findByText(/opencode mcp auth/);
     await userEvent.click(c.getByRole("tab", { name: "General" }));
+    c.getByRole("tab", { name: "General" }).blur();
   },
 };
 export const Keyboard: Story = {
@@ -249,5 +250,35 @@ export const SavedAlias: Story = {
     await expect(
       c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
     ).toBeDisabled();
+  },
+};
+export const CopyFeedback: Story = {
+  args: { section: "mcp" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const panel = c.getByRole("tabpanel");
+    const button = within(panel).getByRole("button");
+    const user = userEvent.setup();
+    c.getByRole("tab", { selected: true }).focus();
+    if (!matchMedia("(forced-colors: active)").matches)
+      await expect(
+        getComputedStyle(c.getByRole("tab", { selected: true })).outlineStyle,
+      ).toBe("none");
+    await user.tab();
+    await expect(button).toHaveFocus();
+    await expect(getComputedStyle(button).outlineWidth).toBe("1px");
+    const height = panel.getBoundingClientRect().height;
+    await user.click(button);
+    await waitFor(() =>
+      expect(button.querySelector(".lucide-check")).toBeInTheDocument(),
+    );
+    await expect(panel.getBoundingClientRect().height).toBe(height);
+    await expect(within(panel).getByRole("status")).toHaveTextContent(
+      /Copied|Copiado/,
+    );
+    await waitFor(
+      () => expect(button.querySelector(".lucide-copy")).toBeInTheDocument(),
+      { timeout: 3200 },
+    );
   },
 };
