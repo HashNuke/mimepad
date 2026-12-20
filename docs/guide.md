@@ -159,6 +159,12 @@ Existing notebook connections stay limited to Personal and may have no recorded 
 
 Remove calls to `create_thread`, `list_threads`, `read_thread`, and `send_to_thread`. These four tools are no longer available.
 
+### Editing notes over MCP
+
+Refresh the tool list after upgrading. Existing scripts must now pass `revision` to `edit_note`. Use the value returned by `read_note` or `create_note` for the same workspace and note. Every page includes the revision of the entire Markdown body. Renaming or moving the note does not advance this revision. If it changes between pages, reread the note before preparing a patch.
+
+A successful edit returns the resulting revision. A patch that leaves the text unchanged keeps the current revision. If another writer saved first, MimePad rejects the stale patch even when the target lines still match. On `document revision changed`, read the latest text, reconsider the patch and submit it with the revision you just read. MimePad never merges edits automatically.
+
 ### Storage
 
 On first startup MimePad creates the configured directory and opens or creates `mimepad.sqlite3` inside it. New installs default to `~/.mimepad/mimepad.sqlite3`. An explicit `repository_path` takes precedence. On upgrade, if the only default-location database is `~/notes/mimepad.sqlite3`, MimePad continues using it. New databases start empty using `src/schema.sql`. On restart, MimePad opens its existing database. An incompatible database causes startup to fail.

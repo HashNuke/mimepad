@@ -75,6 +75,8 @@ struct Grep {
 #[serde(deny_unknown_fields)]
 struct Edit {
     note_id: i64,
+    /// Revision from read_note, create_note or the last successful edit_note.
+    revision: i64,
     patch: String,
 }
 
@@ -398,7 +400,7 @@ impl NotesServer {
     }
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
-        description = "Read a note title, numbered content lines and the whole note’s revision. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
+        description = "Read a note title, numbered content lines and the revision of the entire Markdown body. Offset starts at 1. Omit limit to read through EOF. Returns createdAt and updatedAt in Unix milliseconds.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,
@@ -446,7 +448,7 @@ impl NotesServer {
     }
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
-        description = "Apply a Codex-style *** Begin Patch / @@ / *** End Patch update to the supplied note_id. Omit the file header. Prefix context with space, removals with -, additions with +. Omit display line numbers. Each hunk must identify one passage.",
+        description = "Apply a Codex-style *** Begin Patch / @@ / *** End Patch update at the supplied note revision. Returns the resulting revision. On conflict, reread the note and reconsider the patch. Omit the file header. Prefix context with space, removals with -, additions with +. Omit display line numbers. Each hunk must identify one passage.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,
@@ -462,7 +464,7 @@ impl NotesServer {
         }): Parameters<Scoped<Edit>>,
     ) -> Result<CallToolResult, String> {
         self.run(parts, workspace_id, move |repo| {
-            repo.edit(p.note_id, &p.patch)
+            repo.edit(p.note_id, p.revision, &p.patch)
         })
         .await
     }

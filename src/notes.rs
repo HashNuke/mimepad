@@ -327,39 +327,28 @@ impl Notebook {
         Ok(json!({"folder":folder,"note_id":note_id,"revision":revision,"url":url}))
     }
 
-    pub fn edit(&self, note_id: i64, patch: &str) -> Result<Value> {
+    pub fn edit(&self, note_id: i64, revision: i64, patch: &str) -> Result<Value> {
         let hunks = crate::patch::parse(patch)?;
         let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         self.authorize(&tx, crate::library::policy::Permission::Edit)?;
-        let source: String = tx
+        let (source, current): (String, i64) = tx
             .query_row(
-                "SELECT content FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
+                "SELECT content,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
                 [note_id, self.workspace_id],
-                |r| r.get(0),
+                |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?
             .context("note does not exist")?;
-        let updated = crate::patch::apply(&source, &hunks)?;
-        tx.execute(
-            "UPDATE notes SET content=?1, revision=revision+1, title=CASE WHEN auto_title THEN ?4 ELSE title END,
-             updated_at=max(updated_at, CAST(round(unixepoch('subsec') * 1000) AS INTEGER))
-             WHERE id=?2 AND workspace_id=?3 AND trash_id IS NULL AND content<>?1",
-            params![updated, note_id, self.workspace_id,crate::library::first_line(&updated)],
-        )?;
-        if source != updated {
-            crate::images::note_refs(
-                &tx,
-                self.workspace_id,
-                note_id,
-                &updated,
-                self.origin(),
-                Some((self, &source)),
-            )?;
+        if current != revision {
+            return Err(crate::library::Conflict.into());
         }
+        let updated = crate::patch::apply(&source, &hunks)?;
+        let revision =
+            crate::library::write_note(self, &tx, note_id, revision, &updated, Some(&source))?;
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
-        Ok(json!({"note_id":note_id,"url":url,"hunksApplied":hunks.len()}))
+        Ok(json!({"note_id":note_id,"url":url,"revision":revision,"hunksApplied":hunks.len()}))
     }
 }
 
@@ -426,7 +415,7 @@ mod tests {
             .unwrap();
         repo.connect()?
             .execute("UPDATE notes SET auto_title=1 WHERE id=?", [id])?;
-        owner.edit(id, "*** Begin Patch\n@@\n-before\n+after\n*** End Patch")?;
+        owner.edit(id, 1, "*** Begin Patch\n@@\n-before\n+after\n*** End Patch")?;
         assert_eq!(owner.read(id, 1, 1)?["title"], "after");
         assert_eq!(
             repo.connect()?
@@ -502,7 +491,11 @@ mod tests {
             assert!(alice.read(42, 1, 1).is_err());
             assert!(
                 alice
-                    .edit(42, "*** Begin Patch\n@@\n-secret\n+changed\n*** End Patch")
+                    .edit(
+                        42,
+                        1,
+                        "*** Begin Patch\n@@\n-secret\n+changed\n*** End Patch"
+                    )
                     .is_err()
             );
             assert!(crate::search::grep(&alice, Some("work"), vec!["secret".into()]).is_err());
@@ -596,12 +589,17 @@ mod tests {
         let patch = |before: &str, after: &str| {
             format!("*** Begin Patch\n@@\n-{before}\n+{after}\n*** End Patch")
         };
-        repo.edit(id, &patch("first", "second"))?;
+        repo.edit(id, 1, &patch("first", "second"))?;
         let edited = read()?;
         assert_eq!(edited["createdAt"], 1000);
         assert!(edited["updatedAt"].as_i64().unwrap() > 1000);
-        repo.edit(id, &patch("second", "second"))?;
-        assert!(repo.edit(id, &patch("missing", "third")).is_err());
+        assert_eq!(repo.edit(id, 2, &patch("second", "second"))?["revision"], 2);
+        assert!(
+            repo.edit(id, 1, &patch("second", "second"))
+                .unwrap_err()
+                .is::<crate::library::Conflict>()
+        );
+        assert!(repo.edit(id, 2, &patch("missing", "third")).is_err());
         assert_eq!(
             Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
                 .await?

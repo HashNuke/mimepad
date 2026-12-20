@@ -319,7 +319,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     );
     let id = meeting["note_id"].as_i64().unwrap();
     let read = |offset, limit| json!({"note_id":id,"offset":offset,"limit":limit});
-    let patch = |body: &str| json!({"note_id":id,"patch":format!("*** Begin Patch\n{body}\n*** End Patch")});
+    let patch = |revision: i64, body: &str| json!({"note_id":id,"revision":revision,"patch":format!("*** Begin Patch\n{body}\n*** End Patch")});
     assert_eq!(
         call(&client, "read_note", read(42, 1)).await?["content"],
         "42\t- Draft the agenda\n"
@@ -404,7 +404,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     );
     let db = rusqlite::Connection::open(checkout.join("mimepad.sqlite3"))?;
     db.execute(
-        "UPDATE notes SET content=? WHERE id=?2",
+        "UPDATE notes SET content=?,revision=revision+1 WHERE id=?2",
         rusqlite::params![format!("new line\n{source}"), id],
     )?;
     let stored = || {
@@ -413,10 +413,29 @@ async fn authenticated_note_workflow() -> Result<()> {
         })
     };
 
-    let update = patch(
-        "@@\n ## Friday\n-\n@@\n - Draft the agenda\n-- Review open issues\n+- Review outstanding issues\n+- Send the agenda",
-    );
-    call(&client, "edit_note", update).await?;
+    let update = |revision| {
+        patch(
+            revision,
+            "@@\n ## Friday\n-\n@@\n - Draft the agenda\n-- Review open issues\n+- Review outstanding issues\n+- Send the agenda",
+        )
+    };
+    // The target passage still matches, but the document has changed elsewhere.
+    let before = stored()?;
+    let mut missing = update(2);
+    missing.as_object_mut().unwrap().remove("revision");
+    assert!(call(&client, "edit_note", missing).await.is_err());
+    let stale = call(&client, "edit_note", update(1)).await.unwrap_err();
+    assert!(stale.to_string().contains("document revision changed"));
+    assert_eq!(stored()?, before);
+    let latest = call(&client, "read_note", read(41, 4)).await?;
+    assert_eq!(latest["revision"], 2);
+    let edited = call(
+        &client,
+        "edit_note",
+        update(latest["revision"].as_i64().unwrap()),
+    )
+    .await?;
+    assert_eq!(edited["revision"], 3);
     assert_eq!(
         call(&client, "read_note", read(43, 2)).await?["content"],
         "43\t- Review outstanding issues\n44\t- Send the agenda\n"
@@ -433,7 +452,7 @@ async fn authenticated_note_workflow() -> Result<()> {
         ),
     ] {
         assert!(
-            call(&client, "edit_note", patch(body))
+            call(&client, "edit_note", patch(3, body))
                 .await
                 .unwrap_err()
                 .to_string()
@@ -444,16 +463,27 @@ async fn authenticated_note_workflow() -> Result<()> {
     call(
         &client,
         "edit_note",
-        patch("@@\n new line\n-filler\n+unique"),
+        patch(3, "@@\n new line\n-filler\n+unique"),
     )
     .await?;
     assert!(stored()?.starts_with("new line\nunique\nfiller\n"));
     // Competing edits of the same original passage must never silently overwrite one another.
     let (a, b) = tokio::join!(
-        call(&client, "edit_note", patch("@@\n-unique\n+first writer")),
-        call(&client, "edit_note", patch("@@\n-unique\n+second writer"))
+        call(&client, "edit_note", patch(4, "@@\n-unique\n+first writer")),
+        call(
+            &client,
+            "edit_note",
+            patch(4, "@@\n-unique\n+second writer")
+        )
     );
     assert_ne!(a.is_ok(), b.is_ok());
+    assert!(
+        a.err()
+            .or(b.err())
+            .unwrap()
+            .to_string()
+            .contains("document revision changed")
+    );
     let saved = stored()?;
     assert_ne!(
         saved.contains("first writer"),

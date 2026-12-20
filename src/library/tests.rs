@@ -32,7 +32,7 @@ async fn recover_folder_and_enforce_retention() -> Result<()> {
     command(&a, json!({"op":"trashFolder","folder":"work"}))?;
     assert!(a.0.read(1, 1, 1).is_err());
     assert!(
-        a.0.edit(1, "*** Begin Patch\n@@\n-secret\n+draft\n*** End Patch")
+        a.0.edit(1, 1, "*** Begin Patch\n@@\n-secret\n+draft\n*** End Patch")
             .is_err()
     );
     assert_eq!(
@@ -113,6 +113,7 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     other["id"] = json!(2);
     assert!(command(&b, other).is_err());
     a.0.edit(
+        1,
         1,
         "*** Begin Patch\n@@\n-![x](/api/attachments/1)\n+removed\n*** End Patch",
     )?;
@@ -295,6 +296,28 @@ async fn account_settings_follow_the_actor() -> Result<()> {
         [],
         |r| r.get::<_, bool>(0)
     )?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn browser_and_mcp_share_content_revisions() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    repo.connect()?.execute_batch(
+        "INSERT INTO workspaces(name,slug) VALUES('Team','team');
+         INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'editor');",
+    )?;
+    let browser = Library(repo.workspace(1, 3));
+    let agent = repo.workspace(2, 3);
+    let note = agent.create("work", None, "one\ntwo")?;
+    let id = note["note_id"].as_i64().unwrap();
+    let save = |revision| json!({"op":"save","kind":"note","id":id,"revision":revision,"content":"one\nsecond"});
+    assert_eq!(command(&browser, save(1))?["revision"], 2);
+    let patch = "*** Begin Patch\n@@\n-one\n+first\n*** End Patch";
+    assert!(agent.edit(id, 1, patch).unwrap_err().is::<Conflict>());
+    assert_eq!(agent.read(id, 1, 2)?["content"], "1\tone\n2\tsecond\n");
+    assert_eq!(agent.edit(id, 2, patch)?["revision"], 3);
+    assert!(command(&browser, save(2)).unwrap_err().is::<Conflict>());
+    assert_eq!(agent.read(id, 1, 2)?["content"], "1\tfirst\n2\tsecond\n");
     Ok(())
 }
 
@@ -672,7 +695,7 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
         "UPDATE notes SET content='broken ![x](/api/w/3/attachments/1)' WHERE id=2",
         [],
     )?;
-    scoped.edit(2,"*** Begin Patch\n@@\n-broken ![x](/api/w/3/attachments/1)\n+fixed ![x](/api/w/3/attachments/1)\n*** End Patch")?;
+    scoped.edit(2,1,"*** Begin Patch\n@@\n-broken ![x](/api/w/3/attachments/1)\n+fixed ![x](/api/w/3/attachments/1)\n*** End Patch")?;
     assert_eq!(
         scoped.read(2, 1, 1)?["content"],
         "1\tfixed ![x](/api/w/3/attachments/1)\n"

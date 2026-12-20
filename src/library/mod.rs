@@ -249,19 +249,7 @@ impl Library {
                     )?
                 }
                 Kind::Note => {
-                    let new = store
-                        .save(kind, id, revision, &content, &first_line(&content))?
-                        .ok_or(Conflict)?;
-                    if new != revision {
-                        crate::images::note_refs(
-                            &tx,
-                            store.workspace,
-                            id,
-                            &content,
-                            self.0.origin(),
-                            None,
-                        )?;
-                    }
+                    let new = write_note(&self.0, &tx, id, revision, &content, None)?;
                     result = json!({"revision":new});
                 }
             },
@@ -293,6 +281,35 @@ impl Library {
         tx.commit()?;
         Ok(result)
     }
+}
+
+pub(crate) fn write_note(
+    repo: &Notebook,
+    tx: &rusqlite::Transaction<'_>,
+    id: i64,
+    revision: i64,
+    content: &str,
+    previous_tool_content: Option<&str>,
+) -> Result<i64> {
+    let store = Store {
+        tx,
+        actor: repo.actor,
+        workspace: repo.workspace_id,
+    };
+    let new = store
+        .save(Kind::Note, id, revision, content, &first_line(content))?
+        .ok_or(Conflict)?;
+    if new != revision {
+        crate::images::note_refs(
+            tx,
+            store.workspace,
+            id,
+            content,
+            repo.origin(),
+            previous_tool_content.map(|source| (repo, source)),
+        )?;
+    }
+    Ok(new)
 }
 
 pub(crate) fn first_line(text: &str) -> String {
