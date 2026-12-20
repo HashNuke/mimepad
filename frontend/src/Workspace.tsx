@@ -10,6 +10,8 @@ import { useText } from "./i18n";
 import { keyOf, type DocumentItem, type Scope, type TrashEntry } from "./types";
 import {
   captureSession,
+  request,
+  menuRelease,
   execute,
   load,
   upload,
@@ -45,6 +47,18 @@ export function Workspace({
   const t = useText(),
     intl = useIntl();
   const [data, setData] = useState<Snapshot>();
+  const [cached, setCached] = useState<User>();
+  const menuRequest = useRef(0);
+  async function refreshRelease() {
+    const id = ++menuRequest.current;
+    try {
+      const profile = await request<User>("/api/session");
+      if (id === menuRequest.current && profile.session === user.session)
+        setCached(profile);
+    } catch {
+      // Keep the last known version when the server is unreachable.
+    }
+  }
   const [failed, fail] = useState(false);
   const [pending, setPending] = useState(false);
   const [query, search] = useState("");
@@ -275,6 +289,8 @@ export function Workspace({
   return (
     <>
       <Library
+        release={menuRelease(user, cached)}
+        onAccountOpen={refreshRelease}
         username={user.username}
         folders={data?.folders.map((f) => f.name) ?? []}
         colors={new Map(data?.folders.map((f) => [f.name, f.color]))}

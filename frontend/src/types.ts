@@ -50,6 +50,7 @@ export type LibraryActions = {
   deleteFolder: (folder: string) => void;
 };
 export type LibraryProps = {
+  onAccountOpen?: () => void;
   release?: {
     current: string;
     available?: { version: string; changelog: string };

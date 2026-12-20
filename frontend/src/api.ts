@@ -1,4 +1,4 @@
-import type { DocumentItem, FolderColor, TrashEntry } from "./types";
+import type { DocumentItem, FolderColor, TrashEntry, LibraryProps } from "./types";
 let session: string | null = null;
 export function setSession(next: string | null) {
   session = next;
@@ -11,10 +11,14 @@ export function captureSession() {
   };
 }
 export type User = {
+  release: NonNullable<LibraryProps["release"]>;
   session: string;
   username: string;
   timeZone: string | null;
 };
+export function menuRelease(user: User, cached?: User) {
+  return cached?.session === user.session ? cached.release : user.release;
+}
 export type DocumentRecord = Pick<
   DocumentItem,
   "kind" | "id" | "title" | "folder" | "starred" | "autoTitle"
@@ -44,7 +48,8 @@ export async function request<T>(
   method = "GET",
   body?: unknown,
 ): Promise<T> {
-  const authenticated = path !== "/api/session" || method === "DELETE";
+  const authenticated =
+    path !== "/api/session" || method === "DELETE" || (method === "GET" && !!session);
   const expected = session;
   if (authenticated && !expected) throw new RequestError(401);
   const multipart = body instanceof FormData;

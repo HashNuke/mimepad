@@ -72,6 +72,7 @@ export function Library({
   children,
   tools,
   release,
+  onAccountOpen,
   workspaceControl,
   inbox,
   canPurge = true,
@@ -388,7 +389,10 @@ export function Library({
           <button
             ref={accountButton}
             aria-expanded={menu === "account"}
-            onClick={() => toggle("account")}
+            onClick={() => {
+              if (menu !== "account") onAccountOpen?.();
+              toggle("account");
+            }}
           >
             <span className={styles.avatar}>
               {username[0].toUpperCase()}
