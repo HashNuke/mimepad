@@ -4,12 +4,20 @@
 [![Latest release](https://img.shields.io/github/v/release/HashNuke/mimepad)](https://github.com/HashNuke/mimepad/releases/latest)
 [![Changelog](https://img.shields.io/badge/Changelog-6543da)](CHANGELOG.md)
 
-**One notebook for you, your team, and your AI assistants**
+**MimePad is a self-hosted, collaborative notebook for humans and AI assistants.**
 
-- 📝 Markdown notes and editable Excalidraw diagrams
-- 💬 Shared context across chats and MCP clients
-- 🔐 Per-client access to workspaces and folders
-- 🏠 Self-hosted · One binary · Local SQLite storage
+A shared knowledge base where you write, draw, collaborate, and give AI assistants access to exactly what they need.
+
+- 📝 Rich Markdown editing with live formatting
+- 🎨 Editable diagrams and whiteboards with Excalidraw
+- 👥 Private and shared workspaces with role-based permissions
+- 🔍 Full-text search across your notes
+- 🤖 Native MCP integration for AI assistants
+- 🔐 Per-client workspace and folder permissions
+- ♻️ Recoverable documents and folders
+- 🏠 Self-hosted, single binary, SQLite storage
+
+**Your notes. Your infrastructure. Shared context across every AI assistant.**
 
 **[Download MimePad](https://github.com/HashNuke/mimepad/releases/latest)** · [Connect ChatGPT](docs/guide.md#connect-chatgpt) · [User guide](docs/guide.md)
 
@@ -40,7 +48,7 @@ mimepad
 
 [Scripted setup](docs/guide.md#scripted-setup)
 
-**Optional** — To connect a local AI assistant that supports [MimePad’s OAuth requirements](docs/guide.md#connect-chatgpt), add `http://127.0.0.1:8467/mcp` as an MCP server in its settings.
+If you use a local AI assistant that supports [MimePad’s OAuth requirements](docs/guide.md#connect-chatgpt), add `http://127.0.0.1:8467/mcp` as an MCP server in its settings.
 
 ## License
 
