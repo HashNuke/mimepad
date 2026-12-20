@@ -2,6 +2,8 @@ pub mod drawings;
 pub mod policy;
 use policy::Permission;
 mod repository;
+mod targets;
+use targets::Targets;
 mod trash_repository;
 const RETENTION: i64 = 31 * 24 * 3600;
 use crate::notes::{Notebook, validate_folder};
@@ -492,12 +494,13 @@ impl Library {
 
         if kind == Kind::Drawing {
             let mut scene: Value = serde_json::from_str(doc["content"].as_str().unwrap())?;
-            drawings::redact_cards(&store, &mut scene, Some(self.0.origin()))?;
+            let targets = Targets::scene(&store, self.0.origin(), &scene, true)?;
+            drawings::redact_cards(&targets, &mut scene, Some(self.0.origin()))?;
             let mut cards = Vec::new();
             for element in scene["elements"].as_array().unwrap() {
                 let link = element["link"].as_str().unwrap_or_default();
-                if let Some(note) = internal_note(&store, self.0.origin(), link)?
-                    && let Some((title, snippet)) = store.card_preview(note)?
+                if let Some(note) = targets.internal(self.0.origin(), link)
+                    && let Some((title, snippet)) = targets.preview(note)
                 {
                     cards.push(json!({"id":note,"kind":"note","sourceLink":link,"title":title,"snippet":snippet,"url":linked_url(&address,note,link)}));
                 }
@@ -507,13 +510,24 @@ impl Library {
         } else {
             use pulldown_cmark::{Event, Parser, Tag};
             let mut links = serde_json::Map::new();
-            for event in Parser::new_ext(
+            let destinations: Vec<_> = Parser::new_ext(
                 doc["content"].as_str().unwrap_or_default(),
                 pulldown_cmark::Options::ENABLE_TABLES,
-            ) {
-                if let Event::Start(Tag::Link { dest_url, .. }) = event
-                    && let Some(note) = internal_note(&store, self.0.origin(), &dest_url)?
-                    && store.active_note(note)?
+            )
+            .filter_map(|event| match event {
+                Event::Start(Tag::Link { dest_url, .. }) => Some(dest_url),
+                _ => None,
+            })
+            .collect();
+            let targets = Targets::load(
+                &store,
+                self.0.origin(),
+                destinations.iter().map(|url| (url.as_ref(), None)),
+                false,
+            )?;
+            for dest_url in destinations {
+                if let Some(note) = targets.internal(self.0.origin(), &dest_url)
+                    && targets.active(note)
                 {
                     links.insert(
                         dest_url.to_string(),
@@ -531,25 +545,4 @@ impl Library {
 fn linked_url(address: &str, note: i64, raw: &str) -> String {
     let suffix = raw.find(['?', '#']).map_or("", |i| &raw[i..]);
     format!("{address}/notes/{note}{suffix}")
-}
-fn internal_note(store: &Store<'_>, origin: &str, raw: &str) -> Result<Option<i64>> {
-    let path = raw.strip_prefix(origin).unwrap_or(raw);
-    let path = path.split(['?', '#']).next().unwrap_or_default();
-    let id = if let Some(id) = path.strip_prefix("/notes/") {
-        id
-    } else if let Some((slug, id)) = path
-        .strip_prefix("/w/")
-        .and_then(|s| s.split_once("/notes/"))
-    {
-        if !store.recognizes_slug(slug)? {
-            return Ok(None);
-        }
-        id
-    } else {
-        return Ok(None);
-    };
-    Ok(id
-        .parse::<i64>()
-        .ok()
-        .filter(|n| *n > 0 && n.to_string() == id))
 }

@@ -253,16 +253,38 @@ impl Store<'_> {
 }
 
 impl Store<'_> {
-    pub fn card_preview(&self, id: i64) -> Result<Option<(String, String)>> {
-        Ok(self.tx.optional("SELECT title, substr(content,1,200) FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![self.workspace,id])?)
+    pub fn slugs(
+        &self,
+        requested: &std::collections::HashSet<&str>,
+    ) -> Result<std::collections::HashSet<String>> {
+        Ok(self
+            .tx
+            .all(
+                "WITH requested AS (SELECT value FROM json_each(?2))
+            SELECT slug FROM workspaces WHERE id=?1 AND slug IN requested
+            UNION ALL SELECT slug FROM retired_slugs WHERE workspace_id=?1 AND slug IN requested",
+                bind![self.workspace, serde_json::to_string(requested)?],
+            )?
+            .into_iter()
+            .collect())
     }
 
-    pub fn active_note(&self, id: i64) -> Result<bool> {
-        Ok(self.tx.one("SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders))",bind![self.workspace, id])?)
+    pub fn linked_notes(
+        &self,
+        ids: &std::collections::HashSet<i64>,
+        previews: bool,
+    ) -> Result<std::collections::HashMap<i64, (String, String)>> {
+        let rows=self.tx.all::<(i64,String,String)>(
+            "SELECT id, CASE WHEN ?3 THEN title ELSE '' END, CASE WHEN ?3 THEN substr(content,1,200) ELSE '' END
+             FROM notes WHERE workspace_id=?1 AND trash_id IS NULL AND id IN (SELECT value FROM json_each(?2))
+             AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?1)",
+             bind![self.workspace,serde_json::to_string(ids)?,previews])?;
+        Ok(rows
+            .into_iter()
+            .map(|(id, title, text)| (id, (title, text)))
+            .collect())
     }
-}
 
-impl Store<'_> {
     pub fn document(&self, kind: Kind, id: i64, trash: bool) -> Result<Value> {
         let sql=match kind {
             Kind::Note=>"SELECT 'note',n.title,n.content,n.created_at,n.updated_at,n.revision,n.auto_title,
@@ -303,12 +325,6 @@ impl Store<'_> {
         Ok(
             json!({"kind":kind,"id":id,"title":title,"content":content,"created":created,"updated":updated,"revision":revision,"autoTitle":auto_title,"starred":starred,"folder":folder,"trashId":trash_id}),
         )
-    }
-}
-
-impl Store<'_> {
-    pub fn recognizes_slug(&self, slug: &str) -> Result<bool> {
-        Ok(self.tx.one("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND slug=?2 UNION ALL SELECT 1 FROM retired_slugs WHERE workspace_id=?1 AND slug=?2)",bind![self.workspace,slug])?)
     }
 }
 

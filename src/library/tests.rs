@@ -801,3 +801,49 @@ async fn create_note_preserves_transport_defaults_without_reloading() -> Result<
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn linked_documents_load_in_batches() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    let mut elements = vec![];
+    let mut markdown = String::new();
+    for id in 1..=16 {
+        lib.0.create("work", None, "body")?;
+        let link = format!("/w/personal/notes/{id}");
+        markdown.push_str(&format!("[n]({link})\n"));
+        elements.push(
+            json!({"type":"text","id":id.to_string(),"link":link,"customData":{"noteId":id}}),
+        );
+    }
+    let note = lib.0.create("work", None, &markdown)?;
+    let (board, create) = crate::storage::count_queries(|| {
+        drawings::create(
+            &lib.0,
+            serde_json::from_value(
+                json!({"title":"batch","folder":"work","scene":{"elements":elements}}),
+            )?,
+        )
+    });
+    let id = board?["drawing_id"].as_i64().unwrap();
+    let (page, web) = crate::storage::count_queries(|| lib.read("drawings", id));
+    assert_eq!(page?["cards"].as_array().unwrap().len(), 16);
+    let (doc, md) =
+        crate::storage::count_queries(|| lib.read("notes", note["note_id"].as_i64().unwrap()));
+    assert_eq!(doc?["links"].as_object().unwrap().len(), 16);
+    let (compact, mcp) = crate::storage::count_queries(|| {
+        drawings::read(
+            &lib.0,
+            drawings::Read {
+                drawing_id: id,
+                structured: false,
+            },
+        )
+    });
+    assert_eq!(compact?["elements"][15]["note_id"], 16);
+    assert!(
+        create <= 14 && web <= 7 && md <= 7 && mcp <= 7,
+        "create {create}, web {web}, markdown {md}, tool {mcp}"
+    );
+    Ok(())
+}

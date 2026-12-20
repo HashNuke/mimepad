@@ -1,4 +1,4 @@
-use super::{Conflict, Kind, Store};
+use super::{Conflict, Kind, Store, Targets};
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Context, Result, ensure};
 
@@ -75,7 +75,7 @@ pub fn validate(scene: &Value) -> Result<()> {
 }
 
 pub(super) fn redact_cards(
-    store: &Store<'_>,
+    targets: &Targets,
     scene: &mut Value,
     origin: Option<&str>,
 ) -> Result<()> {
@@ -84,15 +84,14 @@ pub(super) fn redact_cards(
         .context("missing elements")?
     {
         if let Some(origin) = origin
-            && let Some(id) =
-                super::internal_note(store, origin, el["link"].as_str().unwrap_or_default())?
-            && !store.active_note(id)?
+            && let Some(id) = targets.internal(origin, el["link"].as_str().unwrap_or_default())
+            && !targets.active(id)
         {
             el["link"] = Value::Null;
             el["mimepadHiddenLink"] = json!(true);
         }
         if let Some(id) = el["customData"]["noteId"].as_i64()
-            && !store.active_note(id)?
+            && !targets.active(id)
         {
             el["text"] = json!("");
             el["originalText"] = json!("");
@@ -114,14 +113,15 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
 
     let id = p.drawing_id;
     let (folder, title, revision, mut scene) = store.board(id)?;
-    redact_cards(&store, &mut scene, p.structured.then_some(repo.origin()))?;
+    let targets = Targets::scene(&store, repo.origin(), &scene, !p.structured)?;
+    redact_cards(&targets, &mut scene, p.structured.then_some(repo.origin()))?;
     let elements = scene["elements"]
         .as_array_mut()
         .context("missing elements")?;
     elements.retain(|el| el["isDeleted"] != true);
     for el in elements.iter_mut() {
         if let Some(target) = el["customData"]["noteId"].as_i64()
-            && !store.active_note(target)?
+            && !targets.active(target)
         {
             el["customData"].as_object_mut().unwrap().remove("noteId");
             if !p.structured {
@@ -133,11 +133,9 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
     if p.structured {
         let mut references = vec![];
         for el in elements {
-            if let Some(note) = super::internal_note(
-                &store,
-                repo.origin(),
-                el["link"].as_str().unwrap_or_default(),
-            )? && store.active_note(note)?
+            if let Some(note) =
+                targets.internal(repo.origin(), el["link"].as_str().unwrap_or_default())
+                && targets.active(note)
             {
                 references.push(json!({"element_id":el["id"],"note_id":note,"url":super::linked_url(&address,note,el["link"].as_str().unwrap_or_default())}));
             }
@@ -168,15 +166,13 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
             if let Some(file) = el["fileId"].as_str() {
                 item["attachment_id"] = scene["attachments"][file].clone();
             }
-            if let Some(note) = super::internal_note(
-                &store,
-                repo.origin(),
-                el["link"].as_str().unwrap_or_default(),
-            )? {
+            if let Some(note) =
+                targets.internal(repo.origin(), el["link"].as_str().unwrap_or_default())
+            {
                 let is_card =
                     el["type"] == "text" && el["customData"]["noteId"].as_i64() == Some(note);
                 let active = if is_card {
-                    if let Some((title, content)) = store.card_preview(note)? {
+                    if let Some((title, content)) = targets.preview(note) {
                         let excerpt = content
                             .split_whitespace()
                             .collect::<Vec<_>>()
@@ -197,7 +193,7 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
                         false
                     }
                 } else {
-                    store.active_note(note)?
+                    targets.active(note)
                 };
                 if active {
                     item["note_id"] = json!(note);
@@ -269,6 +265,18 @@ pub(super) fn write(
         .filter(|e| e["isDeleted"] != true)
         .filter_map(|e| e["id"].as_str().map(str::to_owned))
         .collect();
+    let changed = elements
+        .iter()
+        .filter(|el| el["isDeleted"] != true)
+        .filter_map(|el| {
+            let old = previous.get(el["id"].as_str()?).map(|pair| pair.0.as_str());
+            let new = el["link"].as_str();
+            if old == new {
+                return None;
+            }
+            Some((new.or(old)?, None))
+        });
+    let targets = Targets::load(store, repo.origin(), changed, false)?;
     // A redacted scene must round-trip while a linked note is recoverable.
     for el in elements {
         if el["isDeleted"] == true {
@@ -298,8 +306,8 @@ pub(super) fn write(
             == Some(json!(true));
         if el["link"].is_null()
             && let Some(link) = prior
-            && let Some(target) = super::internal_note(store, repo.origin(), link)?
-            && (hidden || !store.active_note(target)?)
+            && let Some(target) = targets.internal(repo.origin(), link)
+            && (hidden || !targets.active(target))
         {
             el["link"] = json!(link);
             if hidden
@@ -311,10 +319,9 @@ pub(super) fn write(
         }
         let link = el["link"].as_str();
         if link != prior
-            && let Some(target) =
-                super::internal_note(store, repo.origin(), link.unwrap_or_default())?
+            && let Some(target) = targets.internal(repo.origin(), link.unwrap_or_default())
         {
-            ensure!(store.active_note(target)?, "note unavailable");
+            ensure!(targets.active(target), "note unavailable");
         }
     }
     let body = serde_json::to_string(&scene)?;
