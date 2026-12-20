@@ -90,7 +90,11 @@ const marks: Record<string, string> = {
   Link: styles.link,
   CodeText: styles.blockCode,
 };
-function decorate(view: EditorView, resolve: ResolveImage) {
+function decorate(
+  view: EditorView,
+  resolve: ResolveImage,
+  link?: (path: string) => string | undefined,
+) {
   const { state } = view;
   const ranges: Range<Decoration>[] = [];
   const tree = syntaxTree(state);
@@ -116,9 +120,17 @@ function decorate(view: EditorView, resolve: ResolveImage) {
       }
       if (Object.hasOwn(marks, name))
         ranges.push(Decoration.mark({ class: marks[name] }).range(a, b));
+      if (name === "Link" && !selected(a, b)) {
+        const url = node.getChild("URL");
+        const href = url && link?.(state.sliceDoc(url.from, url.to));
+        if (typeof href === "string")
+          ranges.push(
+            Decoration.mark({ tagName: "a", attributes: { href } }).range(a, b),
+          );
+      }
       if (name === "Image") {
         const match =
-          /^!\[([^\]\n]*)\]\((\/(?:drawings|api\/attachments)\/[\w.-]+)\)$/.exec(
+          /^!\[([^\]\n]*)\]\(((?:https?:\/\/[^/\s]+)?\/(?:drawings|w\/[\w-]+\/drawings|api\/(?:w\/\d+\/)?attachments)\/[\w.-]+)\)$/.exec(
             state.sliceDoc(a, b),
           );
         if (match && !selected(a, b)) {
@@ -173,12 +185,15 @@ function decorate(view: EditorView, resolve: ResolveImage) {
   });
   return Decoration.set(ranges, true);
 }
-export function livePreview(resolve: ResolveImage) {
+export function livePreview(
+  resolve: ResolveImage,
+  link?: (path: string) => string | undefined,
+) {
   return ViewPlugin.fromClass(
     class {
       decorations;
       constructor(view: EditorView) {
-        this.decorations = decorate(view, resolve);
+        this.decorations = decorate(view, resolve, link);
       }
       update(update: ViewUpdate) {
         if (
@@ -191,7 +206,7 @@ export function livePreview(resolve: ResolveImage) {
             tr.effects.some((e) => e.is(refreshPreview)),
           )
         ) {
-          this.decorations = decorate(update.view, resolve);
+          this.decorations = decorate(update.view, resolve, link);
         }
       }
     },

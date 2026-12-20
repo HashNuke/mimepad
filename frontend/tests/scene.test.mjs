@@ -47,8 +47,10 @@ test("linked cards refresh only from matching active notes without mutating save
   assert.equal(card.text, "old");
   assert.equal(result[1], other);
   assert.deepEqual(
-    drawingIds("![x](/drawings/3) ![](/drawings/3) [link](/drawings/1)"),
-    [3],
+    drawingIds(
+      "![x](/drawings/3) ![](/drawings/3) [link](/drawings/1) ![](/w/design/drawings/4)",
+    ),
+    [3, 4],
   );
 });
 
@@ -79,4 +81,26 @@ test("place diagrams near viewport center without covering earlier inserts", asy
   const rect = { x: 10, y: 15, width: 80, height: 70 };
   assert.deepEqual(placeInsert(50, 50, 80, 70, []), { x: 10, y: 15 });
   assert.ok(placeInsert(50, 50, 80, 70, [rect]).x >= 90);
+});
+
+test("redacted cards survive editor restore and retain their link marker", async () => {
+  const { refreshCards } = await import("../src/drawings/scene.ts");
+  const [card] = refreshCards(
+    [
+      {
+        id: "item",
+        type: "text",
+        link: null,
+        mimepadHiddenLink: true,
+        text: "",
+        originalText: "",
+        customData: { noteId: 4 },
+      },
+    ],
+    [],
+    "Unavailable",
+  );
+  assert.equal(card.text, "Unavailable");
+  assert.equal(card.originalText, card.text);
+  assert.equal(card.mimepadHiddenLink, true);
 });

@@ -24,6 +24,7 @@ export interface NoteProps {
   onRetry: () => void;
   onCompare: () => void;
   onImage: (file: File) => string | Promise<string>;
+  links?: Record<string, string>;
   resolveImage?: (src: string) => string;
   figure?: (
     src: string,
@@ -41,6 +42,7 @@ export function Note({
   onCompare,
   figure,
   resolveImage,
+  links,
 }: NoteProps) {
   const t = useText();
   const renderDocument = (body: ReactNode) => (
@@ -76,6 +78,7 @@ export function Note({
         source={source}
         onChange={onChange}
         onImage={onImage}
+        link={(url) => links?.[url]}
         resolve={(url) => figure?.(url) ?? resolveImage?.(url)}
         renderDocument={renderDocument}
         toolbarEnd={<EditedDate created={created} modified={modified} />}
@@ -86,6 +89,16 @@ export function Note({
       <Markdown
         remarkPlugins={[gfm]}
         components={{
+          a: ({ href, children, title }) => (
+            <a
+              href={
+                href && Object.hasOwn(links ?? {}, href) ? links?.[href] : href
+              }
+              title={title}
+            >
+              {children}
+            </a>
+          ),
           img: ({ src, alt }) => {
             if (typeof src !== "string") return null;
             const item = figure?.(src);
@@ -105,11 +118,10 @@ export function Note({
                   </span>
                 </button>
               );
-            return src.startsWith("/api/attachments/") ? (
-              <img src={resolveImage?.(src) ?? src} alt={alt ?? ""} />
-            ) : (
-              <span>{alt}</span>
-            );
+            const url =
+              resolveImage?.(src) ??
+              (src.startsWith("/api/attachments/") ? src : "");
+            return url ? <img src={url} alt={alt ?? ""} /> : <span>{alt}</span>;
           },
           input: ({ checked }) => (
             <span

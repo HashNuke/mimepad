@@ -29,7 +29,13 @@ export async function packScene(
   });
 }
 
-type CardNote = { kind: string; id: number; title: string; snippet: string };
+type CardNote = {
+  sourceLink?: string;
+  kind: string;
+  id: number;
+  title: string;
+  snippet: string;
+};
 export function cardText(note: CardNote) {
   return [note.title, note.snippet.replace(/\s+/g, " ").trim().slice(0, 60)]
     .filter(Boolean)
@@ -39,6 +45,7 @@ export function refreshCards<
   T extends {
     type: string;
     link?: string | null;
+    mimepadHiddenLink?: boolean;
     customData?: Record<string, unknown>;
   },
 >(elements: readonly T[], docs: CardNote[], unavailable: string): T[] {
@@ -51,7 +58,9 @@ export function refreshCards<
     if (
       typeof id !== "number" ||
       el.type !== "text" ||
-      el.link !== "/notes/" + id
+      (!el.mimepadHiddenLink &&
+        el.link !== "/notes/" + id &&
+        !(note && note.sourceLink && note.sourceLink === el.link))
     )
       return el;
     const text = note ? cardText(note) : unavailable;
@@ -62,7 +71,9 @@ export function drawingIds(markdown: string) {
   return [
     ...new Set(
       Array.from(
-        markdown.matchAll(/!\[[^\]\n]*\]\(\/drawings\/(\d+)\)/g),
+        markdown.matchAll(
+          /!\[[^\]\n]*\]\((?:https?:\/\/[^/\s]+)?\/(?:w\/[\w-]+\/)?drawings\/(\d+)\)/g,
+        ),
         (m) => Number(m[1]),
       ),
     ),

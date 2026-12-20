@@ -38,6 +38,7 @@ export interface EditorProps {
   source: string;
   onChange: (value: string) => void;
   onImage: (file: File) => string | Promise<string>;
+  link?: (path: string) => string | undefined;
   resolve: ResolveImage;
   initialSourceMode?: boolean;
   toolbarEnd?: ReactNode;
@@ -248,7 +249,10 @@ export function MarkdownEditor(props: EditorProps) {
           ? []
           : [
               tablePreview(view.hasFocus),
-              livePreview((path) => current.current.resolve(path)),
+              livePreview(
+                (path) => current.current.resolve(path),
+                (path) => current.current.link?.(path),
+              ),
             ],
       ]),
     });

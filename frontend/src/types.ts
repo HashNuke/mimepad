@@ -1,5 +1,7 @@
 export type Kind = "note" | "drawing";
 export type DocumentItem = {
+  sourceLink?: string;
+  url?: string;
   id: number;
   kind: Kind;
   title: string;
