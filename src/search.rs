@@ -39,7 +39,7 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let regex = RegexBuilder::new(&pattern)
         .case_insensitive(opts.ignore_case)
         .build()?;
-    let db = repo.connect()?;
+    let db = repo.personal_connection()?;
     if let Some(name) = folder_filter {
         validate_folder(name)?;
         ensure!(

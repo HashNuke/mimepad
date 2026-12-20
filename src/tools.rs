@@ -486,10 +486,13 @@ impl NotesServer {
         let user = access.user_id;
         tokio::task::spawn_blocking(move || {
             let repo = db.for_user(user)?;
+            let address = repo.address(&repo.connect()?)?;
             let mut value = action(&repo)?;
             let link = |v: &mut Value| {
-                if let Some(id) = v["note_id"].as_i64() {
-                    v["url"] = json!(format!("{}/notes/{id}", repo.origin()));
+                if let Some(id) = v["note_id"].as_i64()
+                    && v.get("url").is_none()
+                {
+                    v["url"] = json!(format!("{address}/notes/{id}"));
                 }
             };
             link(&mut value);

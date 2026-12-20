@@ -459,7 +459,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let title_only = call(&client, "grep_notes", grep(json!(["-iF", "PLANNING"]))).await?;
     assert_eq!(
         title_only["lines"],
-        json!([{"url":format!("https://mimepad.example/notes/{id}"),"folder":"work","note_id":id,"title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
+        json!([{"url":format!("https://mimepad.example/w/personal/notes/{id}"),"folder":"work","note_id":id,"title":"Friday planning","kind":"title","lineNumber":null,"text":"Friday planning"}])
     );
     let both = call(&client, "grep_notes", grep(json!(["-C0", "Friday"]))).await?;
     assert_eq!(both["lines"].as_array().unwrap().len(), 2);

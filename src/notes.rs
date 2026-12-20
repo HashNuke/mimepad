@@ -144,6 +144,15 @@ impl Repository {
 }
 
 impl Notebook {
+    pub(crate) fn address(&self, db: &Connection) -> Result<String> {
+        let slug: String = db.query_row(
+            "SELECT slug FROM workspaces WHERE id=?",
+            [self.workspace_id],
+            |r| r.get(0),
+        )?;
+        Ok(format!("{}/w/{slug}", self.origin()))
+    }
+
     pub fn origin(&self) -> &str {
         &self.db.origin
     }
@@ -152,9 +161,22 @@ impl Notebook {
         self.db.connect()
     }
 
+    pub(crate) fn personal_connection(&self) -> Result<Connection> {
+        let db = self.connect()?;
+        ensure!(
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=? AND personal_owner=?)",
+                [self.workspace_id, self.actor],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "unavailable"
+        );
+        Ok(db)
+    }
+
     pub fn create_folder(&self, folder: &str) -> Result<Value> {
         validate_folder(folder)?;
-        let inserted = self.connect()?.execute(
+        let inserted = self.personal_connection()?.execute(
             "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING",
             params![self.workspace_id, folder],
         )?;
@@ -163,7 +185,7 @@ impl Notebook {
     }
 
     pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
-        let db = self.connect()?;
+        let db = self.personal_connection()?;
         let mut query = db.prepare(
             "SELECT name FROM folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",
         )?;
@@ -175,7 +197,7 @@ impl Notebook {
     pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
         let (folder, source, title, created_at, updated_at) = self
-            .connect()?
+            .personal_connection()?
             .query_row(
                 "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL",
                 [note_id,self.workspace_id],
@@ -210,7 +232,7 @@ impl Notebook {
 
     pub fn create(&self, folder: &str, title: Option<&str>, content: &str) -> Result<Value> {
         validate_folder(folder)?;
-        let mut db = self.connect()?;
+        let mut db = self.personal_connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT OR IGNORE INTO folders(workspace_id,name) VALUES(?,?)",
@@ -227,13 +249,14 @@ impl Notebook {
             |r| r.get(0),
         )?;
         crate::images::note_refs(&tx, self.workspace_id, note_id, content)?;
+        let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
-        Ok(json!({"folder":folder,"note_id":note_id}))
+        Ok(json!({"folder":folder,"note_id":note_id,"url":url}))
     }
 
     pub fn edit(&self, note_id: i64, patch: &str) -> Result<Value> {
         let hunks = crate::patch::parse(patch)?;
-        let mut db = self.connect()?;
+        let mut db = self.personal_connection()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let source: String = tx
             .query_row(
@@ -253,8 +276,9 @@ impl Notebook {
         if source != updated {
             crate::images::note_refs(&tx, self.workspace_id, note_id, &updated)?;
         }
+        let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
-        Ok(json!({"note_id":note_id,"hunksApplied":hunks.len()}))
+        Ok(json!({"note_id":note_id,"url":url,"hunksApplied":hunks.len()}))
     }
 }
 
