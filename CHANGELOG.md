@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.2 - 2026-12-20
+
+- Laravel Rust models and relationships now handle routine storage operations across documents, workspaces, accounts and OAuth grants. The browser UI, MCP tool contracts, revision checks and database schema (version 12) are unchanged.
+- MimePad batches attachment checks when saving documents with multiple images. Browser and MCP requests share document services. Document reads and copies respect folder visibility.
+- **Upgrading from before 1.4.0?** Stop MimePad and back up your database and configuration first. Review the [1.4.0 migration and MCP changes](https://github.com/HashNuke/mimepad/releases/tag/v1.4.0), including workspace selection and required note revisions.
+
 ## 1.4.1 - 2026-12-20
 
 - MimePad now uses Laravel Rust models and database connections for SQLite access. Schema version 12, the browser UI, MCP tool contracts and revision checks are unchanged from 1.4.0.

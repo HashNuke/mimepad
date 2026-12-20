@@ -97,17 +97,17 @@ For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `
 
 ### Install a release
 
-Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.4.1 archives are `mimepad-v1.4.1-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.4.1-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.4.2 archives are `mimepad-v1.4.2-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.4.2-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
 
 In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
 
 ```sh
 # Linux x86-64
-archive=mimepad-v1.4.1-x86_64-unknown-linux-gnu.tar.gz
+archive=mimepad-v1.4.2-x86_64-unknown-linux-gnu.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c -
 
 # macOS Apple Silicon
-archive=mimepad-v1.4.1-aarch64-apple-darwin.tar.gz
+archive=mimepad-v1.4.2-aarch64-apple-darwin.tar.gz
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -191,4 +191,4 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 2. Add a dated section at the top of CHANGELOG.md, such as `## 1.1.0 - 2026-12-19`. Commit the notes and version bump, then push to main.
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
-GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0 and 1.4.1 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1 and 1.4.2 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
