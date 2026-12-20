@@ -47,6 +47,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
   };
 });
 export type Demo = {
+  paginated?: boolean;
   deleted?: "mixed" | "collision";
   initialTrash?: boolean;
   release?: LibraryProps["release"];
@@ -84,6 +85,7 @@ export type Demo = {
 export function Workspace({
   deleted,
   initialTrash,
+  paginated,
   release,
   workspaceControl,
   memory,
@@ -107,9 +109,23 @@ export function Workspace({
       .resolvedOptions()
       .timeZone.replace(/^UTC$/, "Etc/UTC"),
   );
+  const [page, setPage] = useState<"more" | "loading" | "error" | "end">(
+    "more",
+  );
   const saved = memory?.snapshot;
   const [items, setItems] = useState(
-    saved?.items ?? (empty ? [] : deleted ? docs.slice(5) : docs),
+    saved?.items ??
+      (paginated
+        ? Array.from({ length: 2000 }, (_, i) => ({
+            ...docs[0],
+            id: i + 1,
+            title: "Document " + (i + 1),
+          }))
+        : empty
+          ? []
+          : deleted
+            ? docs.slice(5)
+            : docs),
   );
   const [trash, setTrash] = useState<TrashEntry[]>(
     saved?.trash ?? (deleted ? sampleTrash : []),
@@ -142,6 +158,36 @@ export function Workspace({
   );
   const [scope, setScope] = useState<Scope>({ collection: "All documents" });
   const [search, find] = useState(query);
+  const [titleSort, sortByTitle] = useState(false);
+  const pageKey = JSON.stringify([scope, search, titleSort]);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    setPage("more");
+    return () => window.clearTimeout(timer.current);
+  }, [pageKey]);
+  const term = search.trim().toLowerCase();
+  const [drafts, setDrafts] = useState<Record<string, string>>(
+    saved?.drafts ?? {
+      "note-7": markdown,
+    },
+  );
+  const matches = paginated
+    ? items.filter((d) =>
+        term
+          ? d.title.toLowerCase().includes(term) ||
+            (d.kind === "note" &&
+              (drafts[keyOf(d)] ?? d.snippet).toLowerCase().includes(term))
+          : "folder" in scope
+            ? d.folder === scope.folder
+            : scope.collection === "All documents" ||
+              (scope.collection === "Favorites"
+                ? d.starred
+                : scope.collection ===
+                  (d.kind === "drawing" ? "Drawings" : "Notes")),
+      )
+    : items;
+  if (paginated && titleSort)
+    matches.sort((a, b) => a.title.localeCompare(b.title));
   const [load, setLoad] = useState(status);
   const [key, select] = useState(
     !items.length || status === "loading" || status === "error"
@@ -151,11 +197,6 @@ export function Workspace({
   const linkedDrawing = items.find((d) => keyOf(d) === "drawing-7");
   const item = items.find((d) => keyOf(d) === key);
   const [signedIn, login] = useState(true);
-  const [drafts, setDrafts] = useState<Record<string, string>>(
-    saved?.drafts ?? {
-      "note-7": markdown,
-    },
-  );
   useEffect(() => {
     if (memory) memory.snapshot = { items, groups, drafts, trash, colors };
   }, [memory, items, groups, drafts, trash, colors]);
@@ -378,11 +419,30 @@ export function Workspace({
       <div hidden={!!spaces?.page}>
         <Library
           release={release}
+          pagination={
+            paginated
+              ? {
+                  state: matches.length <= 40 ? "end" : page,
+                  resetKey: pageKey,
+                  onSort: sortByTitle,
+                  next: () => {
+                    setPage("loading");
+                    timer.current = window.setTimeout(
+                      () => setPage(page === "more" ? "error" : "end"),
+                      200,
+                    );
+                  },
+                }
+              : undefined
+          }
           workspaceControl={spaces?.control}
           inbox={spaces?.inbox}
           canPurge={canPurge}
           onSettings={() => showSettings(true)}
-          documents={items.map((d) => ({
+          documents={(paginated && page !== "end"
+            ? matches.slice(0, 40)
+            : matches
+          ).map((d) => ({
             ...d,
             searchText: drafts[keyOf(d)],
             group:

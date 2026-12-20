@@ -50,6 +50,12 @@ export type LibraryActions = {
   deleteFolder: (folder: string) => void;
 };
 export type LibraryProps = {
+  pagination?: {
+    state: "more" | "loading" | "error" | "end";
+    next: () => void;
+    resetKey: string;
+    onSort?: (title: boolean) => void;
+  };
   onAccountOpen?: () => void;
   release?: {
     current: string;

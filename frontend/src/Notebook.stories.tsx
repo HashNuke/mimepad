@@ -782,3 +782,74 @@ export const RetrySwitch: Story = {
     await expect(c.queryByText("Offline sync strategy")).toBeNull();
   },
 };
+
+export const InfiniteScroll: Story = {
+  args: { pane: "list", paginated: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const more = c.getByRole("button", { name: /Load more|Cargar más/ });
+    more.focus({ preventScroll: true });
+    await userEvent.keyboard("{Enter}");
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      await c.findByRole("button", { name: /Try again|Reintentar/ }),
+    ).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    await c.findByText(/End of list|Fin de la lista/);
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      (await c.findByText("Document 41")).closest("button"),
+    ).toHaveFocus();
+    const list = canvasElement.querySelector("[aria-busy]")!;
+    list.scrollTop = list.scrollHeight;
+    await expect(await c.findByText("Document 2000")).toBeInTheDocument();
+    await expect(c.getByText("Document 41").closest("button")).toHaveFocus();
+    await expect(c.getAllByRole("button").length).toBeLessThan(160);
+    const offset = list.scrollTop;
+    await userEvent.click(c.getByText("Document 1998"));
+    const back = c.queryByRole("button", {
+      name: /Back to documents|Volver a documentos/,
+    });
+    if (back) await userEvent.click(back);
+    await expect(list.scrollTop).toBeGreaterThan(offset - 300);
+    await expect(
+      c.queryByRole("button", { name: /Load more|Cargar más/ }),
+    ).toBeNull();
+  },
+};
+
+export const NearEnd: Story = {
+  args: { pane: "list", paginated: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const list = canvasElement.querySelector("[aria-busy]")!;
+    list.scrollTop = list.scrollHeight;
+    await c.findByRole("button", { name: /Try again|Reintentar/ });
+    await expect(c.getByText("Document 40")).toBeVisible();
+  },
+};
+
+export const ResetPages: Story = {
+  args: { pane: "list", paginated: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const list = canvasElement.querySelector("[aria-busy]")!;
+    list.scrollTop = list.scrollHeight;
+    await c.findByRole("button", { name: /Try again|Reintentar/ });
+    await userEvent.click(
+      c.getByRole("button", { name: /Try again|Reintentar/ }),
+    );
+    const input = c.getByRole("textbox", {
+      name: /Search documents|Buscar documentos/,
+    });
+    await userEvent.type(input, "  1999 ");
+    await expect(await c.findByText("Document 1999")).toBeVisible();
+    await expect(list.scrollTop).toBe(0);
+    await userEvent.clear(input);
+    await userEvent.type(input, "operation_id");
+    await expect(await c.findByText("Document 7")).toBeVisible();
+    await userEvent.clear(input);
+    await userEvent.type(input, "instant");
+    await expect(await c.findByText("Document 1")).toBeVisible();
+  },
+};

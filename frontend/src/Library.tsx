@@ -1,3 +1,4 @@
+import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Trash, TrashBrowser, type TrashPreview } from "./Trash";
 import { EntryContent } from "./EntryContent";
 import { ItemMenu, ItemDialog, type ItemDialogState } from "./ItemMenu";
@@ -72,6 +73,7 @@ export function Library({
   children,
   tools,
   release,
+  pagination,
   onAccountOpen,
   workspaceControl,
   inbox,
@@ -162,20 +164,85 @@ export function Library({
   const term = filter.trim().toLowerCase();
   const visible = browsing
     ? []
-    : documents.filter((d) =>
-        term
-          ? d.title.toLowerCase().includes(term) ||
-            (d.kind === "note" &&
-              (d.searchText ?? d.snippet).toLowerCase().includes(term))
-          : "folder" in scope
-            ? d.folder === scope.folder
-            : scope.collection === "All documents" ||
-              (scope.collection === "Favorites"
-                ? d.starred
-                : scope.collection ===
-                  (d.kind === "note" ? "Notes" : "Drawings")),
-      );
-  if (sort === "Title") visible.sort((a, b) => a.title.localeCompare(b.title));
+    : pagination
+      ? documents
+      : documents.filter((d) =>
+          term
+            ? d.title.toLowerCase().includes(term) ||
+              (d.kind === "note" &&
+                (d.searchText ?? d.snippet).toLowerCase().includes(term))
+            : "folder" in scope
+              ? d.folder === scope.folder
+              : scope.collection === "All documents" ||
+                (scope.collection === "Favorites"
+                  ? d.starred
+                  : scope.collection ===
+                    (d.kind === "note" ? "Notes" : "Drawings")),
+        );
+  if (!pagination && sort === "Title")
+    visible.sort((a, b) => a.title.localeCompare(b.title));
+  const results = useRef<HTMLDivElement>(null);
+  const [focusedIndex, setFocusedIndex] = useState<number>();
+  const rows = useVirtualizer({
+    rangeExtractor: (range) => {
+      const indexes = defaultRangeExtractor(range);
+      if (
+        focusedIndex !== undefined &&
+        focusedIndex < range.count &&
+        !indexes.includes(focusedIndex)
+      ) {
+        indexes.push(focusedIndex);
+        indexes.sort((a, b) => a - b);
+      }
+      return indexes;
+    },
+    count: pagination ? visible.length : 0,
+    getScrollElement: () => results.current,
+    estimateSize: () => 110,
+    getItemKey: (index) => keyOf(visible[index]),
+    overscan: 8,
+    enabled: !!pagination && !browsing,
+  });
+  const windowRows = rows.getVirtualItems();
+  const last = rows.range?.endIndex;
+  const keyboardLoad = useRef<
+    { index: number; button: HTMLButtonElement } | undefined
+  >(undefined);
+  const reset = useRef(pagination?.resetKey);
+  useEffect(() => {
+    const pending = keyboardLoad.current;
+    if (!pending || pending.index >= visible.length) return;
+    if (
+      pending.button !== document.activeElement ||
+      reset.current !== pagination?.resetKey
+    ) {
+      keyboardLoad.current = undefined;
+      return;
+    }
+    const first = results.current?.querySelector<HTMLButtonElement>(
+      `[data-index="${pending.index}"] button.${styles.entry}`,
+    );
+    if (first) {
+      first.focus();
+      keyboardLoad.current = undefined;
+    } else rows.scrollToIndex(pending.index, { align: "start" });
+  });
+  useEffect(() => {
+    keyboardLoad.current = undefined;
+    if (pagination && results.current) results.current.scrollTop = 0;
+  }, [pagination?.resetKey]);
+  useEffect(() => {
+    if (
+      reset.current === pagination?.resetKey &&
+      !status &&
+      pagination?.state === "more" &&
+      last !== undefined &&
+      last >= visible.length - 4
+    )
+      pagination.next();
+    if (!results.current?.scrollTop && (windowRows[0]?.index ?? 0) === 0)
+      reset.current = pagination?.resetKey;
+  }, [last, pagination, visible.length, status]);
   const go = (s: typeof scope) => {
     showTrash(false);
     onScope(s);
@@ -226,7 +293,10 @@ export function Library({
                   aria-current={label === order}
                   onClick={() => {
                     if (browsing) sortTrash(label);
-                    else setSort(label);
+                    else {
+                      setSort(label);
+                      pagination?.onSort?.(label === "Title");
+                    }
                     setMenu(undefined);
                   }}
                 >
@@ -493,8 +563,13 @@ export function Library({
           <section className={styles.index} aria-label={t("library.docs")}>
             {header}
             <div
+              ref={results}
               className={styles.results}
-              aria-busy={status === "loading" || status === "refreshing"}
+              aria-busy={
+                pagination?.state === "loading" ||
+                status === "loading" ||
+                status === "refreshing"
+              }
             >
               {status === "loading" ? (
                 <Skeleton label={t("library.loading")} rows={5} />
@@ -533,54 +608,130 @@ export function Library({
                       )}
                     </div>
                   )}
-                  {visible.map((d, i) => {
-                    return (
-                      <div key={keyOf(d)}>
-                        {(i === 0 ||
-                          (sort !== "Title" &&
-                            d.group !== visible[i - 1].group)) && (
-                          <div className={styles.group}>
-                            {sort === "Title" ? t("library.byTitle") : d.group}
-                          </div>
-                        )}
-                        <ItemMenu
-                          doc={d}
-                          portal={portal}
-                          actions={actions}
-                          onDialog={setDialog}
-                          onOpen={() => {
-                            onSelect(d);
-                            setPane("page");
-                          }}
-                          onStar={() => onStar(d)}
-                          canMove={folders.some((f) => f !== d.folder)}
+                  <div
+                    style={
+                      pagination
+                        ? { height: rows.getTotalSize(), position: "relative" }
+                        : { display: "contents" }
+                    }
+                  >
+                    {(pagination
+                      ? windowRows.map((r) => r.index)
+                      : visible.map((_, i) => i)
+                    ).map((i, n) => {
+                      const d = visible[i];
+                      return (
+                        <div
+                          key={keyOf(d)}
+                          data-index={i}
+                          onFocus={
+                            pagination ? () => setFocusedIndex(i) : undefined
+                          }
+                          onBlur={
+                            pagination
+                              ? () => setFocusedIndex(undefined)
+                              : undefined
+                          }
+                          ref={pagination ? rows.measureElement : undefined}
+                          style={
+                            pagination
+                              ? {
+                                  position: "absolute",
+                                  top: 0,
+                                  width: "100%",
+                                  transform:
+                                    "translateY(" + windowRows[n].start + "px)",
+                                  display: "flow-root",
+                                }
+                              : undefined
+                          }
                         >
-                          <button
-                            className={styles.entry}
-                            draggable={d.kind === "note"}
-                            onDragStart={(event) => {
-                              if (d.kind === "note")
-                                event.dataTransfer.setData(
-                                  "application/x-mimepad-note",
-                                  String(d.id),
-                                );
-                            }}
-                            aria-current={
-                              !term &&
-                              !!selected &&
-                              keyOf(d) === keyOf(selected)
-                            }
-                            onClick={() => {
+                          {(i === 0 ||
+                            (sort !== "Title" &&
+                              d.group !== visible[i - 1].group)) && (
+                            <div className={styles.group}>
+                              {sort === "Title"
+                                ? t("library.byTitle")
+                                : d.group}
+                            </div>
+                          )}
+                          <ItemMenu
+                            doc={d}
+                            portal={portal}
+                            actions={actions}
+                            onDialog={setDialog}
+                            onOpen={() => {
                               onSelect(d);
                               setPane("page");
                             }}
+                            onStar={() => onStar(d)}
+                            canMove={folders.some((f) => f !== d.folder)}
                           >
-                            <EntryContent document={d} term={term} />
-                          </button>
-                        </ItemMenu>
-                      </div>
-                    );
-                  })}
+                            <button
+                              className={styles.entry}
+                              draggable={d.kind === "note"}
+                              onDragStart={(event) => {
+                                if (d.kind === "note")
+                                  event.dataTransfer.setData(
+                                    "application/x-mimepad-note",
+                                    String(d.id),
+                                  );
+                              }}
+                              aria-current={
+                                !term &&
+                                !!selected &&
+                                keyOf(d) === keyOf(selected)
+                              }
+                              onClick={() => {
+                                onSelect(d);
+                                setPane("page");
+                              }}
+                            >
+                              <EntryContent document={d} term={term} />
+                            </button>
+                          </ItemMenu>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  {pagination && !!visible.length && (
+                    <div className={styles.more} role="status">
+                      <button
+                        aria-disabled={
+                          !!status ||
+                          pagination.state === "loading" ||
+                          pagination.state === "end"
+                        }
+                        onClick={(event) => {
+                          if (
+                            !status &&
+                            (pagination.state === "more" ||
+                              pagination.state === "error")
+                          ) {
+                            keyboardLoad.current =
+                              event.detail === 0
+                                ? {
+                                    index: visible.length,
+                                    button: event.currentTarget,
+                                  }
+                                : undefined;
+                            pagination.next();
+                          }
+                        }}
+                      >
+                        {pagination.state === "error"
+                          ? t("library.retry")
+                          : pagination.state === "end"
+                            ? t("library.end")
+                            : pagination.state === "loading"
+                              ? t("library.loading")
+                              : t("library.more")}
+                      </button>
+                      {pagination.state === "loading" && (
+                        <Skeleton label={t("library.loading")} rows={1} />
+                      )}
+                    </div>
+                  )}
                 </>
               )}
             </div>

@@ -201,7 +201,7 @@
 .group {
   margin: 17px 10px 6px;
 }
-.results > div:first-child .group {
+.results [data-index="0"] .group {
   margin-top: 5px;
 }
 :global(.mp) button.entry {
@@ -573,4 +573,19 @@
   .account .popup {
     max-height: calc(100dvh - 64px - env(safe-area-inset-bottom));
   }
+}
+.more {
+  padding: 12px;
+  color: var(--sub);
+  text-align: center;
+  font-size: 13px;
+}
+.more button {
+  margin: auto;
+  color: var(--accent);
+}
+:global(.mp) .more button[aria-disabled="true"] {
+  cursor: default;
+  color: var(--sub);
+  background: transparent;
 }
