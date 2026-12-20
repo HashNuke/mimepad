@@ -66,3 +66,20 @@ impl Repository {
             .flatten())
     }
 }
+
+impl Repository {
+    pub(super) fn page_workspace(&self, slug: Option<&str>, kind: &str, id: i64) -> Result<i64> {
+        let sql = match (slug, kind) {
+            (Some(_), _) => "SELECT id FROM workspaces WHERE slug=?1",
+            (None, "notes") => "SELECT workspace_id FROM notes WHERE id=?2",
+            (None, "drawings") => "SELECT workspace_id FROM drawings WHERE id=?2",
+            _ => anyhow::bail!("missing page"),
+        };
+        let db = self.connect()?;
+        Ok(if let Some(slug) = slug {
+            db.query_row(sql, [slug], |r| r.get(0))?
+        } else {
+            db.query_row(sql, params![slug, id], |r| r.get(0))?
+        })
+    }
+}

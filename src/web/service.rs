@@ -91,3 +91,32 @@ impl Sessions {
         .await?
     }
 }
+
+impl Sessions {
+    pub fn page(&self, actor: i64, path: &str) -> anyhow::Result<Option<String>> {
+        let parts = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
+        let (slug, category, id) = match parts.as_slice() {
+            ["w", slug] | ["w", slug, "settings"] | ["w", slug, "settings", "members"] => {
+                (Some(*slug), "", 0)
+            }
+            ["w", slug, kind @ ("notes" | "drawings"), id] => (Some(*slug), *kind, id.parse()?),
+            [kind @ ("notes" | "drawings"), id] => (None, *kind, id.parse()?),
+            _ => anyhow::bail!("missing page"),
+        };
+        let workspace = self.repo.page_workspace(slug, category, id)?;
+        let notebook = self.repo.workspace(actor, workspace);
+        if category.is_empty() {
+            notebook.authorize(
+                &notebook.connect()?,
+                crate::library::policy::Permission::Read,
+            )?;
+            return Ok(None);
+        }
+        let doc = crate::library::Library(notebook).read(category, id)?;
+        Ok(if slug.is_none() {
+            doc["url"].as_str().map(str::to_owned)
+        } else {
+            None
+        })
+    }
+}

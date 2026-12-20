@@ -527,7 +527,20 @@ async fn notebook_browser_sessions() -> Result<()> {
     drop(socket);
     let _server = start(&config)?;
     let client = Client::new();
-    for path in ["/", "/notes/42", "/drawings/12"] {
+    for path in [
+        "/notes/42",
+        "/drawings/12",
+        "/w/personal",
+        "/w/personal/notes/42",
+        "/api/attachments/1",
+        "/api/w/1/library",
+    ] {
+        let missing = client.get(format!("{origin}{path}")).send().await?;
+        assert_eq!(missing.status(), 404, "{path}");
+        assert_eq!(missing.headers()["cache-control"], "no-store");
+        assert!(missing.bytes().await?.is_empty());
+    }
+    for path in ["/", "/invite"] {
         let page = client
             .get(format!("{origin}{path}"))
             .send()
@@ -591,7 +604,7 @@ async fn notebook_browser_sessions() -> Result<()> {
         .await?;
     assert_eq!(login.status(), 200);
     let cookie = login.headers()["set-cookie"].to_str()?.to_owned();
-    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
+    assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
     let cookie = cookie.split(';').next().unwrap();
     let current = || profile().header("Cookie", cookie);
     let cache = Connection::open(data.join("mimepad.sqlite3"))?;
@@ -745,6 +758,17 @@ async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result
     let address = format!("{origin}/w/personal/notes/{id}");
     assert_eq!(created["url"], address);
     let direct = |path: String| client.get(path).header("Cookie", cookie).send();
+    assert_eq!(direct(address.clone()).await?.status(), 200);
+    assert_eq!(
+        direct(format!("{origin}/w/first-team/notes/{id}"))
+            .await?
+            .status(),
+        404
+    );
+    assert_eq!(
+        direct(format!("{origin}/notes/{id}")).await?.url().as_str(),
+        address
+    );
     for body in [
         json!({"op":"save","kind":"note","id":99999,"revision":1,"content":"gone"}),
         json!({"op":"rename","kind":"note","id":99999,"title":"gone"}),

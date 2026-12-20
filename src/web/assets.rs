@@ -11,12 +11,11 @@ static ASSETS: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/assets.rs"
 pub(super) fn routes() -> Router {
     Router::new()
         .route("/", get(page))
-        .route("/notes/{id}", get(page))
-        .route("/drawings/{id}", get(page))
+        .route("/invite", get(page))
         .route("/assets/{*path}", get(asset))
         .route("/fonts/{*path}", get(asset))
 }
-async fn page() -> Response {
+pub(super) async fn page() -> Response {
     let mut response = serve("index.html");
     response.headers_mut().insert(header::CONTENT_SECURITY_POLICY,"default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; img-src 'self' blob: data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' blob: data:".parse().unwrap());
     response

@@ -70,6 +70,9 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
         )
         .route("/api/w/{ws}/attachments/{id}", get(image))
         .route("/api/w/{ws}/{category}/{id}", get(document))
+        .route("/notes/{id}", get(page))
+        .route("/drawings/{id}", get(page))
+        .route("/w/{*path}", get(page))
         .layer(middleware::from_fn_with_state(web.clone(), protect))
         .with_state(web)
         .merge(assets::routes())
@@ -104,7 +107,7 @@ impl Web {
     }
     fn cookie(&self, token: &str, age: u32) -> String {
         format!(
-            "{}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={age}{}",
+            "{}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={age}{}",
             self.cookie_name(),
             if self.secure { "; Secure" } else { "" }
         )
@@ -244,6 +247,22 @@ async fn document(
     )
     .await
     .map(Json)
+}
+async fn page(
+    State(web): State<Web>,
+    h: HeaderMap,
+    uri: axum::extract::OriginalUri,
+) -> Http<Response> {
+    let actor = web.user(&h).await.map_err(private)?.0;
+    match resource(
+        move || web.sessions.page(actor, uri.path()),
+        StatusCode::NOT_FOUND,
+    )
+    .await?
+    {
+        Some(url) => Ok(axum::response::Redirect::temporary(&url).into_response()),
+        None => Ok(assets::page().await),
+    }
 }
 async fn library(
     axum::extract::Query(page): axum::extract::Query<crate::library::Page>,
