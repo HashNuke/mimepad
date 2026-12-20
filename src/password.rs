@@ -1,3 +1,4 @@
+use crate::storage::bind;
 use anyhow::{Context, Result, anyhow, ensure};
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier, password_hash::SaltString};
 use std::{fs, io::Write, path::Path};
@@ -31,7 +32,6 @@ pub fn matches(encoded: &str, password: &str) -> bool {
 }
 
 use crate::notes::Repository;
-use rusqlite::{TransactionBehavior, params};
 
 fn read_password(name: &str, from_stdin: bool) -> Result<String> {
     use std::io::{IsTerminal, Read};
@@ -80,11 +80,10 @@ fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
-fn preflight(db: &rusqlite::Connection, name: &str) -> Result<bool> {
-    let (first, configured): (bool, bool) = db.query_row(
+fn preflight(db: &crate::storage::Session, name: &str) -> Result<bool> {
+    let (first, configured): (bool, bool) = db.one(
         "SELECT username='',password_hash IS NOT NULL FROM users WHERE id=1",
         [],
-        |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     ensure!(
         !first || (!configured && !Repository::seed_has_data(db)?),
@@ -95,8 +94,7 @@ fn preflight(db: &rusqlite::Connection, name: &str) -> Result<bool> {
         "recover the existing notebook with mimepad password owner before adding accounts"
     );
     ensure!(
-        !db.prepare("SELECT 1 FROM users WHERE username=?")?
-            .exists([name])?,
+        !db.exists("SELECT 1 FROM users WHERE username=?", bind![name])?,
         "username already exists, choose another or run mimepad password {name}"
     );
     Ok(first)
@@ -111,8 +109,8 @@ pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
         "use --password-stdin with a pipe or file for scripted setup"
     );
     let encoded = read_password(name, from_stdin)?;
-    let mut db = repo.connect()?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let db = repo.connect()?;
+    let tx = db.write()?;
     ensure!(
         preflight(&tx, name)? == first,
         "another setup completed, check the accounts before retrying"
@@ -120,7 +118,7 @@ pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
     if first {
         tx.execute(
             "UPDATE users SET username=?,password_hash=? WHERE id=1 AND username='' AND password_hash IS NULL",
-            params![name, encoded],
+            bind![name, encoded],
         )?;
     } else {
         insert(&tx, name, &encoded)?;
@@ -133,10 +131,10 @@ pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn insert(db: &rusqlite::Connection, name: &str, encoded: &str) -> Result<()> {
+pub(crate) fn insert(db: &crate::storage::Session, name: &str, encoded: &str) -> Result<()> {
     db.execute(
         "INSERT INTO users(username,password_hash) VALUES(?,?)",
-        params![name, encoded],
+        bind![name, encoded],
     )?;
     Ok(())
 }
@@ -145,8 +143,7 @@ pub fn reset(repo: &Repository, name: &str) -> Result<()> {
     check_name(name)?;
     ensure!(
         repo.connect()?
-            .prepare("SELECT 1 FROM users WHERE username=?")?
-            .exists([name])?,
+            .exists("SELECT 1 FROM users WHERE username=?", bind![name])?,
         "unknown account, use mimepad adduser <username> for first setup"
     );
     let encoded = read_password(name, false)?;
@@ -156,16 +153,15 @@ pub fn reset(repo: &Repository, name: &str) -> Result<()> {
 }
 
 pub fn save(repo: &Repository, name: &str, encoded: &str) -> Result<()> {
-    let mut db = repo.connect()?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let db = repo.connect()?;
+    let tx = db.write()?;
     let id: i64 = tx
-        .query_row(
+        .one(
             "UPDATE users SET password_hash=? WHERE username=? RETURNING id",
-            params![encoded, name],
-            |r| r.get(0),
+            bind![encoded, name],
         )
         .context("unknown user")?;
-    tx.execute("DELETE FROM oauth_grants WHERE user_id=?", [id])?;
+    tx.execute("DELETE FROM oauth_grants WHERE user_id=?", bind![id])?;
     tx.commit()?;
     Ok(())
 }
@@ -190,10 +186,10 @@ pub fn import(path: &Path, repo: &Repository, encoded: &str) -> Result<()> {
     // A crash between these two writes leaves identical hashes. Never restore an old password.
     let changed=repo.connect()?.execute(
         "UPDATE users SET password_hash=?1 WHERE id=1 AND (password_hash IS NULL OR password_hash=?1)",
-        [encoded],
+        bind![encoded],
     )?;
     ensure!(
-        changed == 1,
+        changed > 0,
         "database owner password differs, remove the obsolete owner_password_hash from config"
     );
     oauth.remove("owner_password_hash");
@@ -230,7 +226,16 @@ mod tests {
         repo.connect()?
             .execute("UPDATE users SET username='owner' WHERE id=1", [])?;
         save(&repo, "owner", &old)?;
+        repo.connect()?.execute(
+            "INSERT INTO browser_sessions(hash,user_id,expires) VALUES('fixture',1,unixepoch()+60)",
+            [],
+        )?;
         import(&config, &repo, &old)?;
+        assert!(
+            !repo
+                .connect()?
+                .exists("SELECT 1 FROM browser_sessions", [])?
+        );
         assert_eq!(fs::read_to_string(&config)?, initial);
         fs::write(&config, &stale)?;
         let new = hash("different password")?;
@@ -239,10 +244,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&config)?, stale);
         assert_eq!(
             repo.connect()?
-                .query_row("SELECT password_hash FROM users WHERE id=1", [], |r| r
-                    .get::<_, String>(
-                    0
-                ))?,
+                .one::<String>("SELECT password_hash FROM users WHERE id=1", [])?,
             new
         );
         Ok(())

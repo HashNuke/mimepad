@@ -60,7 +60,7 @@ impl Spaces<'_> {
         if matches!(action, Create { .. } | General { .. }) {
             repository::limit(&mut db, self.1)?;
         }
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let tx = db.write()?;
         let store = Store(&tx, self.1, id);
         let result = match action {
             Create { value } => {
@@ -83,7 +83,7 @@ impl Spaces<'_> {
             Accept { value } => store.respond(&value, true)?,
             Decline { value } => store.respond(&value, false)?,
             other => {
-                let (role, personal) = store.access()?;
+                let (role, personal, _) = store.access()?;
                 match other {
                     Switch => store.remember()?,
                     General { name: raw, slug } => {
@@ -129,17 +129,17 @@ impl Spaces<'_> {
         Ok(result)
     }
     pub fn details(&self, id: i64) -> Result<Value> {
-        let mut db = self.0.connect()?;
+        let db = self.0.connect()?;
         let tx = db.transaction()?;
         let store = Store(&tx, self.1, id);
-        let (role, personal) = store.access()?;
+        let (role, personal, _) = store.access()?;
         store.details(role == "admin" && !personal)
     }
 }
 
 impl Spaces<'_> {
     pub fn list(&self) -> Result<Value> {
-        let mut db = self.0.connect()?;
+        let db = self.0.connect()?;
         let tx = db.transaction()?;
         Store(&tx, self.1, 0).list()
     }
@@ -154,8 +154,8 @@ pub fn eligible(repo: &Repository, token: &str, username: &str) -> Result<()> {
 pub fn register(repo: &Repository, token: &str, username: &str, encoded: &str) -> Result<String> {
     let session = crate::issuer::secret()?;
     ensure!(repository::valid_username(username));
-    let mut db = repo.connect()?;
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let db = repo.connect()?;
+    let tx = db.write()?;
     repository::enroll(
         &tx,
         token,
@@ -167,6 +167,11 @@ pub fn register(repo: &Repository, token: &str, username: &str, encoded: &str) -
     Ok(session)
 }
 
-pub(crate) fn access(db: &rusqlite::Connection, actor: i64, workspace: i64) -> Result<String> {
-    Ok(Store(db, actor, workspace).access()?.0)
+pub(crate) fn access(
+    db: &crate::storage::Session,
+    actor: i64,
+    workspace: i64,
+) -> Result<(String, String)> {
+    let (role, _, slug) = Store(db, actor, workspace).access()?;
+    Ok((role, slug))
 }

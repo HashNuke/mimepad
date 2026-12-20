@@ -197,7 +197,6 @@ async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {
 use crate::library::{Command, Conflict, Library};
 type Params = axum::extract::Path<std::collections::HashMap<String, String>>;
 fn resource_error(error: anyhow::Error, fallback: StatusCode) -> StatusCode {
-    use rusqlite::{Error, ErrorCode};
     if error.is::<tokio::sync::TryAcquireError>() {
         return StatusCode::SERVICE_UNAVAILABLE;
     }
@@ -212,21 +211,11 @@ fn resource_error(error: anyhow::Error, fallback: StatusCode) -> StatusCode {
         return match error {
             Error::Missing => StatusCode::NOT_FOUND,
             Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
-            Error::Constraint => fallback,
+            Error::Constraint(_) => fallback,
             Error::Database => StatusCode::INTERNAL_SERVER_ERROR,
         };
     }
-    match error.downcast_ref::<Error>() {
-        Some(Error::QueryReturnedNoRows) => StatusCode::NOT_FOUND,
-        Some(Error::SqliteFailure(e, _))
-            if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) =>
-        {
-            StatusCode::SERVICE_UNAVAILABLE
-        }
-        Some(Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => fallback,
-        Some(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        None => fallback,
-    }
+    fallback
 }
 async fn resource<T: Send + 'static>(
     f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
@@ -351,7 +340,7 @@ fn resource_errors_keep_storage_failures_distinct() {
         (Error::Missing, StatusCode::NOT_FOUND),
         (Error::Busy, StatusCode::SERVICE_UNAVAILABLE),
         (Error::Database, StatusCode::INTERNAL_SERVER_ERROR),
-        (Error::Constraint, StatusCode::BAD_REQUEST),
+        (Error::Constraint("constraint"), StatusCode::BAD_REQUEST),
     ] {
         assert_eq!(
             resource_error(error.into(), StatusCode::BAD_REQUEST),
@@ -364,26 +353,5 @@ fn resource_errors_keep_storage_failures_distinct() {
             StatusCode::UNPROCESSABLE_ENTITY
         ),
         StatusCode::SERVICE_UNAVAILABLE
-    );
-    let failure = |code| {
-        resource_error(
-            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None).into(),
-            StatusCode::BAD_REQUEST,
-        )
-    };
-    assert_eq!(
-        failure(rusqlite::ffi::SQLITE_BUSY),
-        StatusCode::SERVICE_UNAVAILABLE
-    );
-    assert_eq!(
-        failure(rusqlite::ffi::SQLITE_CONSTRAINT),
-        StatusCode::BAD_REQUEST
-    );
-    assert_eq!(
-        resource_error(
-            rusqlite::Error::QueryReturnedNoRows.into(),
-            StatusCode::BAD_REQUEST
-        ),
-        StatusCode::NOT_FOUND
     );
 }

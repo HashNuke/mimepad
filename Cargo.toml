@@ -29,7 +29,6 @@ clap = { version = "4", features = ["derive"] }
 schemars = "1"
 ignore = "0.4"
 regex = "1"
-rusqlite = { version = "0.43", features = ["bundled","functions"] }
 base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"

@@ -1,3 +1,5 @@
+use crate::storage::Session;
+use crate::storage::bind;
 mod approval;
 mod logo;
 use crate::{auth::endpoint, notes::Repository};
@@ -14,7 +16,6 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use laravel::db;
 use reqwest::Client;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -170,7 +171,7 @@ impl Issuer {
     }
     async fn database<T: Send + 'static>(
         &self,
-        f: impl FnOnce(&mut Connection) -> Result<T> + Send + 'static,
+        f: impl FnOnce(&mut Session) -> Result<T> + Send + 'static,
     ) -> Result<T> {
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || f(&mut repo.connect()?)).await?
@@ -509,8 +510,8 @@ struct Exchange {
     refresh_token: Option<String>,
 }
 
-fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Option<Value>> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+fn exchange(db: &mut Session, form: Exchange, resource: &str) -> Result<Option<Value>> {
+    let tx = db.write()?;
     let grant = if form.grant_type == "authorization_code" {
         let (Some(code), Some(redirect), Some(verifier)) =
             (form.code, form.redirect_uri, form.code_verifier)
@@ -524,66 +525,56 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
         {
             return Ok(None);
         }
-        let record: Option<(i64, bool)> = tx
-            .query_row(
-                "SELECT id,exchanged FROM oauth_grants
+        let record: Option<(i64, bool)> = tx.optional(
+            "SELECT id,exchanged FROM oauth_grants
              WHERE code_hash=? AND client=? AND resource=? AND redirect=?
                AND challenge=? AND code_exp>unixepoch()",
-                params![
-                    hash(&code),
-                    form.client_id,
-                    resource,
-                    redirect,
-                    hash(&verifier)
-                ],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
+            bind![
+                hash(&code),
+                form.client_id,
+                resource,
+                redirect,
+                hash(&verifier)
+            ],
+        )?;
         let Some((id, used)) = record else {
             return Ok(None);
         };
         if used {
-            tx.execute("DELETE FROM oauth_grants WHERE id=?", [id])?;
+            tx.execute("DELETE FROM oauth_grants WHERE id=?", bind![id])?;
             tx.commit()?;
             return Ok(None);
         }
-        tx.execute("UPDATE oauth_grants SET exchanged=1 WHERE id=?", [id])?;
+        tx.execute("UPDATE oauth_grants SET exchanged=1 WHERE id=?", bind![id])?;
         id
     } else {
         let Some(token) = form.refresh_token else {
             return Ok(None);
         };
         let digest = hash(&token);
-        let record: Option<(i64, bool)> = tx
-            .query_row(
-                "SELECT g.id,t.used FROM oauth_tokens t
+        let record: Option<(i64, bool)> = tx.optional(
+            "SELECT g.id,t.used FROM oauth_tokens t
              JOIN oauth_grants g ON g.id=t.grant_id
              WHERE t.hash=? AND t.kind='refresh' AND t.expires>unixepoch()
                AND g.client=? AND g.resource=?",
-                params![digest, form.client_id, resource],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()?;
+            bind![digest, form.client_id, resource],
+        )?;
         let Some((id, used)) = record else {
             return Ok(None);
         };
         if used {
-            tx.execute("DELETE FROM oauth_grants WHERE id=?", [id])?;
+            tx.execute("DELETE FROM oauth_grants WHERE id=?", bind![id])?;
             tx.commit()?;
             return Ok(None);
         }
-        tx.execute("UPDATE oauth_tokens SET used=1 WHERE hash=?", [digest])?;
+        tx.execute("UPDATE oauth_tokens SET used=1 WHERE hash=?", bind![digest])?;
         id
     };
     tx.execute(
         "DELETE FROM oauth_tokens WHERE grant_id=? AND expires<=unixepoch()",
-        [grant],
+        bind![grant],
     )?;
-    let scope: String = tx.query_row(
-        "SELECT scope FROM oauth_grants WHERE id=?",
-        [grant],
-        |row| row.get(0),
-    )?;
+    let scope: String = tx.one("SELECT scope FROM oauth_grants WHERE id=?", bind![grant])?;
     // Legacy mixed grants retain only notebook access. Never promote other grants.
     if !scope.split_ascii_whitespace().any(|s| s == "notes") {
         return Ok(None);
@@ -596,7 +587,7 @@ fn exchange(db: &mut Connection, form: Exchange, resource: &str) -> Result<Optio
     ] {
         tx.execute(
             "INSERT INTO oauth_tokens(hash,grant_id,kind,expires) VALUES(?,?,?,unixepoch()+?)",
-            params![hash(token), grant, kind, ttl],
+            bind![hash(token), grant, kind, ttl],
         )?;
     }
     tx.commit()?;
@@ -655,7 +646,7 @@ async fn revoke(State(s): State<Issuer>, Form(form): Form<Revocation>) -> Respon
             db.execute(
                 "DELETE FROM oauth_grants WHERE client=? AND resource=?
              AND id IN (SELECT grant_id FROM oauth_tokens WHERE hash=?)",
-                params![form.client_id, resource, hash(&form.token)],
+                bind![form.client_id, resource, hash(&form.token)],
             )?;
             Ok(())
         })

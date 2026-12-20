@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::bind;
 use serde_json::json;
 
 #[tokio::test]
@@ -104,7 +105,7 @@ async fn registration_requires_a_live_link_and_acceptance_is_atomic() -> Result<
         .unwrap()
         .to_string();
     repo.connect()?
-        .execute("DELETE FROM invitations WHERE token=?", [&link])?;
+        .execute("DELETE FROM invitations WHERE token=?", bind![&link])?;
     assert!(register(&repo, &link, "other", "hash").is_err());
     assert!(
         owner
@@ -209,8 +210,8 @@ async fn invitation_expiry_races_and_concurrent_slug_claims() -> Result<()> {
                 }
             )
             .unwrap_err()
-            .downcast_ref::<rusqlite::Error>(),
-        Some(rusqlite::Error::QueryReturnedNoRows)
+            .downcast_ref::<crate::storage::Error>(),
+        Some(crate::storage::Error::Missing)
     ));
     let accept = |value| Spaces(&repo, 2).apply(0, Action::Accept { value });
     assert!(accept(token).is_err());
@@ -231,7 +232,7 @@ async fn invitation_expiry_races_and_concurrent_slug_claims() -> Result<()> {
         });
         assert!(matches!(
             race_error([first.join().unwrap(), second.join().unwrap()]),
-            rusqlite::Error::QueryReturnedNoRows
+            crate::storage::Error::Missing
         ));
     });
     if Spaces(&repo, 2).details(id).is_err() {
@@ -266,12 +267,12 @@ async fn invitation_expiry_races_and_concurrent_slug_claims() -> Result<()> {
     Ok(())
 }
 
-fn race_error(outcomes: [Result<Value>; 2]) -> rusqlite::Error {
+fn race_error(outcomes: [Result<Value>; 2]) -> crate::storage::Error {
     assert_eq!(outcomes.iter().filter(|x| x.is_ok()).count(), 1);
     outcomes
         .into_iter()
         .find_map(Result::err)
         .unwrap()
-        .downcast::<rusqlite::Error>()
+        .downcast::<crate::storage::Error>()
         .unwrap()
 }

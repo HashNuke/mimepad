@@ -1,3 +1,4 @@
+use crate::storage::bind;
 mod repository;
 use crate::notes::Notebook;
 use anyhow::{Context, Result, ensure};
@@ -70,7 +71,7 @@ pub(crate) use repository::sweep;
 // Preserve even unresolved Markdown references as ordinary text. Only this
 // owner's local attachment paths can establish a database association.
 pub fn note_refs(
-    db: &rusqlite::Connection,
+    db: &crate::storage::Session,
     user: i64,
     id: i64,
     source: &str,
@@ -81,7 +82,7 @@ pub fn note_refs(
     if let Some((repo, previous)) = tool {
         let old = references(previous, user, origin);
         for attachment in ids.clone() {
-            if old.contains(&attachment) && !db.prepare("SELECT 1 FROM note_attachments WHERE workspace_id=? AND note_id=? AND attachment_id=?")?.exists([user,id,attachment])?{
+            if old.contains(&attachment) && !db.exists("SELECT 1 FROM note_attachments WHERE workspace_id=? AND note_id=? AND attachment_id=?",bind![user,id,attachment])?{
                 // Preserve unresolved Markdown as text. Never create an association implicitly.
                 ids.remove(&attachment);
                 continue;
@@ -114,7 +115,7 @@ fn references(source: &str, user: i64, origin: &str) -> std::collections::BTreeS
 }
 
 pub fn drawing_refs(
-    db: &rusqlite::Connection,
+    db: &crate::storage::Session,
     repo: &Notebook,
     id: i64,
     scene: &Value,

@@ -1,7 +1,7 @@
 use super::Command;
 use crate::notes::Notebook;
+use crate::storage::Session;
 use anyhow::{Result, ensure};
-use rusqlite::Connection;
 
 #[derive(Debug)]
 pub struct Denied;
@@ -30,9 +30,13 @@ impl Command {
 }
 
 impl Notebook {
-    pub(crate) fn authorize(&self, db: &Connection, required: Permission) -> Result<Permission> {
+    pub(crate) fn authorize(
+        &self,
+        db: &Session,
+        required: Permission,
+    ) -> Result<(Permission, String)> {
         self.restrict(db)?;
-        let role = crate::spaces::access(db, self.actor, self.workspace_id)?;
+        let (role, slug) = crate::spaces::access(db, self.actor, self.workspace_id)?;
         let granted = match role.as_str() {
             "admin" => Permission::Admin,
             "editor" => Permission::Edit,
@@ -40,6 +44,6 @@ impl Notebook {
             _ => return Err(Denied.into()),
         };
         ensure!(granted >= required, Denied);
-        Ok(granted)
+        Ok((granted, format!("{}/w/{slug}", self.origin())))
     }
 }

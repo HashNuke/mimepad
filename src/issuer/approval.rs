@@ -34,16 +34,15 @@ impl Reviews {
     }
 }
 
-pub(super) fn workspaces(db: &Connection, user: i64) -> Result<Vec<Value>> {
-    let mut stmt=db.prepare("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,m.role,
+pub(super) fn workspaces(db: &Session, user: i64) -> Result<Vec<Value>> {
+    let rows=db.all::<(i64,String,String,String)>("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,m.role,
       (SELECT json_group_array(json_object('id',identity,'name',name) ORDER BY name,identity) FROM folders WHERE workspace_id=w.id)
       FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
-      WHERE m.user_id=? ORDER BY w.personal_owner IS NULL,w.name,w.id")?;
-    let mut rows = stmt.query([user])?;
+      WHERE m.user_id=? ORDER BY w.personal_owner IS NULL,w.name,w.id",bind![user])?;
     let mut result = vec![];
-    while let Some(row) = rows.next()? {
-        let folders: Value = serde_json::from_str(&row.get::<_, String>(3)?)?;
-        result.push(json!({"id":row.get::<_,i64>(0)?,"name":row.get::<_,String>(1)?,"role":row.get::<_,String>(2)?,"folders":folders}));
+    for (id, name, role, folders) in rows {
+        let folders: Value = serde_json::from_str(&folders)?;
+        result.push(json!({"id":id,"name":name,"role":role,"folders":folders}));
     }
     Ok(result)
 }
@@ -54,19 +53,14 @@ pub(super) enum Outcome {
     Invalid,
 }
 pub(super) fn issue(
-    db: &mut Connection,
+    db: &mut Session,
     mut r: Review,
     choice: Value,
     logo: Option<Vec<u8>>,
 ) -> Result<Outcome> {
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let tx = db.write()?;
     let encoded: Option<String> = tx
-        .query_row(
-            "SELECT password_hash FROM users WHERE id=?",
-            [r.user],
-            |row| row.get(0),
-        )
-        .optional()?
+        .optional("SELECT password_hash FROM users WHERE id=?", bind![r.user])?
         .flatten();
     let spaces = workspaces(&tx, r.user)?;
     if encoded.as_deref().map(hash).as_ref() != Some(&r.credential)
@@ -97,9 +91,9 @@ pub(super) fn issue(
         SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch())",
         [],
     )?;
-    tx.execute("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,scope,code_exp,access_mode,logo)
-        VALUES(?,?,?,?,?,?,'notes',unixepoch()+300,?,?)", params![r.user,q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),if selection.is_some(){"selected"}else{"all"},logo])?;
-    let grant = tx.last_insert_rowid();
+    let grant:i64=tx.one("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,scope,code_exp,access_mode,logo)
+        VALUES(?,?,?,?,?,?,'notes',unixepoch()+300,?,?) RETURNING id", bind![r.user,q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),if selection.is_some(){"selected"}else{"all"},logo])?;
+
     if let Some(selected) = selection {
         for (key, folders) in selected {
             let Ok(id) = key.parse::<i64>() else {
@@ -114,7 +108,7 @@ pub(super) fn issue(
             let all = folders == "all";
             tx.execute(
                 "INSERT INTO grant_workspaces(grant_id,workspace_id,all_folders) VALUES(?,?,?)",
-                params![grant, id, all],
+                bind![grant, id, all],
             )?;
             if all {
                 continue;
@@ -137,7 +131,7 @@ pub(super) fn issue(
                 }
                 tx.execute(
                     "INSERT INTO grant_folders(grant_id,workspace_id,identity) VALUES(?,?,?)",
-                    params![grant, id, identity],
+                    bind![grant, id, identity],
                 )?;
             }
         }

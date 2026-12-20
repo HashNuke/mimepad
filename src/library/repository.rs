@@ -1,61 +1,43 @@
 use super::Kind;
+use crate::storage::Session;
+use crate::storage::bind;
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, OptionalExtension, params};
+
 use serde_json::{Value, json};
 
+#[laravel::model::model(table = "drawings")]
+struct Drawing {
+    pub id: i64,
+    pub title: String,
+    pub folder: String,
+    pub revision: i64,
+    pub scene: String,
+}
 pub(super) struct Store<'a> {
-    pub tx: &'a Connection,
+    pub tx: &'a Session,
     pub actor: i64,
     pub workspace: i64,
 }
 
 impl Store<'_> {
     pub fn folders(&self) -> Result<Vec<Value>> {
-        let mut q = self.tx.prepare(
-            "SELECT name,color,identity FROM folders WHERE workspace_id=? ORDER BY name",
-        )?;
-        Ok(q.query_map([self.workspace], |r| {
-            Ok(json!({"name":r.get::<_,String>(0)?,"color":r.get::<_,String>(1)?,"identity":r.get::<_,String>(2)?}))
-        })?
-        .collect::<rusqlite::Result<_>>()?)
+        Ok(self
+            .tx
+            .all::<(String, String, String)>(
+                "SELECT name,color,identity FROM folders WHERE workspace_id=? ORDER BY name",
+                bind![self.workspace],
+            )?
+            .into_iter()
+            .map(|(name, color, identity)| json!({"name":name,"color":color,"identity":identity}))
+            .collect())
     }
     pub fn documents(&self, page: &super::Page) -> Result<Vec<Value>> {
-        self.tx.create_scalar_function(
-            "mp_lower",
-            1,
-            rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
-                | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
-        )?;
-        self.tx.create_scalar_function(
-            "mp_snippet",
-            2,
-            rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
-                | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
-            |ctx| {
-                let body = ctx.get_raw(0).as_str()?;
-                let term = ctx.get_raw(1).as_str()?;
-                let start = if term.is_empty() {
-                    0
-                } else {
-                    let folded = body.to_lowercase();
-                    let pos = folded.find(term).unwrap_or_default();
-                    let mut bytes = 0;
-                    body.chars()
-                        .take_while(|c| {
-                            bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
-                            bytes <= pos
-                        })
-                        .count()
-                        .saturating_sub(24)
-                };
-                Ok(body.chars().skip(start).take(200).collect::<String>())
-            },
-        )?;
         if page.collection == "Trash" {
-            return Ok(vec![]);
+            return Ok(Vec::new());
         }
-        let mut q=self.tx.prepare("WITH docs AS (
+        let mut results = Summaries::new(page);
+        let (limit, offset) = results.bounds();
+        self.tx.each("WITH docs AS (
             SELECT 'note' kind,id,folder,title,content body,updated_at,
               EXISTS(SELECT 1 FROM favorites WHERE note_id=notes.id AND user_id=?2) starred,auto_title
               FROM notes WHERE workspace_id=?1 AND trash_id IS NULL
@@ -63,45 +45,47 @@ impl Store<'_> {
             SELECT 'drawing',id,folder,title,'',updated_at,
               EXISTS(SELECT 1 FROM favorites WHERE drawing_id=drawings.id AND user_id=?2),0
               FROM drawings WHERE workspace_id=?1 AND trash_id IS NULL)
-            SELECT kind,id,folder,title,mp_snippet(body,?3),
+            SELECT kind,id,folder,title,CASE WHEN ?3 AND instr(body,char(0))=0 THEN substr(body,1,200) ELSE body END,
                 updated_at,starred,auto_title FROM docs
-            WHERE (CASE WHEN ?3<>'' THEN instr(mp_lower(title),?3)>0 OR instr(mp_lower(body),?3)>0
-                WHEN ?4 IS NOT NULL THEN folder=?4
+            WHERE (CASE WHEN NOT ?3 THEN 1 WHEN ?4 IS NOT NULL THEN folder=?4
                 WHEN ?5='Favorites' THEN starred
                 WHEN ?5='Notes' THEN kind='note'
                 WHEN ?5='Drawings' THEN kind='drawing'
                 ELSE 1 END)
-            ORDER BY CASE WHEN ?6 THEN mp_lower(title) END, CASE WHEN NOT ?6 THEN updated_at END DESC,id DESC,kind LIMIT 51 OFFSET ?7")?;
-        Ok(q.query_map(params![self.workspace,self.actor,page.query.trim().to_lowercase(),page.folder,page.collection,page.title,page.offset],|r|Ok(json!({
- "kind":r.get::<_,String>(0)?,"id":r.get::<_,i64>(1)?,"folder":r.get::<_,String>(2)?,
- "title":r.get::<_,String>(3)?,"snippet":r.get::<_,String>(4)?,
- "updated":r.get::<_,i64>(5)?,"starred":r.get::<_,bool>(6)?,"autoTitle":r.get::<_,bool>(7)?
- })))?.collect::<rusqlite::Result<_>>()?)
+            ORDER BY CASE WHEN NOT ?6 THEN updated_at END DESC,id DESC,kind LIMIT ?7 OFFSET ?8",
+            bind![self.workspace,self.actor,results.term.is_empty(),page.folder,page.collection,page.title,limit,offset],
+            |(kind,id,folder,title,body,updated,starred,auto_title):(String,i64,String,String,String,i64,bool,bool)|{
+                results.push(&title,&body,false,|snippet|json!({
+                    "kind":kind,"id":id,"folder":folder,"title":title,"snippet":snippet,
+                    "updated":updated,"starred":starred,"autoTitle":auto_title
+                }));
+            })?;
+        Ok(results.finish())
     }
     pub fn folder(&self, name: &str, reuse: bool) -> Result<()> {
-        let count = self.tx.execute(
-            "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING",
-            params![self.workspace, name],
+        let count = self.tx.exists(
+            "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",
+            bind![self.workspace, name],
         )?;
-        ensure!(reuse || count == 1, "folder exists");
+        ensure!(reuse || count, "folder exists");
         Ok(())
     }
     pub fn rename_folder(&self, old: &str, new: &str) -> Result<()> {
         ensure!(
-            self.tx.execute(
-                "UPDATE folders SET name=? WHERE workspace_id=? AND name=?",
-                params![new, self.workspace, old]
-            )? == 1,
+            self.tx.exists(
+                "UPDATE folders SET name=? WHERE workspace_id=? AND name=? RETURNING 1",
+                bind![new, self.workspace, old]
+            )?,
             "unknown folder"
         );
         Ok(())
     }
     pub fn color(&self, name: &str, color: &str) -> Result<()> {
         ensure!(
-            self.tx.execute(
-                "UPDATE folders SET color=? WHERE workspace_id=? AND name=?",
-                params![color, self.workspace, name]
-            )? == 1,
+            self.tx.exists(
+                "UPDATE folders SET color=? WHERE workspace_id=? AND name=? RETURNING 1",
+                bind![color, self.workspace, name]
+            )?,
             "unknown folder"
         );
         Ok(())
@@ -109,16 +93,15 @@ impl Store<'_> {
     pub fn zone(&self, zone: &str) -> Result<()> {
         self.tx.execute(
             "UPDATE users SET time_zone=? WHERE id=?",
-            params![zone, self.actor],
+            bind![zone, self.actor],
         )?;
         Ok(())
     }
     pub fn create(&self, kind: Kind, folder: &str, title: &str, auto: bool) -> Result<i64> {
-        match kind{
- Kind::Note=>self.tx.execute("INSERT INTO notes(workspace_id,folder,title,auto_title,content) VALUES(?,?,?,?,'')",params![self.workspace,folder,title,auto])?,
- Kind::Drawing=>self.tx.execute("INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{\"elements\":[]}')",params![self.workspace,folder,title])?,
- };
-        Ok(self.tx.last_insert_rowid())
+        Ok(match kind{
+ Kind::Note=>self.tx.one("INSERT INTO notes(workspace_id,folder,title,auto_title,content) VALUES(?,?,?,?,'') RETURNING id",bind![self.workspace,folder,title,auto])?,
+ Kind::Drawing=>self.tx.one("INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{\"elements\":[]}') RETURNING id",bind![self.workspace,folder,title])?,
+ })
     }
     pub fn save(
         &self,
@@ -144,22 +127,19 @@ impl Store<'_> {
                 "SELECT EXISTS(SELECT 1 FROM drawings WHERE workspace_id=? AND id=? AND revision=? AND scene=? AND trash_id IS NULL)"
             }
         };
-        if self.tx.query_row(
-            identical,
-            params![self.workspace, id, revision, content],
-            |r| r.get::<_, bool>(0),
-        )? {
+        if self
+            .tx
+            .one::<bool>(identical, bind![self.workspace, id, revision, content])?
+        {
             return Ok(Some(revision));
         }
-        let params = params![content, self.workspace, id, revision, title];
-        Ok(self
-            .tx
-            .query_row(
-                sql,
-                &params[..if matches!(kind, Kind::Note) { 5 } else { 4 }],
-                |r| r.get(0),
-            )
-            .optional()?)
+        let params = bind![content, self.workspace, id, revision, title];
+        Ok(self.tx.optional(
+            sql,
+            params
+                .into_iter()
+                .take(if matches!(kind, Kind::Note) { 5 } else { 4 }),
+        )?)
     }
     pub fn star(&self, kind: Kind, id: i64, starred: bool) -> Result<()> {
         self.document_folder(kind, id)?;
@@ -177,7 +157,8 @@ impl Store<'_> {
                 "DELETE FROM favorites WHERE workspace_id=? AND user_id=? AND drawing_id=?"
             }
         };
-        self.tx.execute(sql, [self.workspace, self.actor, id])?;
+        self.tx
+            .execute(sql, bind![self.workspace, self.actor, id])?;
         Ok(())
     }
     pub fn rename(&self, kind: Kind, id: i64, title: &str) -> Result<()> {
@@ -190,7 +171,7 @@ impl Store<'_> {
             }
         };
         ensure!(
-            self.tx.execute(sql, params![title, self.workspace, id])? == 1,
+            self.tx.execute(sql, bind![title, self.workspace, id])? == 1,
             "unknown document"
         );
         Ok(())
@@ -205,7 +186,7 @@ impl Store<'_> {
             }
         };
         ensure!(
-            self.tx.execute(sql, params![folder, self.workspace, id])? == 1,
+            self.tx.execute(sql, bind![folder, self.workspace, id])? == 1,
             "unknown document"
         );
         Ok(())
@@ -219,11 +200,7 @@ impl Store<'_> {
                 "INSERT INTO drawings(workspace_id,folder,title,scene) SELECT workspace_id,folder,?,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL RETURNING id"
             }
         };
-        let new = self
-            .tx
-            .query_row(sql, params![title, self.workspace, id], |r| {
-                r.get::<_, i64>(0)
-            })?;
+        let new = self.tx.one::<i64>(sql, bind![title, self.workspace, id])?;
         let refs = match kind {
             Kind::Note => {
                 "INSERT INTO note_attachments SELECT workspace_id,?,attachment_id FROM note_attachments WHERE workspace_id=? AND note_id=?"
@@ -232,39 +209,28 @@ impl Store<'_> {
                 "INSERT INTO drawing_attachments SELECT workspace_id,?,file_id,attachment_id FROM drawing_attachments WHERE workspace_id=? AND drawing_id=?"
             }
         };
-        self.tx.execute(refs, params![new, self.workspace, id])?;
+        self.tx.execute(refs, bind![new, self.workspace, id])?;
         Ok(new)
     }
 }
 
 impl Store<'_> {
     pub fn board(&self, id: i64) -> Result<(String, String, i64, Value)> {
-        let (folder,title,rev,source)=self.tx.query_row("SELECT folder,title,revision,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",[self.workspace,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get::<_,String>(3)?)))?;
+        let Drawing{folder,title,revision:rev,scene:source,..}=self.tx.one("SELECT id,folder,title,revision,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![self.workspace,id])?;
         Ok((folder, title, rev, serde_json::from_str(&source)?))
     }
     pub fn board_titles(&self) -> Result<Vec<(i64, String, String)>> {
-        let mut q=self.tx.prepare("SELECT id,folder,title FROM drawings WHERE workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders) ORDER BY updated_at DESC,id DESC")?;
-        Ok(
-            q.query_map([self.workspace], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-                .collect::<rusqlite::Result<_>>()?,
-        )
+        Ok(self.tx.all("SELECT id,folder,title FROM drawings WHERE workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders) ORDER BY updated_at DESC,id DESC",bind![self.workspace])?)
     }
 }
 
 impl Store<'_> {
     pub fn card_preview(&self, id: i64) -> Result<Option<(String, String)>> {
-        Ok(self.tx.query_row(
-            "SELECT title, substr(content,1,200) FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
-            [self.workspace,id],|row|Ok((row.get(0)?,row.get(1)?)),
-        ).optional()?)
+        Ok(self.tx.optional("SELECT title, substr(content,1,200) FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![self.workspace,id])?)
     }
 
     pub fn active_note(&self, id: i64) -> Result<bool> {
-        Ok(self.tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders))",
-            [self.workspace, id],
-            |r| r.get(0),
-        )?)
+        Ok(self.tx.one("SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders))",bind![self.workspace, id])?)
     }
 }
 
@@ -280,16 +246,134 @@ impl Store<'_> {
               FROM drawings n LEFT JOIN trash t ON t.id=n.trash_id AND t.workspace_id=n.workspace_id
               WHERE n.id=?1 AND n.workspace_id=?2 AND (n.trash_id IS NULL OR (?4 AND t.deleted_at>unixepoch()-?5))"
         };
-        Ok(self.tx.query_row(sql,params![id,self.workspace,self.actor,trash,super::RETENTION],|r|Ok(json!({
-            "kind":r.get::<_,String>(0)?,"id":id,"title":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,
-            "created":r.get::<_,i64>(3)?,"updated":r.get::<_,i64>(4)?,"revision":r.get::<_,i64>(5)?,
-            "autoTitle":r.get::<_,bool>(6)?,"starred":r.get::<_,bool>(7)?,"folder":r.get::<_,String>(8)?,"trashId":r.get::<_,Option<i64>>(9)?
-        })))?)
+        let (
+            kind,
+            title,
+            content,
+            created,
+            updated,
+            revision,
+            auto_title,
+            starred,
+            folder,
+            trash_id,
+        ): (
+            String,
+            String,
+            String,
+            i64,
+            i64,
+            i64,
+            bool,
+            bool,
+            String,
+            Option<i64>,
+        ) = self.tx.one(
+            sql,
+            bind![id, self.workspace, self.actor, trash, super::RETENTION],
+        )?;
+        Ok(
+            json!({"kind":kind,"id":id,"title":title,"content":content,"created":created,"updated":updated,"revision":revision,"autoTitle":auto_title,"starred":starred,"folder":folder,"trashId":trash_id}),
+        )
     }
 }
 
 impl Store<'_> {
     pub fn recognizes_slug(&self, slug: &str) -> Result<bool> {
-        Ok(self.tx.query_row("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND slug=?2 UNION ALL SELECT 1 FROM retired_slugs WHERE workspace_id=?1 AND slug=?2)",params![self.workspace,slug],|r|r.get(0))?)
+        Ok(self.tx.one("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND slug=?2 UNION ALL SELECT 1 FROM retired_slugs WHERE workspace_id=?1 AND slug=?2)",bind![self.workspace,slug])?)
+    }
+}
+
+// SQLite's built-in lower() only folds ASCII. Preserve Unicode search and
+// title order in Rust, streaming rows and retaining only short previews.
+pub(super) struct Summaries<'a> {
+    page: &'a super::Page,
+    pub term: String,
+    matched: usize,
+    items: std::collections::BTreeMap<(bool, String, usize), Value>,
+}
+impl<'a> Summaries<'a> {
+    pub fn new(page: &'a super::Page) -> Self {
+        Self {
+            page,
+            term: page.query.trim().to_lowercase(),
+            matched: 0,
+            items: Default::default(),
+        }
+    }
+    pub fn bounds(&self) -> (i64, u32) {
+        if self.term.is_empty() && !self.page.title {
+            (51, self.page.offset)
+        } else {
+            (-1, 0)
+        }
+    }
+    pub fn push(
+        &mut self,
+        title: &str,
+        body: &str,
+        focused: bool,
+        render: impl FnOnce(String) -> Value,
+    ) {
+        if !self.page.title && self.items.len() >= 51 {
+            return;
+        }
+        let folded = if self.page.title || !self.term.is_empty() {
+            title.to_lowercase()
+        } else {
+            String::new()
+        };
+        let mut start = 0;
+        if !self.term.is_empty() {
+            match body.to_lowercase().find(&self.term) {
+                None if !folded.contains(&self.term) => return,
+                Some(pos) => {
+                    let mut bytes = 0;
+                    start = body
+                        .chars()
+                        .take_while(|c| {
+                            bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                            bytes <= pos
+                        })
+                        .count()
+                        .saturating_sub(24);
+                }
+                _ => {}
+            }
+        }
+        let order = self.matched;
+        self.matched += 1;
+        let offset = self.page.offset as usize;
+        let key = if self.page.title {
+            let key = (!focused, folded, order);
+            // Keep at most one page plus the skipped prefix. SQL supplies the
+            // original tie order, including descending IDs and note/drawing ties.
+            if self.items.len() >= offset + 51 {
+                if self
+                    .items
+                    .last_key_value()
+                    .is_some_and(|(last, _)| last <= &key)
+                {
+                    return;
+                }
+                self.items.pop_last();
+            }
+            key
+        } else {
+            if !self.term.is_empty() && order < offset {
+                return;
+            }
+            (false, String::new(), order)
+        };
+        let snippet = body.chars().skip(start).take(200).collect();
+        self.items.insert(key, render(snippet));
+    }
+    pub fn finish(self) -> Vec<Value> {
+        let skip = if self.page.title {
+            self.page.offset as usize
+        } else {
+            0
+        };
+        self.items.into_values().skip(skip).collect()
     }
 }

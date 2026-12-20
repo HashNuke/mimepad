@@ -1,4 +1,5 @@
 use super::*;
+use crate::storage::bind;
 use crate::{notes::Repository, search};
 use std::path::Path;
 
@@ -87,11 +88,7 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     assert_eq!(image["attachment_id"], 1);
     assert!(crate::images::read(&b.0, 1).is_err());
     let db = repo.connect()?;
-    let count = || {
-        db.query_row("SELECT count(*) FROM note_attachments", [], |r| {
-            r.get::<_, i64>(0)
-        })
-    };
+    let count = || db.one::<i64>("SELECT count(*) FROM note_attachments", []);
     a.0.create("work", None, "![x](/api/attachments/1)")?;
     assert_eq!(count()?, 1);
     a.0.create("work",None,"![x](https://elsewhere.example/api/attachments/1)\n`![y](/api/attachments/1)`\n![z](/api/attachments/1.png)")?;
@@ -119,8 +116,7 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     )?;
     assert_eq!(count()?, 0);
     assert_eq!(
-        db.query_row("SELECT count(*) FROM drawing_attachments", [], |r| r
-            .get::<_, i64>(0))?,
+        db.one::<i64>("SELECT count(*) FROM drawing_attachments", [])?,
         1
     );
     command(&a, json!({"op":"trash","kind":"drawing","id":1}))?;
@@ -284,17 +280,15 @@ async fn account_settings_follow_the_actor() -> Result<()> {
     assert_eq!(bob.0.workspace_id, 4);
     command(&bob, json!({"op":"timeZone","zone":"Asia/Kolkata"}))?;
     assert_eq!(
-        db.query_row(
+        db.one::<String>(
             "SELECT username FROM users WHERE time_zone='Asia/Kolkata'",
-            [],
-            |r| r.get::<_, String>(0)
+            []
         )?,
         "bob"
     );
-    assert!(db.query_row(
+    assert!(db.one::<bool>(
         "SELECT time_zone IS NULL FROM users WHERE username='carol'",
-        [],
-        |r| r.get::<_, bool>(0)
+        []
     )?);
     Ok(())
 }
@@ -302,7 +296,7 @@ async fn account_settings_follow_the_actor() -> Result<()> {
 #[tokio::test]
 async fn browser_and_mcp_share_content_revisions() -> Result<()> {
     let (_dir, repo) = fixture().await?;
-    repo.connect()?.execute_batch(
+    repo.connect()?.batch(
         "INSERT INTO workspaces(name,slug) VALUES('Team','team');
          INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'editor');",
     )?;
@@ -325,7 +319,7 @@ async fn browser_and_mcp_share_content_revisions() -> Result<()> {
 async fn workspace_access_tracks_membership_and_individual_favorites() -> Result<()> {
     let (_dir, repo) = fixture().await?;
     let db = repo.connect()?;
-    db.execute_batch(
+    db.batch(
         "INSERT INTO workspaces(name,slug) VALUES('Team','team');
     INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'viewer');",
     )?;
@@ -366,7 +360,7 @@ async fn viewers_only_read_active_image_references() -> Result<()> {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     let (_dir, repo) = fixture().await?;
     let db = repo.connect()?;
-    db.execute_batch(
+    db.batch(
         "INSERT INTO workspaces(name,slug) VALUES('Team','team');
     INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'viewer');",
     )?;
@@ -403,6 +397,12 @@ async fn recover_earlier_deletions_using_latest_folder_identity() -> Result<()> 
         &a,
         json!({"op":"renameFolder","folder":"work","name":"plans"}),
     )?;
+    let page = deleted_page(&a)?;
+    assert!(page["folders"][0]["identity"].is_string());
+    assert_eq!(
+        page["folders"][0]["identity"],
+        page["trash"][0]["originalFolderId"]
+    );
     command(&a, json!({"op":"color","folder":"plans","color":"teal"}))?;
     command(&a, json!({"op":"trashFolder","folder":"plans"}))?;
     a.0.create_folder("plans")?;
@@ -426,7 +426,7 @@ async fn stable_pages_and_literal_workspace_search() -> Result<()> {
     let a = Library(repo.for_user(1)?);
     a.0.create_folder("inbox")?;
     let db = repo.connect()?;
-    db.execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+    db.batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
  INSERT INTO notes(workspace_id,title,folder,content,updated_at)
  SELECT 1,'same','inbox',CASE WHEN i=1 THEN replace(printf('%0500d',0),'0','İ')||'50%_hello' ELSE 'other' END,10 FROM n")?;
     let page = |offset, query: &str| {
@@ -534,8 +534,8 @@ async fn restore_races_with_purge_and_other_siblings() -> Result<()> {
         assert_eq!(outcomes.iter().filter(|x| x.is_ok()).count(), 1);
         let error = outcomes.into_iter().find_map(Result::err).unwrap();
         assert!(matches!(
-            error.downcast_ref::<rusqlite::Error>(),
-            Some(rusqlite::Error::QueryReturnedNoRows)
+            error.downcast_ref::<crate::storage::Error>(),
+            Some(crate::storage::Error::Missing)
         ));
     });
     assert_eq!(lib.snapshot()?["trashCount"], 0);
@@ -549,20 +549,15 @@ async fn selected_folders_follow_identity_through_trash() -> Result<()> {
     let db = repo.connect()?;
     a.0.create("work", None, "first")?;
     a.0.create("work", None, "second")?;
-    db.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
+    db.batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
         VALUES(1,'client','resource','redirect','s256','hash',999,'selected');
         INSERT INTO grant_workspaces VALUES(1,1,0);
         INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='work';")?;
-    let count = || {
-        db.query_row("SELECT count(*) FROM grant_folders", [], |r| {
-            r.get::<_, i64>(0)
-        })
-    };
+    let count = || db.one::<i64>("SELECT count(*) FROM grant_folders", []);
     let live = || {
-        db.query_row(
+        db.one::<i64>(
             "SELECT count(*) FROM grant_folders JOIN folders USING(workspace_id,identity)",
             [],
-            |r| r.get::<_, i64>(0),
         )
     };
     command(&a, json!({"op":"trashFolder","folder":"work"}))?;
@@ -578,12 +573,9 @@ async fn selected_folders_follow_identity_through_trash() -> Result<()> {
     db.execute("UPDATE trash SET deleted_at=unixepoch()-2678400", [])?;
     trash_repository::expire_batch(&mut repo.connect()?)?;
     assert_eq!(count()?, 0);
-    assert!(
-        !db.query_row("SELECT all_folders FROM grant_workspaces", [], |r| r
-            .get::<_, bool>(0))?
-    );
+    assert!(!db.one::<bool>("SELECT all_folders FROM grant_workspaces", [])?);
     db.execute("DELETE FROM oauth_grants", [])?;
-    assert!(!db.prepare("SELECT 1 FROM grant_workspaces")?.exists([])?);
+    assert!(!db.exists("SELECT 1 FROM grant_workspaces", [])?);
     Ok(())
 }
 
@@ -591,7 +583,7 @@ async fn selected_folders_follow_identity_through_trash() -> Result<()> {
 async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<()> {
     let (_dir, repo) = fixture().await?;
     let db = repo.connect()?;
-    db.execute_batch("INSERT INTO workspaces(name,slug) VALUES('Team','team');
+    db.batch("INSERT INTO workspaces(name,slug) VALUES('Team','team');
     INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'editor');
     INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
         VALUES(2,'client','resource','redirect','s256','hash',999,'selected');
@@ -601,9 +593,7 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
     INSERT INTO notes(workspace_id,folder,title,content) VALUES(3,'hidden','secret','needle');")?;
     let access = crate::auth::ToolAccess {
         user_id: 2,
-        connection_id: Some(
-            db.query_row("SELECT connection_id FROM oauth_grants", [], |r| r.get(0))?,
-        ),
+        connection_id: Some(db.one("SELECT connection_id FROM oauth_grants", [])?),
     };
     let scoped = repo.tool_notebook(&access, 3);
     assert_eq!(
@@ -625,7 +615,7 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
             .to_string(),
         missing
     );
-    db.execute_batch("INSERT INTO attachments(workspace_id,digest,mime_type,bytes) VALUES(3,X'01','image/png',X'00');
+    db.batch("INSERT INTO attachments(workspace_id,digest,mime_type,bytes) VALUES(3,X'01','image/png',X'00');
       INSERT INTO note_attachments VALUES(3,1,1);
       INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(3,'hidden','secret',json_object('elements',json_array()));")?;
     assert!(crate::images::read(&scoped, 1).is_err());
@@ -683,7 +673,7 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
     scoped.create("renamed", None, &reference)?;
     db.execute(
         "UPDATE notes SET folder='hidden' WHERE content=?",
-        [reference],
+        bind![reference],
     )?;
     assert!(crate::images::read(&scoped, image).is_err());
     let repeated = crate::images::upload(&scoped, png, None)?["attachment_id"]
@@ -700,10 +690,7 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
         scoped.read(2, 1, 1)?["content"],
         "1\tfixed ![x](/api/w/3/attachments/1)\n"
     );
-    assert!(
-        !db.prepare("SELECT 1 FROM note_attachments WHERE note_id=2")?
-            .exists([])?
-    );
+    assert!(!db.exists("SELECT 1 FROM note_attachments WHERE note_id=2", [])?);
     assert!(crate::images::read(&scoped, 1).is_err());
     let card = drawings::create(
         &repo.workspace(1, 3),
@@ -738,5 +725,42 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
     assert_eq!(scoped.folders("")?, ["renamed"]);
     db.execute("DELETE FROM oauth_grants", [])?;
     assert!(scoped.read(2, 1, 1).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn library_query_count_is_independent_of_page_size() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    let insert = |i| {
+        lib.0.create(
+            "work",
+            Some(&format!("Ångström {i}")),
+            "Résumé λ literal %_?",
+        )
+    };
+    insert(0)?;
+    let measure = || crate::storage::count_queries(|| lib.snapshot());
+    let (page, single) = measure();
+    assert_eq!(page?["documents"].as_array().unwrap().len(), 1);
+    for i in 1..52 {
+        insert(i)?;
+    }
+    let (page, many) = measure();
+    assert_eq!(page?["documents"].as_array().unwrap().len(), 50);
+    assert_eq!(single, many);
+    assert!(
+        (1..=6).contains(&many),
+        "expected bounded Laravel queries, got {many}"
+    );
+    for query in ["ÅNGSTRÖM", "RÉSUMÉ", "Λ literal %_?"] {
+        let page = lib.page(Page {
+            query: query.into(),
+            offset: 50,
+            title: true,
+            ..Default::default()
+        })?;
+        assert_eq!(page["documents"].as_array().unwrap().len(), 2);
+    }
     Ok(())
 }

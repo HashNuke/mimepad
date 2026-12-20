@@ -1,7 +1,7 @@
 use super::{Conflict, Kind, Store};
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Context, Result, ensure};
-use rusqlite::TransactionBehavior;
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -316,8 +316,8 @@ pub(super) fn write(
 pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     validate_folder(&p.folder)?;
     ensure!(!p.title.trim().is_empty(), "missing title");
-    let mut db = repo.connect()?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let db = repo.connect()?;
+    let tx = db.write()?;
     repo.authorize(&tx, super::Permission::Edit)?;
     let store = Store {
         tx: &tx,
@@ -339,8 +339,8 @@ pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
 }
 
 pub fn edit(repo: &Notebook, p: Edit) -> Result<Value> {
-    let mut db = repo.connect()?;
-    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let db = repo.connect()?;
+    let tx = db.write()?;
     repo.authorize(&tx, super::Permission::Edit)?;
     let store = Store {
         tx: &tx,

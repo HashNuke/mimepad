@@ -1,4 +1,5 @@
 use crate::notes::{Notebook, validate_folder};
+use crate::storage::bind;
 use anyhow::{Result, ensure};
 use clap::Parser;
 use ignore::overrides::OverrideBuilder;
@@ -43,10 +44,9 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     if let Some(name) = folder_filter {
         validate_folder(name)?;
         ensure!(
-            db.query_row(
+            db.one::<bool>(
                 "SELECT EXISTS(SELECT 1 FROM visible_folders WHERE name=? AND workspace_id=?)",
-                rusqlite::params![name, repo.workspace_id],
-                |r| r.get::<_, bool>(0)
+                bind![name, repo.workspace_id]
             )?,
             "unknown folder"
         );
@@ -61,25 +61,19 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let before = opts.before_context.or(opts.context).unwrap_or(default);
     let after = opts.after_context.or(opts.context).unwrap_or(default);
     let mut hits = Vec::new();
-    let mut query = db.prepare(
-        "SELECT folder,id,content,title FROM notes WHERE workspace_id=?2 AND trash_id IS NULL AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?2) AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",
-    )?;
-    let mut rows = query.query(rusqlite::params![folder_filter, repo.workspace_id])?;
-    while let Some(row) = rows.next()? {
-        let folder: String = row.get(0)?;
-        let note_id: i64 = row.get(1)?;
-        let title: String = row.get(3)?;
+    db.each(
+        "SELECT folder,id,content,title FROM notes WHERE workspace_id=?2 AND trash_id IS NULL AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?2) AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",bind![folder_filter,repo.workspace_id], |(folder,note_id,source,title):(String,i64,String,String)| {
         if (!opts.note_ids.is_empty() && !opts.note_ids.contains(&note_id))
             || overrides.matched(base.join(&title), false).is_ignore()
         {
-            continue;
+            return;
         }
         if regex.is_match(&title) {
             hits.push(json!({"folder":folder,"note_id":note_id,"title":title,"kind":"title","lineNumber":null,"text":title}));
         }
-        let source: String = row.get(2)?;
+
         if source.contains('\0') {
-            continue;
+            return;
         }
         let lines: Vec<_> = source.lines().collect();
         let matches: Vec<_> = lines
@@ -102,6 +96,6 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
             }
             next = end;
         }
-    }
+    })?;
     Ok(json!({"lines":hits}))
 }

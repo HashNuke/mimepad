@@ -257,7 +257,7 @@ mod session_tests {
             assert_eq!(name, "x' ?%");
             assert!(matches!(
                 tx.execute("INSERT INTO users(name) VALUES(?)", bind!["x' ?%"]),
-                Err(Error::Constraint)
+                Err(Error::Constraint(_))
             ));
         }
         let tx = db.write()?;
@@ -266,7 +266,7 @@ mod session_tests {
         CREATE TRIGGER normalize AFTER INSERT ON users BEGIN UPDATE users SET name=lower(name) WHERE id=NEW.id; END")?;
         assert!(matches!(
             tx.execute("INSERT INTO users(name) VALUES('blocked')", []),
-            Err(Error::Constraint)
+            Err(Error::Constraint(_))
         ));
         let id: i64 = tx.one(
             "INSERT INTO users(name) VALUES(?) RETURNING id",

@@ -9,10 +9,10 @@ async fn run(f: impl FnOnce() -> anyhow::Result<Value> + Send + 'static) -> Http
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map(Json)
         .map_err(|e| {
-            if e.downcast_ref::<rusqlite::Error>()
-                .and_then(|e| e.sqlite_error_code())
-                == Some(rusqlite::ErrorCode::ConstraintViolation)
-            {
+            if matches!(
+                e.downcast_ref::<crate::storage::Error>(),
+                Some(crate::storage::Error::Constraint(_))
+            ) {
                 StatusCode::CONFLICT
             } else {
                 StatusCode::NOT_FOUND

@@ -1,7 +1,7 @@
 //! Laravel queries for synchronous repositories. Each operation owns its connection,
 //! including temporary views used to restrict folder access.
 use laravel::{
-    config::database::{ConnectionConfig, SqliteOptions},
+    config::database::{ConnectionConfig, SqliteOptions, SqliteSynchronous},
     db,
 };
 use std::{cell::RefCell, path::Path, sync::LazyLock};
@@ -20,7 +20,7 @@ pub fn value<'a>(input: impl Into<db::Value<'a>>) -> db::Value<'static> {
 pub enum Error {
     Missing,
     Busy,
-    Constraint,
+    Constraint(&'static str),
     Database,
 }
 impl std::fmt::Display for Error {
@@ -28,7 +28,7 @@ impl std::fmt::Display for Error {
         f.write_str(match self {
             Self::Missing => "Query returned no rows",
             Self::Busy => "database is busy",
-            Self::Constraint => "database constraint failed",
+            Self::Constraint(message) => message,
             Self::Database => "database operation failed",
         })
     }
@@ -38,6 +38,10 @@ impl From<laravel::Error> for Error {
     fn from(error: laravel::Error) -> Self {
         if let Some(db::DatabaseError::Database(server)) = error.downcast_ref::<db::DatabaseError>()
         {
+            use db::ErrorKind::*;
+            if matches!(server.kind, Busy | Locked) {
+                return Self::Busy;
+            }
             // SQLite extended constraint codes (including trigger RAISE) share
             // the low byte 19. Laravel classifies some of these as Other.
             if server
@@ -45,22 +49,24 @@ impl From<laravel::Error> for Error {
                 .as_deref()
                 .and_then(|code| code.parse::<u32>().ok())
                 .is_some_and(|code| code & 255 == 19)
+                || matches!(
+                    server.kind,
+                    UniqueViolation | ForeignKeyViolation | CheckViolation | NotNullViolation
+                )
             {
-                return Self::Constraint;
-            }
-            use db::ErrorKind::*;
-            match server.kind {
-                Busy | Locked => return Self::Busy,
-                UniqueViolation | ForeignKeyViolation | CheckViolation | NotNullViolation => {
-                    return Self::Constraint;
-                }
-                _ => {}
+                return Self::Constraint(match server.message.as_str() {
+                    "last admin" => "last admin",
+                    "UNIQUE constraint failed: workspaces.slug" => {
+                        "UNIQUE constraint failed: workspaces.slug"
+                    }
+                    _ => "database constraint failed",
+                });
             }
         }
         Self::Database
     }
 }
-type Result<T> = std::result::Result<T, Error>;
+pub type Result<T> = std::result::Result<T, Error>;
 
 // The CLI, Tokio blocking pool and background threads share this driver. The
 // runtime keeps timers and SQLite workers available even on a single-threaded caller.
@@ -84,11 +90,19 @@ pub struct Session {
 }
 impl Session {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let path = path.as_ref();
+        Self::connect(path.as_ref(), false)
+    }
+    pub fn inspect(path: &Path) -> Result<Self> {
+        Self::connect(path, true)
+    }
+    fn connect(path: &Path, read_only: bool) -> Result<Self> {
         if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             return Err(Error::Database);
         }
-        let options = SqliteOptions::new().filename(path);
+        let options = SqliteOptions::new()
+            .filename(path)
+            .read_only(read_only)
+            .synchronous(SqliteSynchronous::Full);
         let mut config = ConnectionConfig::sqlite(options);
         config.max_connections = 1;
         config.idle_timeout = None;
@@ -132,6 +146,19 @@ impl Session {
             None => self.db.query(sql),
         };
         f(params.into_iter().fold(query, |q, p| q.bind(p)))
+    }
+    pub fn each<T: db::FromRow>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+        mut visit: impl FnMut(T),
+    ) -> Result<()> {
+        self.with_query(sql, params, |q| {
+            run(q.each_as(|row| {
+                visit(row);
+                std::future::ready(Ok(()))
+            }))
+        })
     }
     pub fn all<T: db::FromRow>(
         &self,

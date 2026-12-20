@@ -4,7 +4,7 @@ use anyhow::Result;
 
 impl Repository {
     pub(super) fn issue_session(&self, id: i64, encoded: &str, digest: &str) -> Result<bool> {
-        let db = self.database()?;
+        let db = self.connect()?;
         let tx = db.transaction()?;
         tx.execute(
             "DELETE FROM browser_sessions WHERE expires<=unixepoch()",
@@ -19,10 +19,10 @@ impl Repository {
         Ok(issued == 1)
     }
     pub(super) fn session(&self, digest: &str) -> Result<Option<(i64, String, Option<String>)>> {
-        Ok(self.database()?.optional("SELECT users.id,username,time_zone FROM browser_sessions JOIN users ON user_id=users.id WHERE hash=? AND expires>unixepoch()",bind![digest])?)
+        Ok(self.connect()?.optional("SELECT users.id,username,time_zone FROM browser_sessions JOIN users ON user_id=users.id WHERE hash=? AND expires>unixepoch()",bind![digest])?)
     }
     pub(super) fn revoke_session(&self, digest: &str) -> Result<()> {
-        self.database()?
+        self.connect()?
             .execute("DELETE FROM browser_sessions WHERE hash=?", bind![digest])?;
         Ok(())
     }
@@ -30,7 +30,7 @@ impl Repository {
 
 impl Repository {
     pub(super) fn claim_check(&self, now: i64) -> Result<bool> {
-        Ok(self.database()?.execute(
+        Ok(self.connect()?.execute(
             "INSERT INTO release_cache(id, attempted) VALUES(1, ?1)
              ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted
              WHERE attempted <= ?1 - 86400",
@@ -39,7 +39,7 @@ impl Repository {
     }
 
     pub(super) fn store_release(&self, now: i64, tag: &str) -> Result<()> {
-        self.database()?.execute(
+        self.connect()?.execute(
             "UPDATE release_cache SET tag=? WHERE attempted=?",
             bind![tag, now],
         )?;
@@ -48,7 +48,7 @@ impl Repository {
 
     pub(super) fn latest_release(&self) -> Result<Option<String>> {
         Ok(self
-            .database()?
+            .connect()?
             .optional("SELECT tag FROM release_cache WHERE id=1", [])?
             .flatten())
     }
@@ -62,7 +62,7 @@ impl Repository {
             (None, "drawings") => "SELECT workspace_id FROM drawings WHERE id=?2",
             _ => anyhow::bail!("missing page"),
         };
-        let db = self.database()?;
+        let db = self.connect()?;
         Ok(if let Some(slug) = slug {
             db.one(sql, bind![slug])?
         } else {
@@ -79,10 +79,10 @@ impl Repository {
         endpoint: &str,
         client: Option<&str>,
     ) -> Result<bool> {
-        Ok(self.database()?.exists(
-            "DELETE FROM oauth_grants WHERE user_id=?1 AND connection_id=?2 AND resource=?3 AND (?4 IS NULL OR client=?4) RETURNING id",
+        Ok(self.connect()?.execute(
+            "DELETE FROM oauth_grants WHERE user_id=?1 AND connection_id=?2 AND resource=?3 AND (?4 IS NULL OR client=?4)",
             bind![user, id,endpoint,client],
-        )?)
+        )? > 0)
     }
     pub(super) fn connections(
         &self,
@@ -103,7 +103,7 @@ impl Repository {
             logo: Option<Vec<u8>>,
             spaces: String,
         }
-        let clients = self.database()?.all::<Client>(
+        let clients = self.connect()?.all::<Client>(
             r#"SELECT g.connection_id,g.client,g.connected_at*1000 connected,g.access_mode,g.logo,
               (SELECT json_group_array(json_object(
                 'personal',json(CASE WHEN w.personal_owner IS NULL THEN 'false' ELSE 'true' END),
@@ -146,7 +146,7 @@ async fn connected_clients_load_in_one_query() -> Result<()> {
     let dir = tempfile::tempdir_in("tmp")?;
     let (repo, _) =
         Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?).await?;
-    let db = repo.database()?;
+    let db = repo.connect()?;
     db.batch("INSERT INTO folders(workspace_id,name) VALUES(1,'shared');
        INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode,exchanged)
        VALUES(1,'client','resource','redirect','s256','hash',999,'selected',1),

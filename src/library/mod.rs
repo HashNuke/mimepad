@@ -7,7 +7,7 @@ const RETENTION: i64 = 31 * 24 * 3600;
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Result, ensure};
 use repository::Store;
-use rusqlite::TransactionBehavior;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -108,15 +108,15 @@ impl Library {
         self.page(Page::default())
     }
     pub fn page(&self, page: Page) -> Result<Value> {
-        let mut db = self.0.connect()?;
+        let db = self.0.connect()?;
         let tx = db.transaction()?;
         let store = Store {
             tx: &tx,
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
-        let role = self.0.authorize(&tx, Permission::Read)?;
-        let address = self.0.address(&tx)?;
+        let (role, address) = self.0.authorize(&tx, Permission::Read)?;
+
         let mut documents = store.documents(&page)?;
         let more = documents.len() > 50;
         documents.truncate(50);
@@ -155,14 +155,14 @@ impl Library {
         Ok(result)
     }
     pub fn execute(&self, command: Command) -> Result<Value> {
-        let mut db = self.0.connect()?;
-        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let db = self.0.connect()?;
+        let tx = db.write()?;
         let store = Store {
             tx: &tx,
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
-        self.0.authorize(&tx, command.permission())?;
+        let (_, address) = self.0.authorize(&tx, command.permission())?;
         let mut target = match &command {
             Command::Create { kind, .. } | Command::Duplicate { kind, .. } => Some((*kind, None)),
             Command::Save { kind, id, .. }
@@ -268,7 +268,6 @@ impl Library {
             }
         }
         if let Some((kind, id)) = target {
-            let address = self.0.address(&tx)?;
             let category = if kind == Kind::Note {
                 "notes"
             } else {
@@ -285,7 +284,7 @@ impl Library {
 
 pub(crate) fn write_note(
     repo: &Notebook,
-    tx: &rusqlite::Transaction<'_>,
+    tx: &crate::storage::Session,
     id: i64,
     revision: i64,
     content: &str,
@@ -365,16 +364,16 @@ impl Library {
             "drawings" => Kind::Drawing,
             _ => anyhow::bail!("missing document"),
         };
-        let mut db = self.0.connect()?;
+        let db = self.0.connect()?;
         let tx = db.transaction()?;
-        let role = self.0.authorize(&tx, Permission::Read)?;
+        let (role, address) = self.0.authorize(&tx, Permission::Read)?;
         let store = Store {
             tx: &tx,
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
         let mut doc = store.document(kind, id, role >= Permission::Edit)?;
-        let address = self.0.address(&tx)?;
+
         if kind == Kind::Drawing {
             let mut scene: Value = serde_json::from_str(doc["content"].as_str().unwrap())?;
             drawings::redact_cards(&store, &mut scene, Some(self.0.origin()))?;
