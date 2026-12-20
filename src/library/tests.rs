@@ -40,19 +40,31 @@ async fn recover_folder_and_enforce_retention() -> Result<()> {
         json!([])
     );
     assert_eq!(b.snapshot()?["documents"].as_array().unwrap().len(), 2);
-    let snapshot = a.snapshot()?;
-    let entry = &snapshot["trash"][0];
-    assert_eq!(entry["documents"].as_array().unwrap().len(), 2);
+    let snapshot = deleted_page(&a)?;
+    let entries = snapshot["trash"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    let entry = entries
+        .iter()
+        .find(|e| e["documents"][0]["kind"] == "note")
+        .unwrap();
+    assert_eq!(entry["documents"].as_array().unwrap().len(), 1);
     let restore = json!({"op":"restore","id":entry["id"]});
     assert!(command(&b, restore.clone()).is_err());
     a.0.create_folder("work")?;
-    command(&a, restore)?;
+    let restored = command(&a, restore)?;
+    assert_eq!(restored["url"], "https://example.com/w/personal/notes/1");
+    assert_eq!(a.snapshot()?["documents"].as_array().unwrap().len(), 1);
+    let sibling = deleted_page(&a)?["trash"][0]["id"].clone();
+    assert_eq!(
+        command(&a, json!({"op":"restore","id":sibling}))?["folder"],
+        "work (2)"
+    );
     assert_eq!(a.0.read(1, 1, 1)?["folder"], "work (2)");
     command(&a, json!({"op":"trash","kind":"note","id":1}))?;
-    let id = a.snapshot()?["trash"][0]["id"].clone();
+    let id = deleted_page(&a)?["trash"][0]["id"].clone();
     repo.connect()?
         .execute("UPDATE trash SET deleted_at=unixepoch()-2592000", [])?;
-    assert_eq!(a.snapshot()?["trash"], json!([]));
+    assert_eq!(deleted_page(&a)?["trash"], json!([]));
     assert!(command(&a, json!({"op":"restore","id":id})).is_err());
     let mut db = repo.connect()?;
     assert_eq!(super::trash_repository::expire_batch(&mut db)?, 1);
@@ -108,7 +120,7 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
         1
     );
     command(&a, json!({"op":"trash","kind":"drawing","id":1}))?;
-    let id = a.snapshot()?["trash"][0]["id"].clone();
+    let id = deleted_page(&a)?["trash"][0]["id"].clone();
     assert!(command(&b, json!({"op":"purge","id":id})).is_err());
     command(&a, json!({"op":"purge","id":id}))?;
     assert!(crate::images::read(&a.0, 1).is_ok());
@@ -189,7 +201,7 @@ async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal()
         &owner.0,
         serde_json::from_value(json!({
             "folder":folder,"title":"Q1's plans","scene":{"elements":[
-                {"type":"text","id":"card","text":"old body","link":format!("/notes/{id}"),"customData":{"noteId":id}},
+                {"type":"text","id":"card","text":"old body","link":format!("/notes/{id}#details"),"customData":{"noteId":id}},
                 {"type":"text","id":"csv","text":"table","customData":{"format":"CSV","source":source}}
             ]}
         }))?,
@@ -203,7 +215,22 @@ async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal()
             },
         )
     };
+    let full = read(
+        &owner.0,
+        Read {
+            drawing_id: created["drawing_id"].as_i64().unwrap(),
+            structured: true,
+        },
+    )?;
+    assert_eq!(
+        full["references"][0]["url"],
+        format!("https://example.com/w/personal/notes/{id}#details")
+    );
     let view = get()?;
+    assert_eq!(
+        view["elements"][0]["url"],
+        format!("https://example.com/w/personal/notes/{id}#details")
+    );
     assert_eq!(view["elements"][1]["customData"]["source"], source);
     assert_eq!(
         view["elements"][0]["text"],
@@ -211,8 +238,31 @@ async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal()
     );
     command(&owner, json!({"op":"trash","kind":"note","id":id}))?;
     let hidden = get()?;
+    let scene = read(
+        &owner.0,
+        Read {
+            drawing_id: created["drawing_id"].as_i64().unwrap(),
+            structured: true,
+        },
+    )?;
+    assert!(scene["scene"]["elements"][0]["link"].is_null());
+    assert!(
+        !owner.read("drawings", created["drawing_id"].as_i64().unwrap())?["content"]
+            .as_str()
+            .unwrap()
+            .contains("old body")
+    );
     assert_eq!(hidden["elements"][0]["unavailable"], true);
     assert!(hidden["elements"][0]["text"].is_null());
+    command(
+        &owner,
+        json!({"op":"restore","id":deleted_page(&owner)?["trash"][0]["id"]}),
+    )?;
+    command(
+        &owner,
+        json!({"op":"save","kind":"drawing","id":created["drawing_id"],"revision":scene["revision"],"content":scene["scene"].to_string()}),
+    )?;
+    assert_eq!(get()?["elements"][0]["note_id"], id);
     Ok(())
 }
 
@@ -241,5 +291,226 @@ async fn account_settings_follow_the_actor() -> Result<()> {
         [],
         |r| r.get::<_, bool>(0)
     )?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn workspace_access_tracks_membership_and_individual_favorites() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let db = repo.connect()?;
+    db.execute_batch(
+        "INSERT INTO workspaces(name,slug) VALUES('Team','team');
+    INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'viewer');",
+    )?;
+    let a = Library(repo.workspace(1, 3));
+    let b = Library(repo.workspace(2, 3));
+    assert!(b.0.create("work", None, "bypass").is_err());
+    let new = json!({"op":"create","kind":"note","title":"Test","folder":"work"});
+    assert!(command(&b, new.clone()).is_err());
+    let created = command(&a, new)?;
+    assert_eq!(created["url"], "https://example.com/w/team/notes/1");
+    assert_eq!(b.snapshot()?["documents"][0]["url"], created["url"]);
+    command(&b, json!({"op":"star","kind":"note","id":1,"starred":true}))?;
+    assert_eq!(a.snapshot()?["documents"][0]["starred"], false);
+    assert_eq!(b.snapshot()?["documents"][0]["starred"], true);
+    db.execute(
+        "UPDATE memberships SET role='editor' WHERE user_id=2 AND workspace_id=3",
+        [],
+    )?;
+    let save = json!({"op":"save","kind":"note","id":1,"revision":1,"content":"shared"});
+    assert_eq!(command(&b, save.clone())?["url"], created["url"]);
+    assert!(command(&a, save).unwrap_err().is::<Conflict>());
+    command(&b, json!({"op":"trash","kind":"note","id":1}))?;
+    assert!(command(&b, json!({"op":"purge","id":1})).is_err());
+    db.execute(
+        "DELETE FROM memberships WHERE workspace_id=3 AND user_id=2",
+        [],
+    )?;
+    assert!(b.snapshot().is_err());
+    db.execute("INSERT INTO memberships VALUES(3,2,'viewer')", [])?;
+    assert_eq!(deleted_page(&b)?["trash"], json!([]));
+    command(&a, json!({"op":"restore","id":1}))?;
+    assert_eq!(b.snapshot()?["documents"][0]["starred"], false);
+    Ok(())
+}
+
+#[tokio::test]
+async fn viewers_only_read_active_image_references() -> Result<()> {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let (_dir, repo) = fixture().await?;
+    let db = repo.connect()?;
+    db.execute_batch(
+        "INSERT INTO workspaces(name,slug) VALUES('Team','team');
+    INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'viewer');",
+    )?;
+    let a = Library(repo.workspace(1, 3));
+    let b = repo.workspace(2, 3);
+    let bytes=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")?;
+    assert!(crate::images::upload(&b, bytes.clone(), None).is_err());
+    let uploaded = crate::images::upload(&a.0, bytes, None)?;
+    assert_eq!(uploaded["url"], "https://example.com/api/w/3/attachments/1");
+    assert!(crate::images::read(&b, 1).is_err());
+    command(
+        &a,
+        json!({"op":"create","kind":"note","title":"Test","folder":"work"}),
+    )?;
+    command(
+        &a,
+        json!({"op":"save","kind":"note","id":1,"revision":1,"content":"![ref](/api/w/3/attachments/1)"}),
+    )?;
+    assert!(crate::images::read(&b, 1).is_ok());
+    command(&a, json!({"op":"trash","kind":"note","id":1}))?;
+    assert!(crate::images::read(&b, 1).is_err());
+    assert!(crate::images::read(&a.0, 1).is_ok());
+    Ok(())
+}
+
+#[tokio::test]
+async fn recover_earlier_deletions_using_latest_folder_identity() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1)?);
+    a.0.create("work", None, "first")?;
+    a.0.create("work", None, "second")?;
+    command(&a, json!({"op":"trash","kind":"note","id":1}))?;
+    command(
+        &a,
+        json!({"op":"renameFolder","folder":"work","name":"plans"}),
+    )?;
+    command(&a, json!({"op":"color","folder":"plans","color":"teal"}))?;
+    command(&a, json!({"op":"trashFolder","folder":"plans"}))?;
+    a.0.create_folder("plans")?;
+    let first = command(&a, json!({"op":"restore","id":1}))?;
+    assert_eq!(first["folder"], "plans (2)");
+    assert_eq!(a.snapshot()?["folders"][1]["color"], "teal");
+    command(
+        &a,
+        json!({"op":"renameFolder","folder":"plans (2)","name":"updated"}),
+    )?;
+    assert_eq!(
+        command(&a, json!({"op":"restore","id":2}))?["folder"],
+        "updated"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn stable_pages_and_literal_workspace_search() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1)?);
+    a.0.create_folder("inbox")?;
+    let db = repo.connect()?;
+    db.execute_batch("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<2000)
+ INSERT INTO notes(workspace_id,title,folder,content,updated_at)
+ SELECT 1,'same','inbox',CASE WHEN i=1 THEN replace(printf('%0500d',0),'0','İ')||'50%_hello' ELSE 'other' END,10 FROM n")?;
+    let page = |offset, query: &str| {
+        a.page(Page {
+            offset,
+            query: query.into(),
+            ..Default::default()
+        })
+    };
+    let first = page(0, "")?;
+    assert_eq!(first["documents"].as_array().unwrap().len(), 50);
+    assert_eq!(first["documents"][0]["id"], 2000);
+    assert!(first["documents"][0].get("content").is_none());
+    assert_eq!(page(50, "")?["documents"][0]["id"], 1950);
+    assert_eq!(page(1950, "")?["more"], false);
+    assert_eq!(first["trashCount"], 0);
+    assert!(first["documents"][0].get("revision").is_none());
+    assert!(first["documents"][0].get("created").is_none());
+    assert_eq!(page(2000, "")?["documents"], json!([]));
+    let hit = page(0, "%_HELLO")?;
+    assert_eq!(hit["documents"][0]["id"], 1);
+    assert!(
+        hit["documents"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("%_hello")
+    );
+    assert_eq!(
+        Library(repo.for_user(2)?).page(Page::default())?["documents"],
+        json!([])
+    );
+    command(&a, json!({"op":"trashFolder","folder":"inbox"}))?;
+    let deleted = a.page(Page {
+        collection: "Trash".into(),
+        query: "%_HELLO".into(),
+        ..Default::default()
+    })?;
+    assert_eq!(deleted["trashCount"], 2000);
+    assert_eq!(a.snapshot()?["trash"], json!([]));
+    assert_eq!(deleted["trash"].as_array().unwrap().len(), 1);
+    assert!(
+        deleted["trash"][0]["documents"][0]["snippet"]
+            .as_str()
+            .unwrap()
+            .contains("%_hello")
+    );
+    assert_eq!(deleted_page(&a)?["trash"].as_array().unwrap().len(), 50);
+    Ok(())
+}
+
+#[tokio::test]
+async fn resolve_internal_links_without_rewriting_markdown() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1)?);
+    a.0.create("work", None, "target")?;
+    let body = "[one](/notes/1) [anchor](/w/personal/notes/1?q=x#title) [two](https://example.com/w/personal/notes/1) [three](https://other.invalid/notes/1) `[code](/notes/2)`";
+    a.0.create("work", None, body)?;
+    repo.connect()?
+        .execute("UPDATE workspaces SET slug='mine' WHERE id=1", [])?;
+    let doc = a.read("notes", 2)?;
+    assert_eq!(doc["content"], body);
+    assert_eq!(
+        doc["links"]["/notes/1"],
+        "https://example.com/w/mine/notes/1"
+    );
+    assert_eq!(
+        doc["links"]["https://example.com/w/personal/notes/1"],
+        "https://example.com/w/mine/notes/1"
+    );
+    assert_eq!(
+        doc["links"]["/w/personal/notes/1?q=x#title"],
+        "https://example.com/w/mine/notes/1?q=x#title"
+    );
+    assert_eq!(doc["links"].as_object().unwrap().len(), 3);
+    Ok(())
+}
+
+fn deleted_page(a: &Library) -> Result<Value> {
+    a.page(Page {
+        collection: "Trash".into(),
+        ..Default::default()
+    })
+}
+
+#[tokio::test]
+async fn restore_races_with_purge_and_other_siblings() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    for title in ["first", "second", "third"] {
+        lib.0.create("folder", Some(title), "text")?;
+    }
+    command(&lib, json!({"op":"trashFolder","folder":"folder"}))?;
+    lib.0.create_folder("folder")?;
+    let rows = deleted_page(&lib)?;
+    let run = |at: usize, op: &str| command(&lib, json!({"op":op,"id":rows["trash"][at]["id"]}));
+    std::thread::scope(|s| {
+        let first = s.spawn(|| run(0, "restore"));
+        let second = s.spawn(|| run(1, "restore"));
+        for task in [first, second] {
+            assert_eq!(task.join().unwrap().unwrap()["folder"], "folder (2)");
+        }
+        let restore = s.spawn(|| run(2, "restore"));
+        let purge = s.spawn(|| run(2, "purge"));
+        let outcomes = [restore.join().unwrap(), purge.join().unwrap()];
+        assert_eq!(outcomes.iter().filter(|x| x.is_ok()).count(), 1);
+        let error = outcomes.into_iter().find_map(Result::err).unwrap();
+        assert!(matches!(
+            error.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        ));
+    });
+    assert_eq!(lib.snapshot()?["trashCount"], 0);
     Ok(())
 }

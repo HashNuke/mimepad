@@ -11,21 +11,71 @@ pub(super) struct Store<'a> {
 
 impl Store<'_> {
     pub fn folders(&self) -> Result<Vec<Value>> {
-        let mut q = self
-            .tx
-            .prepare("SELECT name,color FROM folders WHERE workspace_id=? ORDER BY name")?;
+        let mut q = self.tx.prepare(
+            "SELECT name,color,identity FROM folders WHERE workspace_id=? ORDER BY name",
+        )?;
         Ok(q.query_map([self.workspace], |r| {
-            Ok(json!({"name":r.get::<_,String>(0)?,"color":r.get::<_,String>(1)?}))
+            Ok(json!({"name":r.get::<_,String>(0)?,"color":r.get::<_,String>(1)?,"identity":r.get::<_,String>(2)?}))
         })?
         .collect::<rusqlite::Result<_>>()?)
     }
-    pub fn documents(&self) -> Result<Vec<Value>> {
-        let mut q=self.tx.prepare("SELECT 'note',id,folder,title,content,created_at,updated_at,revision,starred,auto_title FROM notes WHERE workspace_id=?1 AND trash_id IS NULL
- UNION ALL SELECT 'drawing',id,folder,title,scene,created_at,updated_at,revision,starred,0 FROM drawings WHERE workspace_id=?1 AND trash_id IS NULL ORDER BY updated_at DESC,id DESC")?;
-        Ok(q.query_map([self.workspace],|r|Ok(json!({
+    pub fn documents(&self, page: &super::Page) -> Result<Vec<Value>> {
+        self.tx.create_scalar_function(
+            "mp_lower",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
+                | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            |ctx| Ok(ctx.get::<String>(0)?.to_lowercase()),
+        )?;
+        self.tx.create_scalar_function(
+            "mp_snippet",
+            2,
+            rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC
+                | rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            |ctx| {
+                let body = ctx.get_raw(0).as_str()?;
+                let term = ctx.get_raw(1).as_str()?;
+                let start = if term.is_empty() {
+                    0
+                } else {
+                    let folded = body.to_lowercase();
+                    let pos = folded.find(term).unwrap_or_default();
+                    let mut bytes = 0;
+                    body.chars()
+                        .take_while(|c| {
+                            bytes += c.to_lowercase().map(char::len_utf8).sum::<usize>();
+                            bytes <= pos
+                        })
+                        .count()
+                        .saturating_sub(24)
+                };
+                Ok(body.chars().skip(start).take(200).collect::<String>())
+            },
+        )?;
+        if page.collection == "Trash" {
+            return Ok(vec![]);
+        }
+        let mut q=self.tx.prepare("WITH docs AS (
+            SELECT 'note' kind,id,folder,title,content body,updated_at,
+              EXISTS(SELECT 1 FROM favorites WHERE note_id=notes.id AND user_id=?2) starred,auto_title
+              FROM notes WHERE workspace_id=?1 AND trash_id IS NULL
+            UNION ALL
+            SELECT 'drawing',id,folder,title,'',updated_at,
+              EXISTS(SELECT 1 FROM favorites WHERE drawing_id=drawings.id AND user_id=?2),0
+              FROM drawings WHERE workspace_id=?1 AND trash_id IS NULL)
+            SELECT kind,id,folder,title,mp_snippet(body,?3),
+                updated_at,starred,auto_title FROM docs
+            WHERE (CASE WHEN ?3<>'' THEN instr(mp_lower(title),?3)>0 OR instr(mp_lower(body),?3)>0
+                WHEN ?4 IS NOT NULL THEN folder=?4
+                WHEN ?5='Favorites' THEN starred
+                WHEN ?5='Notes' THEN kind='note'
+                WHEN ?5='Drawings' THEN kind='drawing'
+                ELSE 1 END)
+            ORDER BY CASE WHEN ?6 THEN mp_lower(title) END, CASE WHEN NOT ?6 THEN updated_at END DESC,id DESC,kind LIMIT 51 OFFSET ?7")?;
+        Ok(q.query_map(params![self.workspace,self.actor,page.query.trim().to_lowercase(),page.folder,page.collection,page.title,page.offset],|r|Ok(json!({
  "kind":r.get::<_,String>(0)?,"id":r.get::<_,i64>(1)?,"folder":r.get::<_,String>(2)?,
- "title":r.get::<_,String>(3)?,"content":r.get::<_,String>(4)?,"created":r.get::<_,i64>(5)?,
- "updated":r.get::<_,i64>(6)?,"revision":r.get::<_,i64>(7)?,"starred":r.get::<_,bool>(8)?,"autoTitle":r.get::<_,bool>(9)?
+ "title":r.get::<_,String>(3)?,"snippet":r.get::<_,String>(4)?,
+ "updated":r.get::<_,i64>(5)?,"starred":r.get::<_,bool>(6)?,"autoTitle":r.get::<_,bool>(7)?
  })))?.collect::<rusqlite::Result<_>>()?)
     }
     pub fn folder(&self, name: &str, reuse: bool) -> Result<()> {
@@ -112,18 +162,22 @@ impl Store<'_> {
             .optional()?)
     }
     pub fn star(&self, kind: Kind, id: i64, starred: bool) -> Result<()> {
-        let sql = match kind {
-            Kind::Note => {
-                "UPDATE notes SET starred=? WHERE workspace_id=? AND id=? AND trash_id IS NULL"
+        self.document_folder(kind, id)?;
+        let sql = match (kind, starred) {
+            (Kind::Note, true) => {
+                "INSERT INTO favorites(workspace_id,user_id,note_id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
             }
-            Kind::Drawing => {
-                "UPDATE drawings SET starred=? WHERE workspace_id=? AND id=? AND trash_id IS NULL"
+            (Kind::Drawing, true) => {
+                "INSERT INTO favorites(workspace_id,user_id,drawing_id) VALUES(?,?,?) ON CONFLICT DO NOTHING"
+            }
+            (Kind::Note, false) => {
+                "DELETE FROM favorites WHERE workspace_id=? AND user_id=? AND note_id=?"
+            }
+            (Kind::Drawing, false) => {
+                "DELETE FROM favorites WHERE workspace_id=? AND user_id=? AND drawing_id=?"
             }
         };
-        ensure!(
-            self.tx.execute(sql, params![starred, self.workspace, id])? == 1,
-            "unknown document"
-        );
+        self.tx.execute(sql, [self.workspace, self.actor, id])?;
         Ok(())
     }
     pub fn rename(&self, kind: Kind, id: i64, title: &str) -> Result<()> {
@@ -211,5 +265,31 @@ impl Store<'_> {
             [self.workspace, id],
             |r| r.get(0),
         )?)
+    }
+}
+
+impl Store<'_> {
+    pub fn document(&self, kind: Kind, id: i64, trash: bool) -> Result<Value> {
+        let sql=match kind {
+            Kind::Note=>"SELECT 'note',n.title,n.content,n.created_at,n.updated_at,n.revision,n.auto_title,
+              EXISTS(SELECT 1 FROM favorites WHERE note_id=n.id AND user_id=?3),coalesce(n.folder,t.folder),n.trash_id
+              FROM notes n LEFT JOIN trash t ON t.id=n.trash_id AND t.workspace_id=n.workspace_id
+              WHERE n.id=?1 AND n.workspace_id=?2 AND (n.trash_id IS NULL OR (?4 AND t.deleted_at>unixepoch()-?5))",
+            Kind::Drawing=>"SELECT 'drawing',n.title,n.scene,n.created_at,n.updated_at,n.revision,0,
+              EXISTS(SELECT 1 FROM favorites WHERE drawing_id=n.id AND user_id=?3),coalesce(n.folder,t.folder),n.trash_id
+              FROM drawings n LEFT JOIN trash t ON t.id=n.trash_id AND t.workspace_id=n.workspace_id
+              WHERE n.id=?1 AND n.workspace_id=?2 AND (n.trash_id IS NULL OR (?4 AND t.deleted_at>unixepoch()-?5))"
+        };
+        Ok(self.tx.query_row(sql,params![id,self.workspace,self.actor,trash,super::RETENTION],|r|Ok(json!({
+            "kind":r.get::<_,String>(0)?,"id":id,"title":r.get::<_,String>(1)?,"content":r.get::<_,String>(2)?,
+            "created":r.get::<_,i64>(3)?,"updated":r.get::<_,i64>(4)?,"revision":r.get::<_,i64>(5)?,
+            "autoTitle":r.get::<_,bool>(6)?,"starred":r.get::<_,bool>(7)?,"folder":r.get::<_,String>(8)?,"trashId":r.get::<_,Option<i64>>(9)?
+        })))?)
+    }
+}
+
+impl Store<'_> {
+    pub fn recognizes_slug(&self, slug: &str) -> Result<bool> {
+        Ok(self.tx.query_row("SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=?1 AND slug=?2 UNION ALL SELECT 1 FROM retired_slugs WHERE workspace_id=?1 AND slug=?2)",params![self.workspace,slug],|r|r.get(0))?)
     }
 }

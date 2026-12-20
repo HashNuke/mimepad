@@ -224,7 +224,10 @@ async fn authenticated_note_workflow() -> Result<()> {
         image,
         call(&client, "upload_image_as_base64", payload).await?
     );
-    assert_eq!(image["url"], "https://mimepad.example/api/attachments/1");
+    assert_eq!(
+        image["url"],
+        "https://mimepad.example/api/w/1/attachments/1"
+    );
     assert_eq!(
         call(&client, "read_image", json!({"attachment_id":1})).await?["url"],
         image["url"]
@@ -599,7 +602,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     let board = created["drawing_id"].as_i64().unwrap();
     assert_eq!(
         created["url"],
-        format!("https://mimepad.example/drawings/{board}")
+        format!("https://mimepad.example/w/personal/drawings/{board}")
     );
     let read = call(&client, "read_drawing", json!({"drawing_id":board})).await?;
     assert_eq!(read["elements"][1]["from"], "a");

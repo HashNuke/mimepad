@@ -1,16 +1,28 @@
-use crate::notes::Notebook;
+use crate::{library::policy::Permission, notes::Notebook};
 use anyhow::Result;
 use rusqlite::params;
 
 pub(super) fn store(repo: &Notebook, digest: &[u8], mime: &str, bytes: &[u8]) -> Result<i64> {
-    Ok(repo.connect()?.query_row("INSERT INTO attachments(workspace_id,digest,mime_type,bytes) VALUES(?,?,?,?)
+    let mut db = repo.connect()?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    repo.authorize(&tx, Permission::Edit)?;
+    let id=tx.query_row("INSERT INTO attachments(workspace_id,digest,mime_type,bytes) VALUES(?,?,?,?)
  ON CONFLICT(workspace_id,digest) DO UPDATE SET unused_since=CASE WHEN unused_since IS NOT NULL THEN unixepoch() END RETURNING id",
- params![repo.workspace_id,digest,mime,bytes],|r|r.get(0))?)
+ params![repo.workspace_id,digest,mime,bytes],|r|r.get(0))?;
+    tx.commit()?;
+    Ok(id)
 }
 pub(super) fn fetch(repo: &Notebook, id: i64) -> Result<(String, Vec<u8>)> {
-    Ok(repo.connect()?.query_row(
-        "SELECT mime_type,bytes FROM attachments WHERE workspace_id=? AND id=?",
-        [repo.workspace_id, id],
+    let mut db = repo.connect()?;
+    let tx = db.transaction()?;
+    let role = repo.authorize(&tx, Permission::Read)?;
+    Ok(tx.query_row(
+        "SELECT mime_type,bytes FROM attachments WHERE workspace_id=?1 AND id=?2 AND (
+          ?3 OR EXISTS(SELECT 1 FROM note_attachments a JOIN notes n ON n.id=a.note_id
+            WHERE a.workspace_id=?1 AND a.attachment_id=?2 AND n.trash_id IS NULL)
+          OR EXISTS(SELECT 1 FROM drawing_attachments a JOIN drawings d ON d.id=a.drawing_id
+            WHERE a.workspace_id=?1 AND a.attachment_id=?2 AND d.trash_id IS NULL))",
+        params![repo.workspace_id, id, role >= Permission::Edit],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?)
 }

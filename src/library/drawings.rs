@@ -74,25 +74,65 @@ pub fn validate(scene: &Value) -> Result<()> {
     Ok(())
 }
 
-fn url(repo: &Notebook, id: i64) -> String {
-    format!("{}/drawings/{id}", repo.origin())
+pub(super) fn redact_cards(
+    store: &Store<'_>,
+    scene: &mut Value,
+    origin: Option<&str>,
+) -> Result<()> {
+    for el in scene["elements"]
+        .as_array_mut()
+        .context("missing elements")?
+    {
+        if let Some(origin) = origin
+            && let Some(id) =
+                super::internal_note(store, origin, el["link"].as_str().unwrap_or_default())?
+            && !store.active_note(id)?
+        {
+            el["link"] = Value::Null;
+            el["mimepadHiddenLink"] = json!(true);
+        }
+        if let Some(id) = el["customData"]["noteId"].as_i64()
+            && !store.active_note(id)?
+        {
+            el["text"] = json!("");
+            el["originalText"] = json!("");
+            if el.get("rawText").is_some() {
+                el["rawText"] = json!("");
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
-    let db = repo.connect()?;
+    let db = repo.personal_connection()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
         workspace: repo.workspace_id,
     };
+    let address = repo.address(&db)?;
     let id = p.drawing_id;
     let (folder, title, revision, mut scene) = store.board(id)?;
+    redact_cards(&store, &mut scene, p.structured.then_some(repo.origin()))?;
     let elements = scene["elements"]
         .as_array_mut()
         .context("missing elements")?;
     elements.retain(|el| el["isDeleted"] != true);
-    let mut result = json!({"drawing_id":id,"title":title,"folder":folder,"revision":revision,"url":url(repo,id)});
+    let mut result = json!({"drawing_id":id,"title":title,"folder":folder,"revision":revision,"url":format!("{address}/drawings/{id}")});
     if p.structured {
+        let mut references = vec![];
+        for el in elements {
+            if let Some(note) = super::internal_note(
+                &store,
+                repo.origin(),
+                el["link"].as_str().unwrap_or_default(),
+            )? && store.active_note(note)?
+            {
+                references.push(json!({"element_id":el["id"],"note_id":note,"url":super::linked_url(&address,note,el["link"].as_str().unwrap_or_default())}));
+            }
+        }
+        result["references"] = json!(references);
         result["scene"] = scene;
     } else {
         let mut compact = Vec::new();
@@ -118,11 +158,11 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
             if let Some(file) = el["fileId"].as_str() {
                 item["attachment_id"] = scene["attachments"][file].clone();
             }
-            if let Some(note) = el["link"]
-                .as_str()
-                .and_then(|v| v.strip_prefix("/notes/"))
-                .and_then(|v| v.parse::<i64>().ok())
-            {
+            if let Some(note) = super::internal_note(
+                &store,
+                repo.origin(),
+                el["link"].as_str().unwrap_or_default(),
+            )? {
                 let is_card =
                     el["type"] == "text" && el["customData"]["noteId"].as_i64() == Some(note);
                 let active = if is_card {
@@ -151,6 +191,11 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
                 };
                 if active {
                     item["note_id"] = json!(note);
+                    item["url"] = json!(super::linked_url(
+                        &address,
+                        note,
+                        el["link"].as_str().unwrap_or_default()
+                    ));
                 } else {
                     item["link"] = Value::Null;
                     item["unavailable"] = json!(true);
@@ -164,14 +209,15 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
 }
 
 pub fn search(repo: &Notebook, p: Search) -> Result<Value> {
-    let db = repo.connect()?;
+    let db = repo.personal_connection()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
         workspace: repo.workspace_id,
     };
+    let address = repo.address(&db)?;
     let term = p.query.trim().to_lowercase();
-    let rows=store.board_titles()?.into_iter().filter(|(_,_,title)|title.to_lowercase().contains(&term)).map(|(id,folder,title)|json!({"drawing_id":id,"title":title,"folder":folder,"url":url(repo,id)})).collect::<Vec<_>>();
+    let rows=store.board_titles()?.into_iter().filter(|(_,_,title)|title.to_lowercase().contains(&term)).map(|(id,folder,title)|json!({"drawing_id":id,"title":title,"folder":folder,"url":format!("{address}/drawings/{id}")})).collect::<Vec<_>>();
     Ok(json!({"drawings":rows}))
 }
 
@@ -191,7 +237,15 @@ pub(super) fn write(
         .filter(|e| e["isDeleted"] != true)
         .filter_map(|e| e["id"].as_str().map(str::to_owned))
         .collect();
-    let mut previous = None;
+    // A redacted scene must round-trip while a linked note is recoverable.
+    let old = store.board(id)?.3;
+    let previous: std::collections::HashMap<_, _> = old["elements"]
+        .as_array()
+        .context("missing elements")?
+        .iter()
+        .filter(|e| e["isDeleted"] != true)
+        .filter_map(|e| Some((e["id"].as_str()?, e["link"].as_str()?)))
+        .collect();
     for el in elements {
         if el["isDeleted"] == true {
             continue;
@@ -212,23 +266,24 @@ pub(super) fn write(
         if let Some(bound) = el.get_mut("boundElements").and_then(Value::as_array_mut) {
             bound.retain(|b| b["id"].as_str().is_some_and(|id| ids.contains(id)));
         }
-        if let Some(raw) = el["link"].as_str().and_then(|v| v.strip_prefix("/notes/")) {
-            let target = raw.parse::<i64>()?;
-            if !store.active_note(target)? {
-                // An old card may outlive its target. Never resolve it to another account.
-                if previous.is_none() {
-                    previous = Some(store.board(id)?.3);
-                }
-                ensure!(
-                    previous
-                        .as_ref()
-                        .and_then(|s| s["elements"].as_array())
-                        .is_some_and(|old| old.iter().any(|e| e["isDeleted"] != true
-                            && e["id"] == el["id"]
-                            && e["link"] == el["link"])),
-                    "note unavailable"
-                );
-            }
+        let prior = el["id"].as_str().and_then(|k| previous.get(k)).copied();
+        let hidden = el
+            .as_object_mut()
+            .and_then(|object| object.remove("mimepadHiddenLink"))
+            == Some(json!(true));
+        if el["link"].is_null()
+            && let Some(link) = prior
+            && let Some(target) = super::internal_note(store, repo.origin(), link)?
+            && (hidden || !store.active_note(target)?)
+        {
+            el["link"] = json!(link);
+        }
+        let link = el["link"].as_str();
+        if link != prior
+            && let Some(target) =
+                super::internal_note(store, repo.origin(), link.unwrap_or_default())?
+        {
+            ensure!(store.active_note(target)?, "note unavailable");
         }
     }
     let body = serde_json::to_string(&scene)?;
@@ -237,13 +292,14 @@ pub(super) fn write(
         .save(Kind::Drawing, id, revision, &body, "")?
         .ok_or(Conflict)?;
     crate::images::drawing_refs(store.tx, store.workspace, id, &scene)?;
-    Ok(json!({"drawing_id":id,"revision":new,"url":url(repo,id)}))
+    let address = repo.address(store.tx)?;
+    Ok(json!({"drawing_id":id,"revision":new,"url":format!("{address}/drawings/{id}")}))
 }
 
 pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     validate_folder(&p.folder)?;
     ensure!(!p.title.trim().is_empty(), "missing title");
-    let mut db = repo.connect()?;
+    let mut db = repo.personal_connection()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let store = Store {
         tx: &tx,
@@ -264,7 +320,7 @@ pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
 }
 
 pub fn edit(repo: &Notebook, p: Edit) -> Result<Value> {
-    let mut db = repo.connect()?;
+    let mut db = repo.personal_connection()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let store = Store {
         tx: &tx,

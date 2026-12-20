@@ -1,4 +1,6 @@
 pub mod drawings;
+pub mod policy;
+use policy::Permission;
 mod repository;
 mod trash_repository;
 const RETENTION: i64 = 30 * 24 * 3600;
@@ -88,9 +90,24 @@ impl std::fmt::Display for Conflict {
 }
 impl std::error::Error for Conflict {}
 
+#[derive(Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+pub struct Page {
+    offset: u32,
+    focus: Option<i64>,
+    query: String,
+    folder: Option<String>,
+    collection: String,
+    title: bool,
+}
+
 pub struct Library(pub Notebook);
 impl Library {
+    #[cfg(test)]
     pub fn snapshot(&self) -> Result<Value> {
+        self.page(Page::default())
+    }
+    pub fn page(&self, page: Page) -> Result<Value> {
         let mut db = self.0.connect()?;
         let tx = db.transaction()?;
         let store = Store {
@@ -98,7 +115,42 @@ impl Library {
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
-        let result = json!({"folders":store.folders()?,"documents":store.documents()?,"trash":store.trash()?});
+        let role = self.0.authorize(&tx, Permission::Read)?;
+        let address = self.0.address(&tx)?;
+        let mut documents = store.documents(&page)?;
+        let more = documents.len() > 50;
+        documents.truncate(50);
+        let browsing = page.collection == "Trash";
+        let count = if role >= Permission::Edit {
+            store.trash_count()?
+        } else {
+            0
+        };
+        let mut trash = if count > 0 && browsing {
+            store.trash(&page)?
+        } else {
+            vec![]
+        };
+        let trash_more = trash.len() > 50;
+        trash.truncate(50);
+        for doc in documents.iter_mut().chain(
+            trash
+                .iter_mut()
+                .flat_map(|entry| entry["documents"].as_array_mut().unwrap()),
+        ) {
+            let category = if doc["kind"] == "note" {
+                "notes"
+            } else {
+                "drawings"
+            };
+            doc["url"] = json!(format!("{address}/{category}/{}", doc["id"]));
+        }
+        let role = match role {
+            Permission::Read => "viewer",
+            Permission::Edit => "editor",
+            Permission::Admin => "admin",
+        };
+        let result = json!({"folders":store.folders()?,"documents":documents,"trash":trash,"trashCount":count,"trashMore":trash_more,"more":more,"role":role,"address":address});
         tx.commit()?;
         Ok(result)
     }
@@ -110,6 +162,22 @@ impl Library {
             actor: self.0.actor,
             workspace: self.0.workspace_id,
         };
+        self.0.authorize(&tx, command.permission())?;
+        let mut target = match &command {
+            Command::Create { kind, .. } | Command::Duplicate { kind, .. } => Some((*kind, None)),
+            Command::Save { kind, id, .. }
+            | Command::Rename { kind, id, .. }
+            | Command::Star { kind, id, .. }
+            | Command::Move { kind, id, .. }
+            | Command::Trash { kind, id } => Some((*kind, Some(*id))),
+            _ => None,
+        };
+        if let Some((kind, Some(id))) = target {
+            store.document_folder(kind, id)?;
+        }
+        if let Command::Purge { id } = &command {
+            store.recoverable(*id)?;
+        }
         let mut result = json!({});
         match command {
             Command::TrashFolder { folder } => store.discard(&folder, None)?,
@@ -118,23 +186,24 @@ impl Library {
             }
             Command::Purge { id } => store.purge(id)?,
             Command::Restore { id } => {
-                let (original, color, group) = store.recoverable(id)?;
-                let mut name = original.clone();
-                if group {
+                let (original, color, key) = store.recoverable(id)?;
+                let (kind, doc) = store.trashed_document(id)?;
+                let name = if let Some(name) = store.folder_by_id(&key)? {
+                    name
+                } else {
+                    let mut name = original.clone();
                     let mut suffix = 2;
                     while store.has_folder(&name)? {
                         name = format!("{original} ({suffix})");
                         suffix += 1;
                     }
-                }
-                if !store.has_folder(&name)? {
-                    store.folder(&name, false)?;
-                    store.color(&name, &color)?;
-                }
+                    store.recreate(&key, &name, &color)?;
+                    name
+                };
                 store.restore(id, &name)?;
-                result = json!({"folder":name});
+                target = Some((kind, Some(doc)));
+                result = json!({"id":doc,"folder":name});
             }
-
             Command::Folder { name } => {
                 validate_folder(&name)?;
                 store.folder(&name, false)?;
@@ -184,7 +253,13 @@ impl Library {
                         .save(kind, id, revision, &content, &first_line(&content))?
                         .ok_or(Conflict)?;
                     if new != revision {
-                        crate::images::note_refs(&tx, store.workspace, id, &content)?;
+                        crate::images::note_refs(
+                            &tx,
+                            store.workspace,
+                            id,
+                            &content,
+                            self.0.origin(),
+                        )?;
                     }
                     result = json!({"revision":new});
                 }
@@ -201,6 +276,17 @@ impl Library {
             Command::Duplicate { kind, id, title } => {
                 ensure!(!title.trim().is_empty(), "missing title");
                 result = json!({"id":store.duplicate(kind,id,&title)?});
+            }
+        }
+        if let Some((kind, id)) = target {
+            let address = self.0.address(&tx)?;
+            let category = if kind == Kind::Note {
+                "notes"
+            } else {
+                "drawings"
+            };
+            if let Some(id) = id.or_else(|| result["id"].as_i64()) {
+                result["url"] = json!(format!("{address}/{category}/{id}"));
             }
         }
         tx.commit()?;
@@ -252,4 +338,85 @@ pub async fn maintain(repo: std::sync::Arc<crate::notes::Repository>) {
             eprintln!("Notebook retention cleanup failed. Retrying next hour.");
         }
     }
+}
+
+impl Library {
+    pub fn read(&self, category: &str, id: i64) -> Result<Value> {
+        let kind = match category {
+            "notes" => Kind::Note,
+            "drawings" => Kind::Drawing,
+            _ => anyhow::bail!("missing document"),
+        };
+        let mut db = self.0.connect()?;
+        let tx = db.transaction()?;
+        let role = self.0.authorize(&tx, Permission::Read)?;
+        let store = Store {
+            tx: &tx,
+            actor: self.0.actor,
+            workspace: self.0.workspace_id,
+        };
+        let mut doc = store.document(kind, id, role >= Permission::Edit)?;
+        let address = self.0.address(&tx)?;
+        if kind == Kind::Drawing {
+            let mut scene: Value = serde_json::from_str(doc["content"].as_str().unwrap())?;
+            drawings::redact_cards(&store, &mut scene, Some(self.0.origin()))?;
+            let mut cards = Vec::new();
+            for element in scene["elements"].as_array().unwrap() {
+                let link = element["link"].as_str().unwrap_or_default();
+                if let Some(note) = internal_note(&store, self.0.origin(), link)?
+                    && let Some((title, snippet)) = store.card_preview(note)?
+                {
+                    cards.push(json!({"id":note,"kind":"note","sourceLink":link,"title":title,"snippet":snippet,"url":linked_url(&address,note,link)}));
+                }
+            }
+            doc["cards"] = json!(cards);
+            doc["content"] = json!(scene.to_string());
+        } else {
+            use pulldown_cmark::{Event, Parser, Tag};
+            let mut links = serde_json::Map::new();
+            for event in Parser::new_ext(
+                doc["content"].as_str().unwrap_or_default(),
+                pulldown_cmark::Options::ENABLE_TABLES,
+            ) {
+                if let Event::Start(Tag::Link { dest_url, .. }) = event
+                    && let Some(note) = internal_note(&store, self.0.origin(), &dest_url)?
+                    && store.active_note(note)?
+                {
+                    links.insert(
+                        dest_url.to_string(),
+                        json!(linked_url(&address, note, &dest_url)),
+                    );
+                }
+            }
+            doc["links"] = Value::Object(links);
+        }
+        doc["url"] = json!(format!("{address}/{category}/{id}"));
+        Ok(doc)
+    }
+}
+
+fn linked_url(address: &str, note: i64, raw: &str) -> String {
+    let suffix = raw.find(['?', '#']).map_or("", |i| &raw[i..]);
+    format!("{address}/notes/{note}{suffix}")
+}
+fn internal_note(store: &Store<'_>, origin: &str, raw: &str) -> Result<Option<i64>> {
+    let path = raw.strip_prefix(origin).unwrap_or(raw);
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let id = if let Some(id) = path.strip_prefix("/notes/") {
+        id
+    } else if let Some((slug, id)) = path
+        .strip_prefix("/w/")
+        .and_then(|s| s.split_once("/notes/"))
+    {
+        if !store.recognizes_slug(slug)? {
+            return Ok(None);
+        }
+        id
+    } else {
+        return Ok(None);
+    };
+    Ok(id
+        .parse::<i64>()
+        .ok()
+        .filter(|n| *n > 0 && n.to_string() == id))
 }

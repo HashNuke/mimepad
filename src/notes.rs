@@ -82,7 +82,7 @@ impl Repository {
             tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                matches!(version, 7..=10) && app == 1296649537,
+                matches!(version, 7..=11) && app == 1296649537,
                 "unrecognized MimePad database version"
             );
         }
@@ -97,7 +97,7 @@ impl Repository {
                 [], |r|r.get(0)
             )?;
             ensure!(
-                workspaces == (version == 10),
+                workspaces == (version >= 10),
                 "inconsistent workspace migration history"
             );
             let migrated:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM migrations WHERE migration='2026_12_19_000002_notebook')",[],|r|r.get(0))?;
@@ -109,14 +109,39 @@ impl Repository {
         tx.commit()?;
         let app = crate::app::boot(&repo.path, resource).await?;
         ensure!(
-            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 10,
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 11,
             "incomplete migrations"
         );
         ensure!(
             !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
             "invalid foreign keys"
         );
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if tx.execute("DELETE FROM pending_image_index", [])? != 0 {
+            let mut query = tx.prepare(
+                "SELECT workspace_id,id,content FROM notes WHERE instr(content,'/api/')>0",
+            )?;
+            let mut rows = query.query([])?;
+            while let Some(row) = rows.next()? {
+                crate::images::note_refs(
+                    &tx,
+                    row.get(0)?,
+                    row.get(1)?,
+                    &row.get::<_, String>(2)?,
+                    &repo.origin,
+                )?;
+            }
+        }
+        tx.commit()?;
         Ok((repo, app))
+    }
+
+    pub fn workspace(&self, actor: i64, workspace_id: i64) -> Notebook {
+        Notebook {
+            db: self.clone(),
+            actor,
+            workspace_id,
+        }
     }
 
     pub fn for_user(&self, user_id: i64) -> Result<Notebook> {
@@ -248,7 +273,7 @@ impl Notebook {
             ],
             |r| r.get(0),
         )?;
-        crate::images::note_refs(&tx, self.workspace_id, note_id, content)?;
+        crate::images::note_refs(&tx, self.workspace_id, note_id, content, self.origin())?;
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
         Ok(json!({"folder":folder,"note_id":note_id,"url":url}))
@@ -274,7 +299,7 @@ impl Notebook {
             params![updated, note_id, self.workspace_id,crate::library::first_line(&updated)],
         )?;
         if source != updated {
-            crate::images::note_refs(&tx, self.workspace_id, note_id, &updated)?;
+            crate::images::note_refs(&tx, self.workspace_id, note_id, &updated, self.origin())?;
         }
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
@@ -297,7 +322,7 @@ mod tests {
             let db = repo.connect()?;
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                10
+                11
             );
             db.prepare("SELECT scene, revision, trash_id FROM drawings")?;
             db.prepare("SELECT revision,auto_title,starred,trash_id FROM notes")?;
@@ -586,12 +611,37 @@ async fn workspace_cutover_retries_and_preserves_deleted_ids() -> Result<()> {
         INSERT INTO folders(user_id,name) VALUES(2,'notes'),(2,'empty');
         INSERT INTO notes(id,user_id,folder,title,content) VALUES(81,2,'notes','old','gone');
         DELETE FROM notes WHERE id=81;
+        INSERT INTO trash(id,user_id,folder,color,is_folder,deleted_at) VALUES(3,2,'gone','teal',1,unixepoch()),(91,2,'old','blue',0,unixepoch());
+        DELETE FROM trash WHERE id=91;
+        INSERT INTO notes(id,user_id,title,content,trash_id) VALUES(32,2,'A','![old](https://example.com/api/attachments/1)',3),(33,2,'B','two',3);
         INSERT INTO drawings(id,user_id,folder,title,scene,revision,starred) VALUES(11,2,'notes','board','{}',4,1);
         INSERT INTO attachments(user_id,digest,mime_type,bytes) VALUES(2,X'00','image/png',X'12');
         INSERT INTO drawing_attachments VALUES(2,11,'a',1);")?;
     let repo = Repository::open(dir.path(), &url).await?.0;
     let alice = repo.for_user(2)?;
+    assert!(
+        db.prepare(
+            "SELECT 1 FROM note_attachments WHERE note_id=32 AND attachment_id=1 AND workspace_id=2"
+        )?
+        .exists([])?
+    );
     assert_eq!(alice.folders("")?, ["empty", "notes"]);
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM trash WHERE id>91 AND workspace_id=2",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        2
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(DISTINCT identity) FROM trash WHERE workspace_id=2",
+            [],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
     assert_eq!(alice.create("notes", None, "new")?["note_id"], 82);
     assert_eq!(db.query_row("SELECT revision FROM drawings JOIN drawing_attachments a ON a.drawing_id=drawings.id AND a.workspace_id=drawings.workspace_id WHERE starred AND a.workspace_id=2",[],|r|r.get::<_,i64>(0))?,4);
     db.execute(

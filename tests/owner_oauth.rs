@@ -742,6 +742,16 @@ async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result
         .json::<Value>()
         .await?;
     let id = created["id"].as_i64().unwrap();
+    let address = format!("{origin}/w/personal/notes/{id}");
+    assert_eq!(created["url"], address);
+    let direct = |path: String| client.get(path).header("Cookie", cookie).send();
+    for body in [
+        json!({"op":"save","kind":"note","id":99999,"revision":1,"content":"gone"}),
+        json!({"op":"rename","kind":"note","id":99999,"title":"gone"}),
+        json!({"op":"purge","id":99999}),
+    ] {
+        assert_eq!(send(body).send().await?.status(), 404);
+    }
     let save =
         json!({"op":"save","kind":"note","id":id,"revision":1,"content":"# Hi\r\nuser_id\n"});
     assert_eq!(send(save.clone()).send().await?.status(), 200);
@@ -754,7 +764,11 @@ async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result
         200
     );
     let snapshot = get().send().await?.json::<Value>().await?;
-    let doc = &snapshot["documents"][0];
+    assert!(snapshot["documents"][0].get("content").is_none());
+    let doc = &direct(format!("{origin}/api/w/1/notes/{id}"))
+        .await?
+        .json::<Value>()
+        .await?;
     assert_eq!(doc["folder"], folder);
     assert_eq!(doc["content"], "# Hi\r\nuser_id\n");
     assert_eq!(doc["title"], title);
@@ -792,7 +806,7 @@ async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result
     assert_ne!(docs[0]["id"], docs[1]["id"]);
     assert!(
         docs.iter()
-            .all(|d| d["folder"] == "Research" && d["content"] == "# Hi\r\nuser_id\n")
+            .all(|d| d["folder"] == "Research" && d["snippet"] == "# Hi\r\nuser_id\n")
     );
     assert_eq!(
         send(json!({"op":"timeZone","zone":"Asia/Kolkata"}))

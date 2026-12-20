@@ -10,7 +10,7 @@ pub const MCP_BODY_LIMIT: usize = MAX_BYTES.div_ceil(3) * 4 + 65536;
 static DECODERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
 
 pub fn metadata(repo: &Notebook, id: i64, mime: &str, size: usize) -> Value {
-    json!({"attachment_id":id,"mime_type":mime,"size_bytes":size,"url":format!("{}/api/attachments/{id}",repo.origin())})
+    json!({"attachment_id":id,"mime_type":mime,"size_bytes":size,"url":format!("{}/api/w/{}/attachments/{id}",repo.origin(),repo.workspace_id)})
 }
 
 pub fn upload(repo: &Notebook, bytes: Vec<u8>, declared: Option<&str>) -> Result<Value> {
@@ -59,8 +59,15 @@ pub(crate) use repository::sweep;
 
 // Preserve even unresolved Markdown references as ordinary text. Only this
 // owner's local attachment paths can establish a database association.
-pub fn note_refs(db: &rusqlite::Connection, user: i64, id: i64, source: &str) -> Result<()> {
+pub fn note_refs(
+    db: &rusqlite::Connection,
+    user: i64,
+    id: i64,
+    source: &str,
+    origin: &str,
+) -> Result<()> {
     use pulldown_cmark::{Event, Parser, Tag};
+    let scoped = format!("/api/w/{user}/attachments/");
     let ids = Parser::new_ext(
         source,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_FOOTNOTES,
@@ -69,7 +76,10 @@ pub fn note_refs(db: &rusqlite::Connection, user: i64, id: i64, source: &str) ->
         let Event::Start(Tag::Image { dest_url, .. } | Tag::Link { dest_url, .. }) = event else {
             return None;
         };
-        let raw = dest_url.strip_prefix("/api/attachments/")?;
+        let path = dest_url.strip_prefix(origin).unwrap_or(&dest_url);
+        let raw = path
+            .strip_prefix("/api/attachments/")
+            .or_else(|| path.strip_prefix(&scoped))?;
         let id = raw.parse::<i64>().ok()?;
         (id > 0 && raw == id.to_string()).then_some(id)
     })

@@ -57,6 +57,19 @@ pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Rout
                 .layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 65536)),
         )
         .route("/api/attachments/{id}", get(image))
+        .route(
+            "/api/w/{ws}/library",
+            get(library)
+                .post(change)
+                .layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/api/w/{ws}/attachments",
+            axum::routing::post(upload)
+                .layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 65536)),
+        )
+        .route("/api/w/{ws}/attachments/{id}", get(image))
+        .route("/api/w/{ws}/{category}/{id}", get(document))
         .layer(middleware::from_fn_with_state(web.clone(), protect))
         .with_state(web)
         .merge(assets::routes())
@@ -168,38 +181,100 @@ async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {
 }
 
 use crate::library::{Command, Conflict, Library};
-async fn library(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
-    let user = web.user(&h).await?.0;
-    let service = Library(blocking(move || web.sessions.repo.for_user(user)).await?);
-    blocking(move || service.snapshot()).await.map(Json)
+type Params = axum::extract::Path<std::collections::HashMap<String, String>>;
+fn resource_error(error: anyhow::Error, fallback: StatusCode) -> StatusCode {
+    use rusqlite::{Error, ErrorCode};
+    if error.is::<tokio::sync::TryAcquireError>() {
+        return StatusCode::SERVICE_UNAVAILABLE;
+    }
+    if error.is::<Conflict>() {
+        return StatusCode::CONFLICT;
+    }
+    if error.is::<crate::library::policy::Denied>() {
+        return StatusCode::NOT_FOUND;
+    }
+    match error.downcast_ref::<Error>() {
+        Some(Error::QueryReturnedNoRows) => StatusCode::NOT_FOUND,
+        Some(Error::SqliteFailure(e, _))
+            if matches!(e.code, ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) =>
+        {
+            StatusCode::SERVICE_UNAVAILABLE
+        }
+        Some(Error::SqliteFailure(e, _)) if e.code == ErrorCode::ConstraintViolation => fallback,
+        Some(_) => StatusCode::INTERNAL_SERVER_ERROR,
+        None => fallback,
+    }
+}
+async fn resource<T: Send + 'static>(
+    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+    fallback: StatusCode,
+) -> Http<T> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .map_err(|e| resource_error(e, fallback))
+}
+fn private(status: StatusCode) -> StatusCode {
+    if status == StatusCode::UNAUTHORIZED {
+        StatusCode::NOT_FOUND
+    } else {
+        status
+    }
+}
+async fn scoped(web: Web, h: HeaderMap, path: &Params) -> Http<crate::notes::Notebook> {
+    if let Some(raw) = path.get("ws") {
+        let actor = web.user(&h).await.map_err(private)?.0;
+        return Ok(web
+            .sessions
+            .repo
+            .workspace(actor, raw.parse().map_err(|_| StatusCode::NOT_FOUND)?));
+    }
+    let actor = web.user(&h).await?.0;
+    blocking(move || web.sessions.repo.for_user(actor)).await
+}
+async fn document(
+    State(web): State<Web>,
+    h: HeaderMap,
+    path: Params,
+) -> Http<Json<serde_json::Value>> {
+    let lib = Library(scoped(web, h, &path).await?);
+    resource(
+        move || lib.read(&path["category"], path["id"].parse()?),
+        StatusCode::NOT_FOUND,
+    )
+    .await
+    .map(Json)
+}
+async fn library(
+    axum::extract::Query(page): axum::extract::Query<crate::library::Page>,
+    State(web): State<Web>,
+    h: HeaderMap,
+    path: Params,
+) -> Http<Json<serde_json::Value>> {
+    let service = Library(scoped(web, h, &path).await?);
+    resource(move || service.page(page), StatusCode::NOT_FOUND)
+        .await
+        .map(Json)
 }
 async fn change(
     State(web): State<Web>,
     h: HeaderMap,
+    path: Params,
     Json(command): Json<Command>,
 ) -> Http<Json<serde_json::Value>> {
-    let user = web.user(&h).await?.0;
-    let service = Library(blocking(move || web.sessions.repo.for_user(user)).await?);
-    tokio::task::spawn_blocking(move || service.execute(command))
+    let service = Library(scoped(web, h, &path).await?);
+    resource(move || service.execute(command), StatusCode::BAD_REQUEST)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
         .map(Json)
-        .map_err(|e| {
-            if e.is::<Conflict>() {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::BAD_REQUEST
-            }
-        })
 }
 
 async fn upload(
     State(web): State<Web>,
     h: HeaderMap,
+    path: Params,
     mut data: axum::extract::Multipart,
 ) -> Http<Json<serde_json::Value>> {
-    let user = web.user(&h).await?.0;
-    let repo = blocking(move || web.sessions.repo.for_user(user)).await?;
+    let repo = scoped(web, h, &path).await.map_err(private)?;
     let field = data
         .next_field()
         .await
@@ -212,21 +287,52 @@ async fn upload(
         .await
         .map_err(|_| StatusCode::BAD_REQUEST)?
         .to_vec();
-    tokio::task::spawn_blocking(move || crate::images::upload(&repo, bytes, mime.as_deref()))
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-        .map(Json)
-        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)
+    resource(
+        move || crate::images::upload(&repo, bytes, mime.as_deref()),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await
+    .map(Json)
 }
-async fn image(
-    State(web): State<Web>,
-    h: HeaderMap,
-    axum::extract::Path(id): axum::extract::Path<i64>,
-) -> Http<Response> {
-    let user = web.user(&h).await?.0;
-    let repo = blocking(move || web.sessions.repo.for_user(user)).await?;
-    let (mime, bytes) = blocking(move || crate::images::read(&repo, id))
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+async fn image(State(web): State<Web>, h: HeaderMap, path: Params) -> Http<Response> {
+    let repo = scoped(web, h, &path).await.map_err(private)?;
+    let id = path["id"].parse().map_err(|_| StatusCode::NOT_FOUND)?;
+    let (mime, bytes) = resource(
+        move || crate::images::read(&repo, id),
+        StatusCode::NOT_FOUND,
+    )
+    .await?;
     Ok(([(header::CONTENT_TYPE, mime)], bytes).into_response())
+}
+
+#[test]
+fn resource_errors_keep_storage_failures_distinct() {
+    assert_eq!(
+        resource_error(
+            tokio::sync::TryAcquireError::NoPermits.into(),
+            StatusCode::UNPROCESSABLE_ENTITY
+        ),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let failure = |code| {
+        resource_error(
+            rusqlite::Error::SqliteFailure(rusqlite::ffi::Error::new(code), None).into(),
+            StatusCode::BAD_REQUEST,
+        )
+    };
+    assert_eq!(
+        failure(rusqlite::ffi::SQLITE_BUSY),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(
+        failure(rusqlite::ffi::SQLITE_CONSTRAINT),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        resource_error(
+            rusqlite::Error::QueryReturnedNoRows.into(),
+            StatusCode::BAD_REQUEST
+        ),
+        StatusCode::NOT_FOUND
+    );
 }
