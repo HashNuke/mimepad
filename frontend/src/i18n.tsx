@@ -14,7 +14,7 @@ const en = {
   "invite.manual": "Select and copy the invitation link",
   "invite.info": "Each link lets one person join.",
   "invite.named":
-    "If they don’t have an account, share the link below so they can sign up.",
+    "If they don’t have an account, create a link to allow them to signup",
   "invite.join": "Join {name}",
   "invite.offer": "{from} invited you to join as {role}.",
   "invite.register": "Create account",
@@ -258,7 +258,7 @@ const es: Record<Message, string> = {
   "invite.manual": "Selecciona y copia el enlace de invitación",
   "invite.info": "Cada enlace permite el acceso a una persona.",
   "invite.named":
-    "Si no tienen cuenta, comparte el enlace de abajo para que puedan registrarse.",
+    "Si no tienen cuenta, crea un enlace para que puedan registrarse",
   "invite.join": "Unirse a {name}",
   "invite.offer": "{from} te invitó a unirte como {role}.",
   "invite.register": "Crear cuenta",

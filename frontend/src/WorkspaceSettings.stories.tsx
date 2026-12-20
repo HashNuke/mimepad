@@ -24,6 +24,11 @@ export const Members: Story = {
   args: { panel: "members" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await expect(
+      c.getByText(
+        /create a link to allow them to signup|crea un enlace para que puedan registrarse/,
+      ),
+    ).toBeVisible();
     const role = c.getByRole("combobox", { name: /^Role$|^Rol$/ });
     await expect(
       parseFloat(getComputedStyle(role).paddingRight),
