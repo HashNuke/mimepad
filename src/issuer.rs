@@ -26,6 +26,7 @@ use url::Url;
 
 #[derive(db::FromRow)]
 pub struct Grant {
+    pub connection_id: String,
     pub scope: String,
     pub user_id: i64,
 }
@@ -185,7 +186,7 @@ impl Issuer {
         let client = self.metadata_url.as_deref();
         let digest = hash(token);
         db::query!(
-            "SELECT g.scope,g.user_id FROM oauth_tokens t
+            "SELECT g.scope,g.user_id,g.connection_id FROM oauth_tokens t
                  JOIN oauth_grants g ON g.id=t.grant_id
                  WHERE t.hash={digest} AND t.kind='access' AND t.expires>unixepoch()
                    AND g.resource={resource} AND ({client} IS NULL OR g.client={client})"

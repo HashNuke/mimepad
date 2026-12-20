@@ -259,6 +259,7 @@ impl Library {
                             id,
                             &content,
                             self.0.origin(),
+                            None,
                         )?;
                     }
                     result = json!({"revision":new});

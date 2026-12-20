@@ -209,7 +209,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let create = mcp(
         access,
         "tools/call",
-        json!({"name":"create_note","arguments":{"folder":"drafts","content":"persisted"}}),
+        json!({"name":"create_note","arguments":{"workspace_id":1,"folder":"drafts","content":"persisted"}}),
     )
     .send()
     .await?
@@ -264,7 +264,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let list = mcp(
         alice,
         "tools/call",
-        json!({"name":"list_folders","arguments":{}}),
+        json!({"name":"list_folders","arguments":{"workspace_id":2}}),
     )
     .send()
     .await?
@@ -274,14 +274,14 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let created = mcp(
         alice,
         "tools/call",
-        json!({"name":"create_note","arguments":{"folder":"drafts","content":"private"}}),
+        json!({"name":"create_note","arguments":{"workspace_id":2,"folder":"drafts","content":"private"}}),
     )
     .send()
     .await?
     .json::<Value>()
     .await?;
     assert_eq!(created["result"]["structuredContent"]["folder"], "drafts");
-    let other=mcp(alice,"tools/call",json!({"name":"read_note","arguments":{"note_id":create["result"]["structuredContent"]["note_id"]}})).send().await?.json::<Value>().await?;
+    let other=mcp(alice,"tools/call",json!({"name":"read_note","arguments":{"workspace_id":2,"note_id":create["result"]["structuredContent"]["note_id"]}})).send().await?.json::<Value>().await?;
     assert!(other.to_string().contains("note does not exist"));
     drop(first);
     // The imported password lives in SQLite. Simulate an unconfigured owner.
@@ -331,7 +331,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let read = mcp(
         access,
         "tools/call",
-        json!({"name":"read_note","arguments":{"note_id":create["result"]["structuredContent"]["note_id"]}}),
+        json!({"name":"read_note","arguments":{"workspace_id":1,"note_id":create["result"]["structuredContent"]["note_id"]}}),
     )
     .send()
     .await?

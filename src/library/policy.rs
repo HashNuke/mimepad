@@ -31,6 +31,7 @@ impl Command {
 
 impl Notebook {
     pub(crate) fn authorize(&self, db: &Connection, required: Permission) -> Result<Permission> {
+        self.restrict(db)?;
         let role = crate::spaces::access(db, self.actor, self.workspace_id)?;
         let granted = match role.as_str() {
             "admin" => Permission::Admin,

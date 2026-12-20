@@ -24,7 +24,10 @@ impl Drop for Server {
     }
 }
 
-async fn call(client: &Peer<RoleClient>, name: &'static str, args: Value) -> Result<Value> {
+async fn call(client: &Peer<RoleClient>, name: &'static str, mut args: Value) -> Result<Value> {
+    if name != "list_workspaces" && args.get("workspace_id").is_none() {
+        args["workspace_id"] = json!(1);
+    }
     let result = client
         .call_tool(CallToolRequestParams::new(name).with_arguments(serde_json::from_value(args)?))
         .await?;
@@ -143,13 +146,43 @@ async fn authenticated_note_workflow() -> Result<()> {
     let tunnel = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(tunnel_config))
         .await?;
-    assert_eq!(tunnel.list_all_tools().await?.len(), 14);
+    assert_eq!(tunnel.list_all_tools().await?.len(), 15);
     let config = StreamableHttpClientTransportConfig::with_uri(url.clone())
         .auth_header("valid")
         .custom_headers([(axum::http::header::HOST, "mimepad.example".parse()?)].into());
     let client = ClientConfig::default()
         .serve(StreamableHttpClientTransport::from_config(config))
         .await?;
+    for tool in client.list_all_tools().await? {
+        if tool.name != "list_workspaces" {
+            assert!(
+                tool.input_schema["required"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("workspace_id")),
+                "{}",
+                tool.name
+            );
+        }
+    }
+    assert_eq!(
+        call(&client, "list_workspaces", json!({})).await?["workspaces"],
+        json!([{"workspace_id":1,"name":"Personal","slug":"personal"}])
+    );
+    for bad in [
+        json!({}),
+        json!({"workspace_id":0}),
+        json!({"workspace_id":999}),
+        json!({"workspace_id":1,"user_id":2}),
+    ] {
+        let response = client
+            .call_tool(
+                CallToolRequestParams::new("list_folders")
+                    .with_arguments(serde_json::from_value(bad)?),
+            )
+            .await;
+        assert!(response.is_err() || response?.is_error == Some(true));
+    }
     let mut tools: Vec<_> = client
         .list_all_tools()
         .await?
@@ -167,6 +200,7 @@ async fn authenticated_note_workflow() -> Result<()> {
             "edit_note",
             "grep_notes",
             "list_folders",
+            "list_workspaces",
             "read_drawing",
             "read_image",
             "read_note",

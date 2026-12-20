@@ -105,7 +105,7 @@ pub(super) fn redact_cards(
 }
 
 pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
-    let db = repo.personal_connection()?;
+    let db = repo.tool_read()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
@@ -119,6 +119,16 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
         .as_array_mut()
         .context("missing elements")?;
     elements.retain(|el| el["isDeleted"] != true);
+    for el in elements.iter_mut() {
+        if let Some(target) = el["customData"]["noteId"].as_i64()
+            && !store.active_note(target)?
+        {
+            el["customData"].as_object_mut().unwrap().remove("noteId");
+            if !p.structured {
+                el["text"] = Value::Null;
+            }
+        }
+    }
     let mut result = json!({"drawing_id":id,"title":title,"folder":folder,"revision":revision,"url":format!("{address}/drawings/{id}")});
     if p.structured {
         let mut references = vec![];
@@ -209,7 +219,7 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
 }
 
 pub fn search(repo: &Notebook, p: Search) -> Result<Value> {
-    let db = repo.personal_connection()?;
+    let db = repo.tool_read()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
@@ -244,7 +254,7 @@ pub(super) fn write(
         .context("missing elements")?
         .iter()
         .filter(|e| e["isDeleted"] != true)
-        .filter_map(|e| Some((e["id"].as_str()?, e["link"].as_str()?)))
+        .filter_map(|e| Some((e["id"].as_str()?, e)))
         .collect();
     for el in elements {
         if el["isDeleted"] == true {
@@ -266,7 +276,8 @@ pub(super) fn write(
         if let Some(bound) = el.get_mut("boundElements").and_then(Value::as_array_mut) {
             bound.retain(|b| b["id"].as_str().is_some_and(|id| ids.contains(id)));
         }
-        let prior = el["id"].as_str().and_then(|k| previous.get(k)).copied();
+        let original = el["id"].as_str().and_then(|k| previous.get(k)).copied();
+        let prior = original.and_then(|e| e["link"].as_str());
         let hidden = el
             .as_object_mut()
             .and_then(|object| object.remove("mimepadHiddenLink"))
@@ -277,6 +288,12 @@ pub(super) fn write(
             && (hidden || !store.active_note(target)?)
         {
             el["link"] = json!(link);
+            if hidden
+                && original.is_some_and(|e| e["customData"]["noteId"].as_i64() == Some(target))
+                && let Some(data) = el["customData"].as_object_mut()
+            {
+                data.insert("noteId".into(), json!(target));
+            }
         }
         let link = el["link"].as_str();
         if link != prior
@@ -291,7 +308,7 @@ pub(super) fn write(
     let new = store
         .save(Kind::Drawing, id, revision, &body, "")?
         .ok_or(Conflict)?;
-    crate::images::drawing_refs(store.tx, store.workspace, id, &scene)?;
+    crate::images::drawing_refs(store.tx, repo, id, &scene)?;
     let address = repo.address(store.tx)?;
     Ok(json!({"drawing_id":id,"revision":new,"url":format!("{address}/drawings/{id}")}))
 }
@@ -299,13 +316,15 @@ pub(super) fn write(
 pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     validate_folder(&p.folder)?;
     ensure!(!p.title.trim().is_empty(), "missing title");
-    let mut db = repo.personal_connection()?;
+    let mut db = repo.connect()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repo.authorize(&tx, super::Permission::Edit)?;
     let store = Store {
         tx: &tx,
         actor: repo.actor,
         workspace: repo.workspace_id,
     };
+    repo.allow_destination(&tx, &p.folder)?;
     store.folder(&p.folder, true)?;
     let id = store.create(Kind::Drawing, &p.folder, &p.title, false)?;
     let result = write(
@@ -320,8 +339,9 @@ pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
 }
 
 pub fn edit(repo: &Notebook, p: Edit) -> Result<Value> {
-    let mut db = repo.personal_connection()?;
+    let mut db = repo.connect()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    repo.authorize(&tx, super::Permission::Edit)?;
     let store = Store {
         tx: &tx,
         actor: repo.actor,

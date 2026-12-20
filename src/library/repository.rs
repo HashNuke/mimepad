@@ -239,11 +239,11 @@ impl Store<'_> {
 
 impl Store<'_> {
     pub fn board(&self, id: i64) -> Result<(String, String, i64, Value)> {
-        let (folder,title,rev,source)=self.tx.query_row("SELECT folder,title,revision,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL",[self.workspace,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get::<_,String>(3)?)))?;
+        let (folder,title,rev,source)=self.tx.query_row("SELECT folder,title,revision,scene FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",[self.workspace,id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get::<_,String>(3)?)))?;
         Ok((folder, title, rev, serde_json::from_str(&source)?))
     }
     pub fn board_titles(&self) -> Result<Vec<(i64, String, String)>> {
-        let mut q=self.tx.prepare("SELECT id,folder,title FROM drawings WHERE workspace_id=? AND trash_id IS NULL ORDER BY updated_at DESC,id DESC")?;
+        let mut q=self.tx.prepare("SELECT id,folder,title FROM drawings WHERE workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders) ORDER BY updated_at DESC,id DESC")?;
         Ok(
             q.query_map([self.workspace], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
                 .collect::<rusqlite::Result<_>>()?,
@@ -254,14 +254,14 @@ impl Store<'_> {
 impl Store<'_> {
     pub fn card_preview(&self, id: i64) -> Result<Option<(String, String)>> {
         Ok(self.tx.query_row(
-            "SELECT title, substr(content,1,200) FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL",
+            "SELECT title, substr(content,1,200) FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
             [self.workspace,id],|row|Ok((row.get(0)?,row.get(1)?)),
         ).optional()?)
     }
 
     pub fn active_note(&self, id: i64) -> Result<bool> {
         Ok(self.tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL)",
+            "SELECT EXISTS(SELECT 1 FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders))",
             [self.workspace, id],
             |r| r.get(0),
         )?)

@@ -34,7 +34,17 @@ pub fn upload(repo: &Notebook, bytes: Vec<u8>, declared: Option<&str>) -> Result
     reader
         .decode()
         .map_err(|_| anyhow::anyhow!("invalid or oversized image"))?;
-    let id = repository::store(repo, &Sha256::digest(&bytes), mime, &bytes)?;
+    // Do not expose a workspace-wide content match through the ID returned to a grant.
+    let mut digest = Sha256::new();
+    if repo
+        .access
+        .as_ref()
+        .is_some_and(|a| a.connection_id.is_some())
+    {
+        digest.update(crate::issuer::secret()?.as_bytes());
+    }
+    digest.update(&bytes);
+    let id = repository::store(repo, &digest.finalize(), mime, &bytes)?;
     Ok(metadata(repo, id, mime, bytes.len()))
 }
 
@@ -65,10 +75,27 @@ pub fn note_refs(
     id: i64,
     source: &str,
     origin: &str,
+    tool: Option<(&Notebook, &str)>,
 ) -> Result<()> {
+    let mut ids = references(source, user, origin);
+    if let Some((repo, previous)) = tool {
+        let old = references(previous, user, origin);
+        for attachment in ids.clone() {
+            if old.contains(&attachment) && !db.prepare("SELECT 1 FROM note_attachments WHERE workspace_id=? AND note_id=? AND attachment_id=?")?.exists([user,id,attachment])?{
+                // Preserve unresolved Markdown as text. Never create an association implicitly.
+                ids.remove(&attachment);
+                continue;
+            }
+            repository::check_reference(repo, db, attachment, true)?;
+        }
+    }
+    repository::note_refs(db, user, id, &ids)
+}
+
+fn references(source: &str, user: i64, origin: &str) -> std::collections::BTreeSet<i64> {
     use pulldown_cmark::{Event, Parser, Tag};
     let scoped = format!("/api/w/{user}/attachments/");
-    let ids = Parser::new_ext(
+    Parser::new_ext(
         source,
         pulldown_cmark::Options::ENABLE_TABLES | pulldown_cmark::Options::ENABLE_FOOTNOTES,
     )
@@ -83,11 +110,16 @@ pub fn note_refs(
         let id = raw.parse::<i64>().ok()?;
         (id > 0 && raw == id.to_string()).then_some(id)
     })
-    .collect();
-    repository::note_refs(db, user, id, &ids)
+    .collect()
 }
 
-pub fn drawing_refs(db: &rusqlite::Connection, user: i64, id: i64, scene: &Value) -> Result<()> {
+pub fn drawing_refs(
+    db: &rusqlite::Connection,
+    repo: &Notebook,
+    id: i64,
+    scene: &Value,
+) -> Result<()> {
+    let user = repo.workspace_id;
     let mut files = std::collections::BTreeMap::new();
     for el in scene["elements"].as_array().context("missing elements")? {
         if el["isDeleted"] == true || el["type"] != "image" {
@@ -97,6 +129,7 @@ pub fn drawing_refs(db: &rusqlite::Connection, user: i64, id: i64, scene: &Value
         let attachment = scene["attachments"][file]
             .as_i64()
             .context("missing image mapping")?;
+        repository::check_reference(repo, db, attachment, true)?;
         files.insert(file, attachment);
     }
     ensure!(

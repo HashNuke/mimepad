@@ -47,6 +47,7 @@ enum Backend {
 }
 #[derive(Clone)]
 pub struct ToolAccess {
+    pub connection_id: Option<String>,
     pub user_id: i64,
 }
 pub const NOTES: &str = "notes";
@@ -200,11 +201,21 @@ impl Guard {
         )
     }
 
-    async fn dispatch(&self, mut req: Request, next: Next, scope: &str, user_id: i64) -> Response {
+    async fn dispatch(
+        &self,
+        mut req: Request,
+        next: Next,
+        scope: &str,
+        user_id: i64,
+        connection_id: Option<String>,
+    ) -> Response {
         if !scope.split_ascii_whitespace().any(|s| s == NOTES) {
             return self.challenge(StatusCode::FORBIDDEN, "insufficient_scope");
         }
-        req.extensions_mut().insert(ToolAccess { user_id });
+        req.extensions_mut().insert(ToolAccess {
+            user_id,
+            connection_id,
+        });
         next.run(req).await
     }
 
@@ -249,7 +260,17 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
         Backend::Locked => return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
         Backend::Builtin(local) => {
             return match local.accepts(token).await {
-                Ok(Some(grant)) => guard.dispatch(req, next, &grant.scope, grant.user_id).await,
+                Ok(Some(grant)) => {
+                    guard
+                        .dispatch(
+                            req,
+                            next,
+                            &grant.scope,
+                            grant.user_id,
+                            Some(grant.connection_id),
+                        )
+                        .await
+                }
                 Ok(None) => guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token"),
                 Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
             };
@@ -298,6 +319,12 @@ pub async fn authorize(State(guard): State<Guard>, req: Request, next: Next) -> 
         return guard.challenge(StatusCode::UNAUTHORIZED, "invalid_token");
     }
     guard
-        .dispatch(req, next, info.scope.as_deref().unwrap_or_default(), 1)
+        .dispatch(
+            req,
+            next,
+            info.scope.as_deref().unwrap_or_default(),
+            1,
+            None,
+        )
         .await
 }

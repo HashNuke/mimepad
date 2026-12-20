@@ -266,6 +266,7 @@ async fn compact_cards_follow_the_current_note_and_keep_render_sources_literal()
         json!({"op":"save","kind":"drawing","id":created["drawing_id"],"revision":scene["revision"],"content":scene["scene"].to_string()}),
     )?;
     assert_eq!(get()?["elements"][0]["note_id"], id);
+    assert_eq!(get()?["elements"][0]["text"], view["elements"][0]["text"]);
     Ok(())
 }
 
@@ -560,5 +561,159 @@ async fn selected_folders_follow_identity_through_trash() -> Result<()> {
     );
     db.execute("DELETE FROM oauth_grants", [])?;
     assert!(!db.prepare("SELECT 1 FROM grant_workspaces")?.exists([])?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let db = repo.connect()?;
+    db.execute_batch("INSERT INTO workspaces(name,slug) VALUES('Team','team');
+    INSERT INTO memberships VALUES(3,1,'admin'),(3,2,'editor');
+    INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
+        VALUES(2,'client','resource','redirect','s256','hash',999,'selected');
+    INSERT INTO grant_workspaces VALUES(1,3,0);
+    INSERT INTO folders(workspace_id,name) VALUES(3,'public'),(3,'hidden');
+    INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='public';
+    INSERT INTO notes(workspace_id,folder,title,content) VALUES(3,'hidden','secret','needle');")?;
+    let access = crate::auth::ToolAccess {
+        user_id: 2,
+        connection_id: Some(
+            db.query_row("SELECT connection_id FROM oauth_grants", [], |r| r.get(0))?,
+        ),
+    };
+    let scoped = repo.tool_notebook(&access, 3);
+    assert_eq!(
+        repo.discovery(&access)?["workspaces"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let missing = repo
+        .tool_notebook(&access, 999)
+        .folders("")
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        repo.tool_notebook(&access, 2)
+            .folders("")
+            .unwrap_err()
+            .to_string(),
+        missing
+    );
+    db.execute_batch("INSERT INTO attachments(workspace_id,digest,mime_type,bytes) VALUES(3,X'01','image/png',X'00');
+      INSERT INTO note_attachments VALUES(3,1,1);
+      INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(3,'hidden','secret',json_object('elements',json_array()));")?;
+    assert!(crate::images::read(&scoped, 1).is_err());
+    assert!(
+        scoped
+            .create("public", None, "![x](/api/w/3/attachments/1)")
+            .is_err()
+    );
+    assert!(drawings::create(&scoped,serde_json::from_value(json!({"folder":"public","title":"Test","scene":{"elements":[{"type":"image","id":"a","fileId":"x"}],"attachments":{"x":1}}}))?).is_err());
+    assert!(
+        drawings::read(
+            &scoped,
+            drawings::Read {
+                drawing_id: 1,
+                structured: true
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(
+        drawings::search(
+            &scoped,
+            drawings::Search {
+                query: String::new()
+            }
+        )?["drawings"],
+        json!([])
+    );
+    assert_eq!(scoped.folders("")?, ["public"]);
+    assert!(scoped.read(1, 1, 1).is_err());
+    assert!(scoped.create_folder("other").is_err());
+    assert!(scoped.create("hidden", None, "blocked").is_err());
+    assert_eq!(
+        scoped.create("public", None, "needle")?["url"],
+        "https://example.com/w/team/notes/2"
+    );
+    assert_eq!(
+        search::grep(&scoped, None, vec!["needle".into()])?["lines"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    db.execute(
+        "UPDATE folders SET name='renamed' WHERE workspace_id=3 AND name='public'",
+        [],
+    )?;
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let png=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")?;
+    let image = crate::images::upload(&scoped, png.clone(), None)?["attachment_id"]
+        .as_i64()
+        .unwrap();
+    assert!(crate::images::read(&scoped, image).is_ok());
+    let reference = format!("![x](/api/w/3/attachments/{image})");
+    scoped.create("renamed", None, &reference)?;
+    db.execute(
+        "UPDATE notes SET folder='hidden' WHERE content=?",
+        [reference],
+    )?;
+    assert!(crate::images::read(&scoped, image).is_err());
+    let repeated = crate::images::upload(&scoped, png, None)?["attachment_id"]
+        .as_i64()
+        .unwrap();
+    assert_ne!(image, repeated);
+    assert!(crate::images::read(&scoped, repeated).is_ok());
+    db.execute(
+        "UPDATE notes SET content='broken ![x](/api/w/3/attachments/1)' WHERE id=2",
+        [],
+    )?;
+    scoped.edit(2,"*** Begin Patch\n@@\n-broken ![x](/api/w/3/attachments/1)\n+fixed ![x](/api/w/3/attachments/1)\n*** End Patch")?;
+    assert_eq!(
+        scoped.read(2, 1, 1)?["content"],
+        "1\tfixed ![x](/api/w/3/attachments/1)\n"
+    );
+    assert!(
+        !db.prepare("SELECT 1 FROM note_attachments WHERE note_id=2")?
+            .exists([])?
+    );
+    assert!(crate::images::read(&scoped, 1).is_err());
+    let card = drawings::create(
+        &repo.workspace(1, 3),
+        serde_json::from_value(
+            json!({"folder":"renamed","title":"Test","scene":{"elements":[{"type":"text","id":"a","text":"private body","customData":{"noteId":1},"link":"/w/team/notes/1"}]}}),
+        )?,
+    )?;
+    for structured in [false, true] {
+        let v = drawings::read(
+            &scoped,
+            drawings::Read {
+                drawing_id: card["drawing_id"].as_i64().unwrap(),
+                structured,
+            },
+        )?;
+        assert!(!v.to_string().contains("noteId"));
+        assert!(!v.to_string().contains("private body") && !v.to_string().contains("needle"));
+    }
+    assert_eq!(scoped.folders("")?, ["renamed"]);
+    db.execute(
+        "UPDATE memberships SET role='viewer' WHERE workspace_id=3 AND user_id=2",
+        [],
+    )?;
+    assert!(scoped.create("renamed", None, "blocked").is_err());
+    assert!(scoped.read(2, 1, 1).is_ok());
+    db.execute(
+        "DELETE FROM memberships WHERE workspace_id=3 AND user_id=2",
+        [],
+    )?;
+    assert!(scoped.read(2, 1, 1).is_err());
+    db.execute("INSERT INTO memberships VALUES(3,2,'editor')", [])?;
+    assert_eq!(scoped.folders("")?, ["renamed"]);
+    db.execute("DELETE FROM oauth_grants", [])?;
+    assert!(scoped.read(2, 1, 1).is_err());
     Ok(())
 }

@@ -78,6 +78,26 @@ struct Edit {
     patch: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct WorkspaceId {
+    /// Numeric ID from list_workspaces.
+    workspace_id: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Scoped<T> {
+    /// Numeric ID from list_workspaces.
+    workspace_id: i64,
+    #[serde(flatten)]
+    input: T,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Discovery {}
+
 fn tool_meta(scope: &str) -> rmcp::model::MetaObject {
     let mut meta = rmcp::model::MetaObject::new();
     meta.insert(
@@ -104,13 +124,35 @@ impl NotesServer {
         }
     }
 
+    #[tool(meta=tool_meta(crate::auth::NOTES),description="List authorized workspaces. Pass a returned workspace_id to every other tool.",annotations(read_only_hint=true))]
+    async fn list_workspaces(
+        &self,
+        Extension(parts): Extension<Parts>,
+        Parameters(_): Parameters<Discovery>,
+    ) -> Result<CallToolResult, String> {
+        let access = parts
+            .extensions
+            .get::<crate::auth::ToolAccess>()
+            .ok_or("missing authorization")?
+            .clone();
+        let db = self.repo.clone();
+        tokio::task::spawn_blocking(move || db.discovery(&access))
+            .await
+            .map_err(|_| "unavailable")?
+            .map(CallToolResult::structured)
+            .map_err(|_| "unavailable".into())
+    }
+
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Upload base64 PNG, JPEG, GIF or WebP bytes to this notebook. Maximum 8 MiB.")]
     async fn upload_image_as_base64(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<ImageUpload>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<ImageUpload>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| {
+        self.run(parts, workspace_id, move |repo| {
             ensure!(
                 p.data_base64.len() <= crate::images::MAX_BYTES.div_ceil(3) * 4,
                 "image too large"
@@ -123,32 +165,45 @@ impl NotesServer {
     async fn upload_image_from_url(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<ImageUrl>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<ImageUrl>>,
     ) -> Result<CallToolResult, String> {
-        parts
+        let access = parts
             .extensions
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
+        let repo = self.repo.tool_notebook(access, workspace_id);
+        tokio::task::spawn_blocking(move || repo.check_upload())
+            .await
+            .map_err(|_| "unavailable")?
+            .map_err(|_| "unavailable")?;
         let bytes = crate::images::download(&p.url)
             .await
             .map_err(|_| "could not import image")?;
-        self.run(parts, move |repo| crate::images::upload(repo, bytes, None))
-            .await
+        self.run(parts, workspace_id, move |repo| {
+            crate::images::upload(repo, bytes, None)
+        })
+        .await
     }
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Read an image from this notebook, including its bytes and authenticated URL.")]
     async fn read_image(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<ImageRead>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<ImageRead>>,
     ) -> Result<CallToolResult, String> {
         let access = parts
             .extensions
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
         let db = self.repo.clone();
-        let user = access.user_id;
+        let access = access.clone();
         tokio::task::spawn_blocking(move || {
-            let repo = db.for_user(user).map_err(|_| "image unavailable")?;
+            let repo = db.tool_notebook(&access, workspace_id);
             let (mime, bytes) =
                 crate::images::read(&repo, p.attachment_id).map_err(|_| "image unavailable")?;
             let mut result = CallToolResult::structured(crate::images::metadata(
@@ -170,37 +225,54 @@ impl NotesServer {
     async fn create_drawing(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<drawings::Create>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<drawings::Create>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| drawings::create(repo, p)).await
+        self.run(parts, workspace_id, move |repo| drawings::create(repo, p))
+            .await
     }
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Read compact visible drawing elements and arrow bindings, or request the structured native scene.")]
     async fn read_drawing(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<drawings::Read>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<drawings::Read>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| drawings::read(repo, p)).await
+        self.run(parts, workspace_id, move |repo| drawings::read(repo, p))
+            .await
     }
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Edit a drawing at its current revision by upserting or removing elements by ID.")]
     async fn edit_drawing(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<drawings::Edit>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<drawings::Edit>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| drawings::edit(repo, p)).await
+        self.run(parts, workspace_id, move |repo| drawings::edit(repo, p))
+            .await
     }
     #[tool(meta=tool_meta(crate::auth::NOTES),description="Search active drawings by title only.")]
     async fn search_drawings(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<drawings::Search>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<drawings::Search>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| drawings::search(repo, p)).await
+        self.run(parts, workspace_id, move |repo| drawings::search(repo, p))
+            .await
     }
     async fn run(
         &self,
         parts: Parts,
+        workspace_id: i64,
         action: impl FnOnce(&crate::notes::Notebook) -> anyhow::Result<Value> + Send + 'static,
     ) -> Result<CallToolResult, String> {
         let access = parts
@@ -208,10 +280,10 @@ impl NotesServer {
             .get::<crate::auth::ToolAccess>()
             .ok_or("missing authorization")?;
         let db = self.repo.clone();
-        let user = access.user_id;
+        let access = access.clone();
         tokio::task::spawn_blocking(move || {
-            let repo = db.for_user(user)?;
-            let address = repo.address(&repo.connect()?)?;
+            let repo = db.tool_notebook(&access, workspace_id);
+            let address = repo.address(&repo.tool_read()?)?;
             let mut value = action(&repo)?;
             let link = |v: &mut Value| {
                 if let Some(id) = v["note_id"].as_i64()
@@ -246,10 +318,15 @@ impl NotesServer {
     async fn create_folder(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<CreateFolder>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<CreateFolder>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| repo.create_folder(&p.folder))
-            .await
+        self.run(parts, workspace_id, move |repo| {
+            repo.create_folder(&p.folder)
+        })
+        .await
     }
 
     #[tool(
@@ -264,9 +341,12 @@ impl NotesServer {
     async fn list_folders(
         &self,
         Extension(parts): Extension<Parts>,
+        Parameters(WorkspaceId { workspace_id }): Parameters<WorkspaceId>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, |repo| Ok(json!({"folders":repo.folders("")?})))
-            .await
+        self.run(parts, workspace_id, |repo| {
+            Ok(json!({"folders":repo.folders("")?}))
+        })
+        .await
     }
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
@@ -280,9 +360,12 @@ impl NotesServer {
     async fn search_folders(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<Prefix>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<Prefix>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| {
+        self.run(parts, workspace_id, move |repo| {
             Ok(json!({"folders":repo.folders(&p.folder_prefix)?}))
         })
         .await
@@ -299,9 +382,12 @@ impl NotesServer {
     async fn create_note(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<Create>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<Create>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| {
+        self.run(parts, workspace_id, move |repo| {
             repo.create(
                 p.folder.as_deref().unwrap_or("general"),
                 p.title.as_deref(),
@@ -322,9 +408,12 @@ impl NotesServer {
     async fn read_note(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<Read>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<Read>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| {
+        self.run(parts, workspace_id, move |repo| {
             repo.read(
                 p.note_id,
                 p.offset.unwrap_or(1),
@@ -345,9 +434,12 @@ impl NotesServer {
     async fn grep_notes(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<Grep>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<Grep>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| {
+        self.run(parts, workspace_id, move |repo| {
             crate::search::grep(repo, p.folder.as_deref(), p.args)
         })
         .await
@@ -364,9 +456,14 @@ impl NotesServer {
     async fn edit_note(
         &self,
         Extension(parts): Extension<Parts>,
-        Parameters(p): Parameters<Edit>,
+        Parameters(Scoped {
+            workspace_id,
+            input: p,
+        }): Parameters<Scoped<Edit>>,
     ) -> Result<CallToolResult, String> {
-        self.run(parts, move |repo| repo.edit(p.note_id, &p.patch))
-            .await
+        self.run(parts, workspace_id, move |repo| {
+            repo.edit(p.note_id, &p.patch)
+        })
+        .await
     }
 }

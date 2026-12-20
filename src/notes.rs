@@ -16,6 +16,7 @@ pub struct Repository {
 
 // Only an explicitly scoped notebook can run note and folder operations.
 pub struct Notebook {
+    pub(crate) access: Option<crate::auth::ToolAccess>,
     db: Repository,
     pub(crate) actor: i64,
     pub(crate) workspace_id: i64,
@@ -171,6 +172,7 @@ impl Repository {
                     row.get(1)?,
                     &row.get::<_, String>(2)?,
                     &repo.origin,
+                    None,
                 )?;
             }
         }
@@ -180,6 +182,7 @@ impl Repository {
 
     pub fn workspace(&self, actor: i64, workspace_id: i64) -> Notebook {
         Notebook {
+            access: None,
             db: self.clone(),
             actor,
             workspace_id,
@@ -193,6 +196,7 @@ impl Repository {
             |r| r.get(0),
         )?;
         Ok(Notebook {
+            access: None,
             db: self.clone(),
             actor: user_id,
             workspace_id,
@@ -228,33 +232,25 @@ impl Notebook {
         self.db.connect()
     }
 
-    pub(crate) fn personal_connection(&self) -> Result<Connection> {
-        let db = self.connect()?;
-        ensure!(
-            db.query_row(
-                "SELECT EXISTS(SELECT 1 FROM workspaces WHERE id=? AND personal_owner=?)",
-                [self.workspace_id, self.actor],
-                |r| r.get::<_, bool>(0)
-            )?,
-            "unavailable"
-        );
-        Ok(db)
-    }
-
     pub fn create_folder(&self, folder: &str) -> Result<Value> {
         validate_folder(folder)?;
-        let inserted = self.personal_connection()?.execute(
+        let mut db = self.connect()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.authorize(&tx, crate::library::policy::Permission::Edit)?;
+        ensure!(Self::unrestricted(&tx)?, "unavailable");
+        let inserted = tx.execute(
             "INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING",
             params![self.workspace_id, folder],
         )?;
+        tx.commit()?;
         ensure!(inserted == 1, "already_exists: {folder}");
         Ok(json!({"folder": folder}))
     }
 
     pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
-        let db = self.personal_connection()?;
+        let db = self.tool_read()?;
         let mut query = db.prepare(
-            "SELECT name FROM folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",
+            "SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",
         )?;
         Ok(query
             .query_map(params![prefix, self.workspace_id], |row| row.get(0))?
@@ -264,9 +260,9 @@ impl Notebook {
     pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
         let (folder, source, title, created_at, updated_at) = self
-            .personal_connection()?
+            .tool_read()?
             .query_row(
-                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL",
+                "SELECT folder,content,title,created_at,updated_at FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
                 [note_id,self.workspace_id],
                 |r| {
                     Ok((
@@ -299,8 +295,10 @@ impl Notebook {
 
     pub fn create(&self, folder: &str, title: Option<&str>, content: &str) -> Result<Value> {
         validate_folder(folder)?;
-        let mut db = self.personal_connection()?;
+        let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.authorize(&tx, crate::library::policy::Permission::Edit)?;
+        self.allow_destination(&tx, folder)?;
         tx.execute(
             "INSERT OR IGNORE INTO folders(workspace_id,name) VALUES(?,?)",
             params![self.workspace_id, folder],
@@ -315,7 +313,14 @@ impl Notebook {
             ],
             |r| r.get(0),
         )?;
-        crate::images::note_refs(&tx, self.workspace_id, note_id, content, self.origin())?;
+        crate::images::note_refs(
+            &tx,
+            self.workspace_id,
+            note_id,
+            content,
+            self.origin(),
+            Some((self, "")),
+        )?;
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
         Ok(json!({"folder":folder,"note_id":note_id,"url":url}))
@@ -323,11 +328,12 @@ impl Notebook {
 
     pub fn edit(&self, note_id: i64, patch: &str) -> Result<Value> {
         let hunks = crate::patch::parse(patch)?;
-        let mut db = self.personal_connection()?;
+        let mut db = self.connect()?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        self.authorize(&tx, crate::library::policy::Permission::Edit)?;
         let source: String = tx
             .query_row(
-                "SELECT content FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL",
+                "SELECT content FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",
                 [note_id, self.workspace_id],
                 |r| r.get(0),
             )
@@ -341,7 +347,14 @@ impl Notebook {
             params![updated, note_id, self.workspace_id,crate::library::first_line(&updated)],
         )?;
         if source != updated {
-            crate::images::note_refs(&tx, self.workspace_id, note_id, &updated, self.origin())?;
+            crate::images::note_refs(
+                &tx,
+                self.workspace_id,
+                note_id,
+                &updated,
+                self.origin(),
+                Some((self, &source)),
+            )?;
         }
         let url = format!("{}/notes/{note_id}", self.address(&tx)?);
         tx.commit()?;
