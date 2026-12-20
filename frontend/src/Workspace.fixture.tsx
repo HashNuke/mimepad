@@ -72,6 +72,7 @@ export type Demo = {
   };
   canPurge?: boolean;
   settingsOpen?: boolean;
+  refreshOnChange?: boolean;
   compareOpen?: boolean;
   initial?: SaveState;
   status?: LibraryProps["status"];
@@ -91,6 +92,7 @@ export function Workspace({
   memory,
   canPurge,
   settingsOpen,
+  refreshOnChange,
   compareOpen,
   initial = "saved",
   status,
@@ -189,6 +191,11 @@ export function Workspace({
   if (paginated && titleSort)
     matches.sort((a, b) => a.title.localeCompare(b.title));
   const [load, setLoad] = useState(status);
+  useEffect(() => {
+    if (!refreshOnChange || load !== "refreshing") return;
+    const refresh = window.setTimeout(() => setLoad(undefined), 550);
+    return () => window.clearTimeout(refresh);
+  }, [refreshOnChange, load, pageKey]);
   const [key, select] = useState(
     !items.length || status === "loading" || status === "error"
       ? ""
@@ -484,7 +491,10 @@ export function Workspace({
           scope={scope}
           selected={item}
           query={search}
-          onSearch={find}
+          onSearch={(value) => {
+            find(value);
+            if (refreshOnChange) setLoad("refreshing");
+          }}
           onScope={setScope}
           onSelect={open}
           colors={colors}

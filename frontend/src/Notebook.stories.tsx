@@ -1,7 +1,7 @@
 import { Spaces, type Scenario } from "./Spaces.fixture";
 import { EditorView } from "@codemirror/view";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within, userEvent } from "storybook/test";
+import { expect, within, userEvent, waitFor } from "storybook/test";
 import { Workspace } from "./Workspace.fixture";
 const meta = {
   title: "MimePad/Notebook/Workspace",
@@ -86,7 +86,16 @@ export const NoteBodySearch: Story = {
 export const MobileFolders: Story = { args: { pane: "nav" } };
 export const Empty: Story = { args: { empty: true } };
 export const Loading: Story = { args: { status: "loading" } };
-export const Refreshing: Story = { args: { status: "refreshing" } };
+export const Refreshing: Story = {
+  args: { status: "refreshing", pane: "list" },
+  play: async ({ canvasElement }) => {
+    const list = canvasElement.querySelector("[aria-busy=true]")!;
+    await expect(list.querySelector("button")).toBeNull();
+    await expect(
+      list.querySelectorAll("[role=status] > [aria-hidden=true]"),
+    ).toHaveLength(5);
+  },
+};
 export const Offline: Story = { args: { status: "error" } };
 export const SaveFailed: Story = { args: { initial: "failed" } };
 export const Conflict: Story = { args: { initial: "conflict" } };
@@ -375,6 +384,9 @@ async function confirmFolder(canvasElement: HTMLElement) {
     await c.findByRole("menuitem", { name: /Delete|Eliminar/ }),
   );
   const dialog = await c.findByRole("dialog");
+  await expect(dialog).not.toHaveTextContent(
+    /Restoring a document|Al restaurar un documento/,
+  );
   await expect(dialog).toHaveTextContent(
     /1 note and 1 drawing|1 nota y 1 dibujo/,
   );
@@ -810,11 +822,21 @@ export const InfiniteScroll: Story = {
     await userEvent.keyboard("{Enter}");
     await expect(more).toHaveAttribute("aria-disabled", "true");
     await expect(
+      canvasElement.querySelector(
+        "[aria-busy=true] [role=status] [aria-hidden=true]",
+      ),
+    ).toBeNull();
+    await expect(
       await c.findByRole("button", { name: /Try again|Reintentar/ }),
     ).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     await c.findByText(/End of list|Fin de la lista/);
     await expect(more).toHaveAttribute("aria-disabled", "true");
+    await expect(
+      canvasElement.querySelector(
+        "[aria-busy=true] [role=status] [aria-hidden=true]",
+      ),
+    ).toBeNull();
     await expect(
       (await c.findByText("Document 41")).closest("button"),
     ).toHaveFocus();
@@ -869,5 +891,51 @@ export const ResetPages: Story = {
     await userEvent.clear(input);
     await userEvent.type(input, "instant");
     await expect(await c.findByText("Document 1")).toBeVisible();
+  },
+};
+export const SwitchingFolder: Story = {
+  args: { pane: "nav", refreshOnChange: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      within(c.getByRole("navigation")).getByRole("button", {
+        name: /^Engineering/,
+      }),
+    );
+    const list = canvasElement.querySelector("[aria-busy=true]")!;
+    await expect(list.querySelector("button")).toBeNull();
+    await expect(
+      list.querySelectorAll("[role=status]>[aria-hidden=true]"),
+    ).toHaveLength(5);
+    await waitFor(
+      () => expect(canvasElement.querySelector("[aria-busy=true]")).toBeNull(),
+      { timeout: 2500 },
+    );
+    await expect(
+      c.getAllByText(/Offline sync strategy/).length,
+    ).toBeGreaterThan(0);
+  },
+};
+export const Filtering: Story = {
+  args: { pane: "list", refreshOnChange: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.type(
+      c.getByRole("textbox", { name: /Search documents|Buscar documentos/ }),
+      "sync",
+    );
+    await expect(
+      canvasElement.querySelector("[aria-busy=true] button"),
+    ).toBeNull();
+    await expect(
+      canvasElement.querySelector("[aria-busy=true]"),
+    ).toBeInTheDocument();
+    await waitFor(
+      () => expect(canvasElement.querySelector("[aria-busy=true]")).toBeNull(),
+      { timeout: 2500 },
+    );
+    await expect(
+      c.getAllByText(/Offline sync strategy/).length,
+    ).toBeGreaterThan(0);
   },
 };

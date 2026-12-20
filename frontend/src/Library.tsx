@@ -575,8 +575,15 @@ export function Library({
                 status === "refreshing"
               }
             >
-              {status === "loading" ? (
-                <Skeleton label={t("library.loading")} rows={5} />
+              {status === "loading" || status === "refreshing" ? (
+                <Skeleton
+                  label={t(
+                    status === "loading"
+                      ? "library.loading"
+                      : "library.refresh",
+                  )}
+                  rows={5}
+                />
               ) : status === "error" ? (
                 <div className={styles.empty} role="alert">
                   {t("library.failed")}
@@ -587,9 +594,6 @@ export function Library({
                 </div>
               ) : (
                 <>
-                  {status === "refreshing" && (
-                    <Skeleton label={t("library.refresh")} />
-                  )}
                   {!visible.length && (
                     <div className={styles.empty} role="status">
                       {term ? <Search /> : <Files />}
@@ -731,9 +735,6 @@ export function Library({
                               ? t("library.loading")
                               : t("library.more")}
                       </button>
-                      {pagination.state === "loading" && (
-                        <Skeleton label={t("library.loading")} rows={1} />
-                      )}
                     </div>
                   )}
                 </>

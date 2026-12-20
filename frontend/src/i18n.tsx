@@ -108,7 +108,7 @@ const en = {
   "trash.folder":
     "“{name}” and all its contents ({contents}) will stay in Trash for 30 days. Move anything you want to keep to another folder first.",
   "trash.documents":
-    "Delete “{name}”? Its contents ({contents}) will stay in Trash for 30 days. Restoring a document brings back its folder.",
+    "Delete “{name}”? Its contents ({contents}) will stay in Trash for 30 days.",
   "trash.move": "Move to Trash",
   "trash.search": "Search Trash",
   "trash.recent": "Recently deleted",
@@ -371,7 +371,7 @@ const es: Record<Message, string> = {
   "trash.folder":
     "«{name}» y todo su contenido ({contents}) permanecerán en la papelera durante 30 días. Mueve primero a otra carpeta lo que quieras conservar.",
   "trash.documents":
-    "¿Eliminar «{name}»? Su contenido ({contents}) permanecerá en la papelera durante 30 días. Al restaurar un documento, se recupera su carpeta.",
+    "¿Eliminar «{name}»? Su contenido ({contents}) permanecerá en la papelera durante 30 días.",
   "trash.move": "Mover a la papelera",
   "trash.search": "Buscar en la papelera",
   "trash.recent": "Eliminados recientemente",
