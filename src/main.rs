@@ -36,12 +36,15 @@ enum Command {
     /// Create a starter configuration and walk through the basic settings.
     Init,
     /// Set a local user's password and revoke their existing grants.
-    Password {
-        #[arg(default_value = "owner")]
-        username: String,
-    },
+    Password { username: String },
     /// Create a private notebook account and set its password.
-    AddUser { username: String },
+    #[command(name = "adduser", visible_alias = "add-user")]
+    AddUser {
+        username: String,
+        /// Read one password from a pipe or file instead of prompting twice.
+        #[arg(long)]
+        password_stdin: bool,
+    },
 }
 
 #[derive(Deserialize, Default)]
@@ -103,18 +106,25 @@ async fn main() -> Result<()> {
         Some(path) => path,
         None => notes::default_directory(&home()?)?,
     };
-    let (repo, app) = notes::Repository::open(&repository_path, &resource).await?;
+    let (repo, app) = notes::Repository::open_configured(
+        &repository_path,
+        &resource,
+        oauth.external() || oauth.owner_password_hash.is_some(),
+    )
+    .await?;
     if let Some(hash) = oauth.owner_password_hash.take() {
         password::import(&config_file, &repo, &hash)?;
     }
     if let Some(command) = cli.command {
         anyhow::ensure!(!oauth.external(), "passwords apply only to built-in OAuth");
-        let (name, create) = match command {
-            Command::AddUser { username } => (username, true),
-            Command::Password { username } => (username, false),
+        return match command {
+            Command::AddUser {
+                username,
+                password_stdin,
+            } => password::add(&repo, &username, password_stdin),
+            Command::Password { username } => password::reset(&repo, &username),
             Command::Init => unreachable!(),
         };
-        return password::prompt(&repo, &name, create);
     }
     let repo = Arc::new(repo);
     if std::env::var("MIMEPAD_DISABLE_UPDATE_CHECK").as_deref() != Ok("1") {

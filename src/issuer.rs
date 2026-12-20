@@ -32,13 +32,14 @@ pub struct Grant {
 
 #[derive(db::FromRow)]
 struct Account {
+    username: String,
     id: i64,
     password_hash: String,
 }
 
 async fn account(name: &str) -> laravel::Result<Option<Account>> {
     db::query!(
-        "SELECT id,password_hash FROM users WHERE username={name} AND password_hash IS NOT NULL"
+        "SELECT id,username,password_hash FROM users WHERE password_hash IS NOT NULL AND (username={name} OR id=1) ORDER BY username={name} DESC,id LIMIT 1"
     )
     .select_one_as()
     .await
@@ -314,7 +315,7 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 <fieldset><legend>Choose at least one permission</legend>
 <p><label><input type="checkbox" name="notes" value="allow"> Notes</label></p>
 </fieldset>{}
-<label>Username <input name="username" value="owner" autocomplete="username"></label>
+<label>Username <input name="username" autocomplete="username"></label>
 <label>Password <input name="owner_secret" type="password" autocomplete="current-password"></label>
 <p><button name="decision" value="allow">Allow access</button>
 <button name="decision" value="deny">Deny</button></p>
@@ -390,16 +391,13 @@ async fn consent(
                 }
                 attempts.push_back(std::time::Instant::now());
             }
-            let name = form.username.as_deref().unwrap_or("owner");
-            let (user, known) = match account(name).await {
-                Ok(Some(user)) => (user, true),
-                // Do equivalent password work for an unknown account.
-                Ok(None) => match account("owner").await {
-                    Ok(Some(owner)) => (owner, false),
-                    _ => return unavailable(),
-                },
-                Err(_) => return unavailable(),
+            // Check a real hash even for an unknown username, without allowing fallback login.
+            let name = form.username.as_deref().unwrap_or_default();
+            let user = match account(name).await {
+                Ok(Some(user)) => user,
+                _ => return unavailable(),
             };
+            let known = user.username == name;
             let verified = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 let valid = crate::password::matches(
@@ -412,6 +410,7 @@ async fn consent(
             let Account {
                 id: user_id,
                 password_hash: encoded,
+                ..
             } = match verified {
                 Ok(Some(user)) => user,
                 Ok(None) => return failure(StatusCode::FORBIDDEN, "access_denied"),

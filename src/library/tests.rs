@@ -9,7 +9,7 @@ async fn fixture() -> Result<(tempfile::TempDir, Repository)> {
     let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
         .await?
         .0;
-    crate::password::save(&repo, "alice", "test", true)?;
+    crate::password::insert(&repo.connect()?, "alice", "test")?;
     Ok((dir, repo))
 }
 

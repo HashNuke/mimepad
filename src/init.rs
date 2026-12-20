@@ -93,7 +93,7 @@ pub fn run(config: &Path) -> Result<()> {
         Err(e) => return Err(e.error.into()),
     }
     println!(
-        "Edit {} to change settings. Run `mimepad password` before starting the server. If you used --config, pass the same path to both commands.",
+        "Edit {} to change settings. Run `mimepad adduser <username>` before starting the server. If you used --config, pass the same path to both commands.",
         path.display()
     );
     Ok(())

@@ -41,7 +41,33 @@ pub fn validate_folder(name: &str) -> Result<()> {
 }
 
 impl Repository {
+    // Older servers can write to a v11 database between two setup attempts.
+    pub(crate) fn seed_has_data(db: &Connection) -> Result<bool> {
+        Ok(db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM users WHERE id<>1)
+            OR EXISTS(SELECT 1 FROM workspaces WHERE personal_owner IS NOT 1)
+            OR EXISTS(SELECT 1 FROM folders)
+            OR EXISTS(SELECT 1 FROM notes)
+            OR EXISTS(SELECT 1 FROM drawings)
+            OR EXISTS(SELECT 1 FROM attachments)
+            OR EXISTS(SELECT 1 FROM trash)
+            OR EXISTS(SELECT 1 FROM oauth_grants)
+            OR EXISTS(SELECT 1 FROM browser_sessions)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    #[cfg(test)]
     pub async fn open(root: &Path, resource: &url::Url) -> Result<(Self, laravel::Application)> {
+        Self::open_configured(root, resource, false).await
+    }
+
+    pub async fn open_configured(
+        root: &Path,
+        resource: &url::Url,
+        reserve_legacy_identity: bool,
+    ) -> Result<(Self, laravel::Application)> {
         fs::create_dir_all(root)?;
         let root = root.canonicalize()?;
         let path = root.join("mimepad.sqlite3");
@@ -117,6 +143,22 @@ impl Repository {
             "invalid foreign keys"
         );
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Only a brand-new local database can offer the seed notebook for setup.
+        // An empty username is outside the set accepted by every sign-in and creation flow.
+        if reserve_legacy_identity
+            || (version != 0
+                && tx
+                    .prepare("SELECT 1 FROM users WHERE id=1 AND username=''")?
+                    .exists([])?
+                && Self::seed_has_data(&tx)?)
+        {
+            tx.execute("UPDATE users SET username='owner' WHERE id=1 AND username='' AND password_hash IS NULL", [])?;
+        } else if version == 0 {
+            tx.execute(
+                "UPDATE users SET username='' WHERE id=1 AND password_hash IS NULL",
+                [],
+            )?;
+        }
         if tx.execute("DELETE FROM pending_image_index", [])? != 0 {
             let mut query = tx.prepare(
                 "SELECT workspace_id,id,content FROM notes WHERE instr(content,'/api/')>0",
@@ -440,7 +482,7 @@ mod tests {
                 }
             );
             assert_eq!(db.query_row("SELECT count(*) FROM oauth_tokens WHERE grant_id=3 AND hash IN ('access-hash','refresh-hash')",[],|r|r.get::<_,i64>(0))?,2);
-            crate::password::save(&database, "alice", "test-hash", true)?;
+            crate::password::insert(&db, "alice", "test-hash")?;
             let alice = database.for_user(2)?;
             assert!(alice.folders("")?.is_empty());
             assert!(alice.read(42, 1, 1).is_err());
@@ -468,13 +510,13 @@ mod tests {
                     .read(42, 1, 1)?,
                 note
             );
-            crate::password::save(&database, "alice", "new", false)?;
+            crate::password::save(&database, "alice", "new")?;
             assert_eq!(
                 db.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
                     .get::<_, i64>(0))?,
                 2
             );
-            crate::password::save(&database, "owner", "new", false)?;
+            crate::password::save(&database, "owner", "new")?;
             assert_eq!(
                 db.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
                     .get::<_, i64>(0))?,

@@ -3,13 +3,15 @@ use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
 impl Repository {
-    pub(super) fn credentials(&self, name: &str) -> Result<Option<(i64, String)>> {
+    pub(super) fn credentials(&self, name: &str) -> Result<Option<(i64, String, bool)>> {
         Ok(self
             .connect()?
             .query_row(
-                "SELECT id,password_hash FROM users WHERE username=? AND password_hash IS NOT NULL",
+                "SELECT id,password_hash,username=?1 AS known FROM users
+                 WHERE password_hash IS NOT NULL AND (username=?1 OR id=1)
+                 ORDER BY known DESC,id LIMIT 1",
                 [name],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?)
     }

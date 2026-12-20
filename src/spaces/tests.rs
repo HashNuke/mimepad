@@ -9,7 +9,7 @@ async fn roles_links_and_personal_isolation() -> Result<()> {
         .await?
         .0;
     for name in ["alice", "bob"] {
-        crate::password::save(&repo, name, "test", true)?;
+        crate::password::insert(&repo.connect()?, name, "test")?;
     }
     let run = |actor, workspace, request| {
         Spaces(&repo, actor).apply(workspace, serde_json::from_value(request)?)
@@ -175,7 +175,7 @@ async fn invitation_expiry_races_and_concurrent_slug_claims() -> Result<()> {
     let repo = Repository::open(dir.path(), &url::Url::parse("https://notes.example/mcp")?)
         .await?
         .0;
-    crate::password::save(&repo, "alice", "test", true)?;
+    crate::password::insert(&repo.connect()?, "alice", "test")?;
     let owner = Spaces(&repo, 1);
     let id = owner.apply(
         1,

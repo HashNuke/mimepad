@@ -76,11 +76,10 @@ impl Sessions {
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            let user = repo.credentials(&name)?;
-            let Some((id, encoded)) = user.clone().or(repo.credentials("owner")?) else {
+            let Some((id, encoded, known)) = repo.credentials(&name)? else {
                 return Ok(None);
             };
-            if !password::matches(&encoded, &password) || user.is_none() {
+            if !password::matches(&encoded, &password) || !known {
                 return Ok(None);
             }
             let token = secret()?;

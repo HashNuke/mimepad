@@ -123,9 +123,19 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?
             .contains("Allow access")
     );
+    assert!(
+        !http
+            .get(request.clone())
+            .send()
+            .await?
+            .text()
+            .await?
+            .contains("value=\"owner\"")
+    );
     let approve = |decision, owner| {
         http.post(request.clone()).header("origin", &origin).form(&[
             ("decision", decision),
+            ("username", "owner"),
             ("owner_secret", owner),
             ("notes", "allow"),
         ])
@@ -420,7 +430,11 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         } else {
             400
         };
-        let mut fields = vec![("decision", "allow"), ("owner_secret", OWNER)];
+        let mut fields = vec![
+            ("decision", "allow"),
+            ("username", "owner"),
+            ("owner_secret", OWNER),
+        ];
         fields.extend(choices.into_iter().map(|name| (name, "allow")));
         let response = http
             .post(url)
@@ -467,17 +481,18 @@ async fn notebook_browser_sessions() -> Result<()> {
     let origin = format!("http://{addr}");
     let config = dir.path().join("config.toml");
     let data = dir.path().join("data");
-    use argon2::{Argon2, PasswordHasher, password_hash::SaltString};
-    let salt = SaltString::encode_b64(b"browser-test-salt").unwrap();
-    let hash = Argon2::default()
-        .hash_password(OWNER.as_bytes(), &salt)
-        .unwrap();
     fs::write(
         &config,
-        format!(
-            "listen='{addr}'\nrepository_path={data:?}\nbase_url='{origin}'\n[oauth]\nowner_password_hash='{hash}'\n"
-        ),
+        format!("listen='{addr}'\nrepository_path={data:?}\nbase_url='{origin}'\n"),
     )?;
+    let mut setup = Command::new(env!("CARGO_BIN_EXE_mimepad"))
+        .arg("--config")
+        .arg(&config)
+        .args(["adduser", "alex", "--password-stdin"])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    std::io::Write::write_all(&mut setup.stdin.take().unwrap(), OWNER.as_bytes())?;
+    assert!(setup.wait()?.success());
     drop(socket);
     let _server = start(&config)?;
     let client = Client::new();
@@ -539,7 +554,17 @@ async fn notebook_browser_sessions() -> Result<()> {
     assert_eq!(renderer.headers()["cache-control"], "no-cache");
     let session = format!("{origin}/api/session");
     let profile = || client.get(&session);
-    let credentials = json!({"username":"owner","password":OWNER});
+    assert_eq!(
+        client
+            .post(&session)
+            .header("Origin", &origin)
+            .json(&json!({"username":"owner","password":OWNER}))
+            .send()
+            .await?
+            .status(),
+        401
+    );
+    let credentials = json!({"username":"alex","password":OWNER});
     assert_eq!(profile().send().await?.status(), 401);
     assert_eq!(
         client
@@ -583,7 +608,7 @@ async fn notebook_browser_sessions() -> Result<()> {
     );
     assert_eq!(
         current().send().await?.json::<Value>().await?["username"],
-        "owner"
+        "alex"
     );
     assert_eq!(
         current()

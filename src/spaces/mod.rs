@@ -1,3 +1,4 @@
+pub(crate) use repository::valid_username;
 mod repository;
 #[cfg(test)]
 mod tests;

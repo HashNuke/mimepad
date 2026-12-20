@@ -33,43 +33,139 @@ pub fn matches(encoded: &str, password: &str) -> bool {
 use crate::notes::Repository;
 use rusqlite::{TransactionBehavior, params};
 
-pub fn prompt(repo: &Repository, name: &str, create: bool) -> Result<()> {
+fn read_password(name: &str, from_stdin: bool) -> Result<String> {
+    use std::io::{IsTerminal, Read};
+    let stdin = std::io::stdin();
+    let password = if from_stdin {
+        ensure!(
+            !stdin.is_terminal(),
+            "redirect a password file or pipe into --password-stdin"
+        );
+        let mut bytes = Vec::new();
+        stdin.lock().take(4099).read_to_end(&mut bytes)?;
+        if bytes.last() == Some(&b'\n') {
+            bytes.pop();
+            if bytes.last() == Some(&b'\r') {
+                bytes.pop();
+            }
+        }
+        let value = String::from_utf8(bytes).map_err(|_| anyhow!("expected a UTF-8 password"))?;
+        ensure!(!value.contains(['\n', '\r']), "expected one password line");
+        value
+    } else {
+        ensure!(
+            stdin.is_terminal(),
+            "a terminal is required for password prompts"
+        );
+        rpassword::prompt_password(format!("New password for {name}: "))?
+    };
     ensure!(
-        (1..=64).contains(&name.len())
-            && name
-                .bytes()
-                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c)),
-        "invalid username"
+        !password.is_empty() && password.len() <= 4096,
+        "enter a password of 1 to 4096 bytes"
     );
-    let password = rpassword::prompt_password(format!("New password for {name}: "))?;
-    ensure!(!password.is_empty(), "enter a password");
+    if !from_stdin {
+        ensure!(
+            password == rpassword::prompt_password("Confirm password: ")?,
+            "passwords differ, please retry"
+        );
+    }
+    hash(&password)
+}
+
+fn check_name(name: &str) -> Result<()> {
     ensure!(
-        password == rpassword::prompt_password("Confirm password: ")?,
-        "passwords differ"
+        crate::spaces::valid_username(name),
+        "use 1–64 letters (A–Z, a–z), digits, dots, underscores or hyphens"
     );
-    save(repo, name, &hash(&password)?, create)?;
-    eprintln!("Password saved for {name}. Restart after initial owner setup.");
     Ok(())
 }
 
-pub fn save(repo: &Repository, name: &str, encoded: &str, create: bool) -> Result<()> {
+fn preflight(db: &rusqlite::Connection, name: &str) -> Result<bool> {
+    let (first, configured): (bool, bool) = db.query_row(
+        "SELECT username='',password_hash IS NOT NULL FROM users WHERE id=1",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    ensure!(
+        !first || (!configured && !Repository::seed_has_data(db)?),
+        "notebook changed during setup, retry to recover it"
+    );
+    ensure!(
+        first || configured,
+        "recover the existing notebook with mimepad password owner before adding accounts"
+    );
+    ensure!(
+        !db.prepare("SELECT 1 FROM users WHERE username=?")?
+            .exists([name])?,
+        "username already exists, choose another or run mimepad password {name}"
+    );
+    Ok(first)
+}
+
+pub fn add(repo: &Repository, name: &str, from_stdin: bool) -> Result<()> {
+    use std::io::IsTerminal;
+    check_name(name)?;
+    let first = preflight(&repo.connect()?, name)?;
+    ensure!(
+        from_stdin || std::io::stdin().is_terminal(),
+        "use --password-stdin with a pipe or file for scripted setup"
+    );
+    let encoded = read_password(name, from_stdin)?;
     let mut db = repo.connect()?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    if create {
+    ensure!(
+        preflight(&tx, name)? == first,
+        "another setup completed, check the accounts before retrying"
+    );
+    if first {
         tx.execute(
-            "INSERT INTO users(username,password_hash) VALUES(?,?)",
+            "UPDATE users SET username=?,password_hash=? WHERE id=1 AND username='' AND password_hash IS NULL",
             params![name, encoded],
         )?;
     } else {
-        let id: i64 = tx
-            .query_row(
-                "UPDATE users SET password_hash=? WHERE username=? RETURNING id",
-                params![encoded, name],
-                |r| r.get(0),
-            )
-            .context("unknown user")?;
-        tx.execute("DELETE FROM oauth_grants WHERE user_id=?", [id])?;
+        insert(&tx, name, &encoded)?;
     }
+    tx.commit()?;
+    eprintln!("Created account {name} with a Personal workspace.");
+    if first {
+        eprintln!("Start or restart MimePad and sign in as {name}.");
+    }
+    Ok(())
+}
+
+pub(crate) fn insert(db: &rusqlite::Connection, name: &str, encoded: &str) -> Result<()> {
+    db.execute(
+        "INSERT INTO users(username,password_hash) VALUES(?,?)",
+        params![name, encoded],
+    )?;
+    Ok(())
+}
+
+pub fn reset(repo: &Repository, name: &str) -> Result<()> {
+    check_name(name)?;
+    ensure!(
+        repo.connect()?
+            .prepare("SELECT 1 FROM users WHERE username=?")?
+            .exists([name])?,
+        "unknown account, use mimepad adduser <username> for first setup"
+    );
+    let encoded = read_password(name, false)?;
+    save(repo, name, &encoded)?;
+    eprintln!("Password saved for {name}.");
+    Ok(())
+}
+
+pub fn save(repo: &Repository, name: &str, encoded: &str) -> Result<()> {
+    let mut db = repo.connect()?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let id: i64 = tx
+        .query_row(
+            "UPDATE users SET password_hash=? WHERE username=? RETURNING id",
+            params![encoded, name],
+            |r| r.get(0),
+        )
+        .context("unknown user")?;
+    tx.execute("DELETE FROM oauth_grants WHERE user_id=?", [id])?;
     tx.commit()?;
     Ok(())
 }
@@ -130,12 +226,15 @@ mod tests {
         let initial = "# network\n[oauth]\nresource='https://example.com/mcp'\n";
         let stale = format!("{initial}owner_password_hash='{old}'\n");
         fs::write(&config, &stale)?;
-        save(&repo, "owner", &old, false)?;
+
+        repo.connect()?
+            .execute("UPDATE users SET username='owner' WHERE id=1", [])?;
+        save(&repo, "owner", &old)?;
         import(&config, &repo, &old)?;
         assert_eq!(fs::read_to_string(&config)?, initial);
         fs::write(&config, &stale)?;
         let new = hash("different password")?;
-        save(&repo, "owner", &new, false)?;
+        save(&repo, "owner", &new)?;
         assert!(import(&config, &repo, &old).is_err());
         assert_eq!(fs::read_to_string(&config)?, stale);
         assert_eq!(
