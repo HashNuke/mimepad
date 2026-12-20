@@ -2,6 +2,64 @@ import { IntlProvider, useIntl } from "react-intl";
 import type { ReactNode } from "react";
 
 const en = {
+  "space.switch": "Switch workspace · {name}",
+  "space.search": "Search workspaces",
+  "space.create": "Create workspace",
+  "space.name": "Workspace name",
+  "space.personal": "Personal",
+  "space.admin": "Admin",
+  "space.editor": "Editor",
+  "space.viewer": "Viewer",
+  "space.none": "No matching workspaces",
+  "space.settings": "Workspace settings",
+  "space.address": "Workspace URL",
+  "space.help":
+    "Use letters a–z, numbers and single hyphens. Old links will still work.",
+  "space.invalid": "Choose a name other than Personal, up to 80 characters.",
+  "space.badSlug":
+    "Use 1–63 characters. Start and end with a letter or number.",
+  "space.taken": "This address is unavailable. Try another.",
+  "space.intro":
+    "You’ll be the first admin. Invite people from workspace settings.",
+  "space.private":
+    "Only you can access Personal. Create a shared workspace to invite others.",
+  "space.members": "Members",
+  "space.pending": "Pending invitations",
+  "space.invite": "Invite by username",
+  "space.send": "Send invitation",
+  "space.invited": "Invitation sent",
+  "space.role": "Role",
+  "space.user": "Username",
+  "space.you": "You",
+  "space.last": "Assign another admin before leaving or changing your role.",
+  "space.remove": "Remove",
+  "space.revoke": "Revoke",
+  "space.leave": "Leave workspace",
+  "space.leaveDetail":
+    "You’ll lose access to {name}. Your shared documents will stay there.",
+  "space.removeDetail":
+    "Remove {name} from this workspace? Shared documents will stay here.",
+  "space.inbox": "Invitations",
+  "space.inviter": "Invited by {name}",
+  "space.accept": "Accept",
+  "space.decline": "Decline",
+  "space.empty": "No pending invitations",
+  "space.busy": "Working…",
+  "space.loading": "Loading workspaces",
+  "space.failed": "Couldn’t complete that action. Try again.",
+  "space.failInvite":
+    "Couldn’t invite this account. Check the username and try again.",
+  "space.failSwitch": "Couldn’t open that workspace. Try again.",
+  "space.saveFirst": "Finish saving your draft before switching workspaces.",
+  "space.missing": "Page not found",
+  "space.home": "Back to notebook",
+  "space.viewerHint": "Read documents and manage your favorites.",
+  "space.editorHint": "Create, edit, move and restore documents.",
+  "space.adminHint": "Manage members, settings and all documents.",
+  "space.demoted":
+    "Your access changed to read-only. Download your unsaved draft before discarding it.",
+  "space.download": "Download draft",
+  "space.discard": "Discard draft",
   "shared.close": "Close",
   "menu.more": "Actions for {name}",
   "menu.open": "Open",
@@ -160,6 +218,66 @@ const en = {
 };
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
+  "space.switch": "Cambiar espacio · {name}",
+  "space.search": "Buscar espacios",
+  "space.create": "Crear espacio",
+  "space.name": "Nombre del espacio",
+  "space.personal": "Personal",
+  "space.admin": "Administrador",
+  "space.editor": "Editor",
+  "space.viewer": "Lector",
+  "space.none": "No hay espacios que coincidan",
+  "space.settings": "Ajustes del espacio",
+  "space.address": "URL del espacio",
+  "space.help":
+    "Usa letras a–z, números y guiones simples. Los enlaces anteriores seguirán funcionando.",
+  "space.invalid":
+    "Elige un nombre distinto de Personal de hasta 80 caracteres.",
+  "space.badSlug":
+    "Usa entre 1 y 63 caracteres. Empieza y termina con una letra o un número.",
+  "space.taken": "Esta dirección no está disponible. Prueba otra.",
+  "space.intro":
+    "Serás el primer administrador. Invita a otras personas desde los ajustes del espacio.",
+  "space.private":
+    "Solo tú puedes acceder a Personal. Crea un espacio compartido para invitar a otras personas.",
+  "space.members": "Miembros",
+  "space.pending": "Invitaciones pendientes",
+  "space.invite": "Invitar por nombre de usuario",
+  "space.send": "Enviar invitación",
+  "space.invited": "Invitación enviada",
+  "space.role": "Rol",
+  "space.user": "Nombre de usuario",
+  "space.you": "Tú",
+  "space.last": "Asigna otro administrador antes de salir o cambiar tu rol.",
+  "space.remove": "Quitar",
+  "space.revoke": "Revocar",
+  "space.leave": "Salir del espacio",
+  "space.leaveDetail":
+    "Perderás el acceso a {name}. Tus documentos compartidos permanecerán allí.",
+  "space.removeDetail":
+    "¿Quitar a {name} de este espacio? Los documentos compartidos permanecerán aquí.",
+  "space.inbox": "Invitaciones",
+  "space.inviter": "Invitación de {name}",
+  "space.accept": "Aceptar",
+  "space.decline": "Rechazar",
+  "space.empty": "No hay invitaciones pendientes",
+  "space.busy": "Procesando…",
+  "space.loading": "Cargando espacios",
+  "space.failed": "No se pudo completar la acción. Inténtalo de nuevo.",
+  "space.failInvite":
+    "No se pudo invitar a esta cuenta. Comprueba el nombre e inténtalo de nuevo.",
+  "space.failSwitch": "No se pudo abrir el espacio. Inténtalo de nuevo.",
+  "space.saveFirst":
+    "Termina de guardar tu borrador antes de cambiar de espacio.",
+  "space.missing": "Página no encontrada",
+  "space.home": "Volver al cuaderno",
+  "space.viewerHint": "Lee documentos y gestiona tus favoritos.",
+  "space.editorHint": "Crea, edita, mueve y restaura documentos.",
+  "space.adminHint": "Gestiona miembros, ajustes y todos los documentos.",
+  "space.demoted":
+    "Tu acceso cambió a solo lectura. Descarga el borrador antes de descartarlo.",
+  "space.download": "Descargar borrador",
+  "space.discard": "Descartar borrador",
   "shared.close": "Cerrar",
   "menu.more": "Acciones de {name}",
   "menu.open": "Abrir",

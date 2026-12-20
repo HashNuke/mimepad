@@ -1,3 +1,4 @@
+import { Spaces, type Scenario } from "./Spaces.fixture";
 import { EditorView } from "@codemirror/view";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within, userEvent } from "storybook/test";
@@ -461,5 +462,114 @@ export const FocusDocument: Story = {
       "data-pane",
       "page",
     );
+  },
+};
+
+function workspaceScenario(options: Scenario): Story {
+  return {
+    render: (_, ctx) => <Spaces theme={ctx.globals.theme} {...options} />,
+  };
+}
+export const Workspaces = workspaceScenario({});
+export const WorkspaceDropdown = workspaceScenario({ panel: "list" });
+export const CreateWorkspace = workspaceScenario({ panel: "create" });
+export const WorkspaceSettings = workspaceScenario({ panel: "settings" });
+export const Members = workspaceScenario({ panel: "members" });
+export const Invitations = workspaceScenario({ panel: "inbox" });
+export const LeaveWorkspace = workspaceScenario({
+  panel: "leave",
+  start: "studio",
+});
+export const ViewerWorkspace: Story = {
+  ...workspaceScenario({ start: "view" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.getByRole("button", { name: /^New$|^Nuevo$/ }),
+    ).toBeDisabled();
+    await expect(
+      c.queryByRole("button", { name: /^Trash|^Papelera/ }),
+    ).toBeNull();
+  },
+};
+export const SwitchWorkspace: Story = {
+  ...workspaceScenario({}),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Switch workspace|Cambiar espacio/ }),
+    );
+    const input = c.getByRole("searchbox", {
+      name: /Search workspaces|Buscar espacios/,
+    });
+    await userEvent.type(input, "studio");
+    await userEvent.keyboard("{ArrowDown}{Enter}");
+    await expect(
+      await c.findByRole("button", {
+        name: /Switch workspace.*Studio|Cambiar espacio.*Studio/,
+      }),
+    ).toBeVisible();
+  },
+};
+export const SwitchFailed: Story = {
+  ...workspaceScenario({ panel: "list", failure: "failSwitch" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getAllByRole("button", { name: /Studio/ })[0]);
+    await expect(await c.findByRole("alert")).toBeVisible();
+  },
+};
+export const UnsavedSwitch: Story = {
+  ...workspaceScenario({ panel: "list", initial: "failed" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getAllByRole("button", { name: /Studio/ })[0]);
+    await expect(
+      await c.findByText(/Finish saving|Termina de guardar/),
+    ).toBeVisible();
+  },
+};
+
+export const Demotion: Story = {
+  ...workspaceScenario({ panel: "members", initial: "failed" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.selectOptions(
+      c.getByRole("combobox", { name: /sam/ }),
+      "admin",
+    );
+    await c.findByText(/Saved|Guardado/);
+    await userEvent.selectOptions(
+      c.getByRole("combobox", { name: /mira/ }),
+      "viewer",
+    );
+    await expect(
+      await c.findByRole("button", {
+        name: /Download draft|Descargar borrador/,
+      }),
+    ).toBeVisible();
+    await expect(
+      c.queryByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+    ).toBeNull();
+  },
+};
+export const ConflictSwitch: Story = {
+  ...workspaceScenario({ panel: "list", initial: "conflict" }),
+  play: UnsavedSwitch.play,
+};
+export const RetrySwitch: Story = {
+  ...workspaceScenario({ panel: "list", failure: "failSwitch" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const studio = () => c.getAllByRole("button", { name: /Studio/ })[0];
+    await userEvent.click(studio());
+    await c.findByRole("alert");
+    await userEvent.click(studio());
+    await expect(
+      await c.findByRole("button", {
+        name: /Switch workspace.*Studio|Cambiar espacio.*Studio/,
+      }),
+    ).toBeVisible();
+    await expect(c.queryByText("Offline sync strategy")).toBeNull();
   },
 };

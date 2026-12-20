@@ -1,3 +1,4 @@
+import { DraftRecovery } from "./WorkspaceMenu";
 import { firstLineTitle } from "./noteTitle";
 import { useIntl } from "react-intl";
 import { useText } from "./i18n";
@@ -26,6 +27,20 @@ import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
 export type Demo = {
+  workspaceControl?: (state: SaveState) => React.ReactNode;
+  memory?: {
+    scenes?: Map<string, ReturnType<typeof diagram>>;
+    files?: Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>;
+    uploads?: Map<string, string>;
+    snapshot?: {
+      items: DocumentItem[];
+      drafts: Record<string, string>;
+      groups: string[];
+      trash: TrashEntry[];
+      colors: Map<string, FolderColor>;
+    };
+  };
+  canPurge?: boolean;
   settingsOpen?: boolean;
   compareOpen?: boolean;
   initial?: SaveState;
@@ -38,6 +53,9 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  workspaceControl,
+  memory,
+  canPurge,
   settingsOpen,
   compareOpen,
   initial = "saved",
@@ -57,45 +75,78 @@ export function Workspace({
       .resolvedOptions()
       .timeZone.replace(/^UTC$/, "Etc/UTC"),
   );
-  const [items, setItems] = useState(empty ? [] : docs);
-  const [trash, setTrash] = useState<TrashEntry[]>([]);
-  const [groups, setGroups] = useState(folders);
+  const saved = memory?.snapshot;
+  const [items, setItems] = useState(saved?.items ?? (empty ? [] : docs));
+  const [trash, setTrash] = useState<TrashEntry[]>(saved?.trash ?? []);
+  const [groups, setGroups] = useState(
+    saved?.groups ?? (empty && memory ? ([] as string[]) : folders),
+  );
   const [colors, setColors] = useState(
     () =>
+      saved?.colors ??
       new Map<string, FolderColor>(
         folders.map((name, i) => [name, folderColors[i % folderColors.length]]),
       ),
   );
   const [files] = useState(
-    () => new Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>(),
+    () =>
+      memory?.files ??
+      new Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>(),
   );
   const [scope, setScope] = useState<Scope>({ collection: "All documents" });
   const [search, find] = useState(query);
   const [load, setLoad] = useState(status);
   const [key, select] = useState(
-    empty || status === "loading" || status === "error"
+    !items.length || status === "loading" || status === "error"
       ? ""
-      : keyOf(docs[drawing ? 1 : 0]),
+      : keyOf(items[drawing ? 1 : 0] ?? items[0]),
   );
   const linkedDrawing = items.find((d) => keyOf(d) === "drawing-7");
   const item = items.find((d) => keyOf(d) === key);
   const [signedIn, login] = useState(true);
-  const [drafts, setDrafts] = useState<Record<string, string>>({
-    "note-7": markdown,
-  });
-  const [state, setState] = useState(initial);
+  const [drafts, setDrafts] = useState<Record<string, string>>(
+    saved?.drafts ?? {
+      "note-7": markdown,
+    },
+  );
+  useEffect(() => {
+    if (memory) memory.snapshot = { items, groups, drafts, trash, colors };
+  }, [memory, items, groups, drafts, trash, colors]);
+  const [draftState, setState] = useState(initial);
+  const state = initial === "readonly" ? "readonly" : draftState;
+  const checkpoint = useRef({ items, drafts });
+  const [recovery, recover] = useState<string>();
+  useEffect(() => {
+    if (state === "saved") checkpoint.current = { items, drafts };
+    if (
+      state === "readonly" &&
+      draftState !== "readonly" &&
+      draftState !== "saved"
+    ) {
+      recover(drafts[key] ?? "");
+      setItems(checkpoint.current.items);
+      setDrafts(checkpoint.current.drafts);
+      setState("readonly");
+    }
+  }, [state, draftState, items, drafts, key]);
   const [compare, showCompare] = useState(!!compareOpen);
   const [image, setImage] = useState("");
   const [insertOpen, setInsert] = useState(insert);
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const [scenes] = useState(
     () =>
+      memory?.scenes ??
       new Map<string, ReturnType<typeof diagram>>([
         ["drawing-7", diagram()],
         ["drawing-10", diagram(["Welcome", "Sign in", "Notebook"])],
       ]),
   );
-  const [uploads] = useState(() => new Map<string, string>());
+  const [uploads] = useState(
+    () => memory?.uploads ?? new Map<string, string>(),
+  );
+  useEffect(() => {
+    if (memory) Object.assign(memory, { uploads, scenes, files });
+  }, [memory, uploads, scenes, files]);
   useEffect(() => {
     let active = true;
     let url = "";
@@ -108,9 +159,9 @@ export function Workspace({
     return () => {
       active = false;
       URL.revokeObjectURL(url);
-      uploads.forEach((u) => URL.revokeObjectURL(u));
+      if (!memory) uploads.forEach((u) => URL.revokeObjectURL(u));
     };
-  }, [uploads]);
+  }, [uploads, memory]);
   useEffect(() => {
     if (state !== "editing" && state !== "saving") return;
     const id = setTimeout(
@@ -178,6 +229,10 @@ export function Workspace({
   return (
     <>
       <Library
+        workspaceControl={workspaceControl?.(
+          recovery !== undefined ? "failed" : state,
+        )}
+        canPurge={canPurge}
         onSettings={() => showSettings(true)}
         documents={items.map((d) => ({
           ...d,
@@ -360,7 +415,7 @@ export function Workspace({
           open(doc);
         }}
         tools={
-          item?.kind === "note" ? (
+          item?.kind === "note" || state === "readonly" ? (
             <SaveStatus state={state} />
           ) : (
             <DrawingTools state={state} onInsert={() => setInsert(true)} />
@@ -438,6 +493,20 @@ export function Workspace({
           />
         )}
       </Library>
+      {recovery !== undefined && (
+        <DraftRecovery
+          onDownload={() => {
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(
+              new Blob([recovery], { type: "text/markdown" }),
+            );
+            a.download = "draft.md";
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+          }}
+          onDiscard={() => recover(undefined)}
+        />
+      )}
       {settings && (
         <Settings
           theme={theme}
