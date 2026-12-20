@@ -26,7 +26,7 @@ Use **Settings → MCP → Connected clients** to inspect and revoke individual 
 
 ## Configuration
 
-[Setup instructions for 1.2.0](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
+[Legacy setup instructions for 1.2.0](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
 
 On Linux and macOS the default config is `~/.config/mimepad/config.toml`, or `$XDG_CONFIG_HOME/mimepad/config.toml` when `XDG_CONFIG_HOME` is absolute. For a custom location, pass the same `--config` path to all three commands:
 
@@ -49,7 +49,7 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 
 #### Workspaces and invitations
 
-Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. In 1.2.0, MCP clients use Personal. In 1.3.0, each connection can use the workspaces and folders you approve, subject to your current role.
+Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. In 1.2.0, MCP clients use Personal. In 1.4.0, each connection can use the workspaces and folders you approve, subject to your current role.
 
 Open **Workspace settings** to manage the workspace. Admins can change its name or URL independently. Personal has a fixed name. Changing a URL retires the old address, so share fresh links after a change. Copy an open document’s address from your browser. The recipient must already have access.
 
@@ -97,17 +97,17 @@ For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `
 
 ### Install a release
 
-Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.2.0 archives are `mimepad-v1.2.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.2.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.4.0 archives are `mimepad-v1.4.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.4.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
 
 In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
 
 ```sh
 # Linux x86-64
-archive=mimepad-v1.2.0-x86_64-unknown-linux-gnu.tar.gz
+archive=mimepad-v1.4.0-x86_64-unknown-linux-gnu.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c -
 
 # macOS Apple Silicon
-archive=mimepad-v1.2.0-aarch64-apple-darwin.tar.gz
+archive=mimepad-v1.4.0-aarch64-apple-darwin.tar.gz
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -153,7 +153,7 @@ Supply one nonempty UTF-8 password of at most 4096 bytes from a protected file o
 
 External introspection retains single-owner behavior. Manage revocation at the external provider. External access is limited to Personal. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
 
-#### MCP client changes in 1.3.0
+#### MCP client changes in 1.4.0
 
 Existing notebook connections stay limited to Personal and may have no recorded connection date. Revoke the old connection before reconnecting to choose other workspaces. Refresh your client’s tool list after upgrading. If you maintain scripts or saved calls, use `list_workspaces` without arguments to discover accessible workspaces. Pass the numeric `workspace_id` as the first argument to every other tool. Switching workspaces in the browser has no effect on a tool call.
 
@@ -191,4 +191,4 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 2. Add a dated section at the top of CHANGELOG.md, such as `## 1.1.0 - 2026-12-19`. Commit the notes and version bump, then push to main.
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
-GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0 and 1.2.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0 and 1.4.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.

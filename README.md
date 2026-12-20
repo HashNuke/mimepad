@@ -34,7 +34,7 @@ Keep it local. Ask me before exposing it to the internet with Caddy.
 
 ## Manual setup
 
-[1.2.0 setup instructions](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
+[Legacy setup instructions for 1.2.0](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
 
 [Install the release](docs/guide.md#install-a-release), then run these commands with your preferred username in place of `alex`.
 

@@ -73,7 +73,7 @@ jobs:
 
   crates:
     # The embedded notebook exceeds the registry's default archive limit.
-    if: github.ref != 'refs/tags/v1.0.0' && github.ref != 'refs/tags/v1.1.0' && github.ref != 'refs/tags/v1.2.0'
+    if: github.ref != 'refs/tags/v1.0.0' && github.ref != 'refs/tags/v1.1.0' && github.ref != 'refs/tags/v1.2.0' && github.ref != 'refs/tags/v1.4.0'
     needs: build
     runs-on: ubuntu-24.04
     steps:

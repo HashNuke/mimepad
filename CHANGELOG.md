@@ -1,9 +1,10 @@
 # Changelog
 
-## 1.3.0 - Unreleased
+## 1.4.0 - 2026-12-20
 
 - **Back up the database and configuration before upgrading.** Starting MimePad or running an account command migrates SQLite to version 12. Earlier binaries require the previous backup.
 - **Breaking MCP change.** Refresh the tool list. Call `list_workspaces` for discovery, then pass a numeric `workspace_id` to every other tool. Existing grants containing `notes` retain Personal access. Agent-only grants stop working. Host agent threads and their four tools have been removed.
+- **Breaking edit change.** Pass the Markdown body `revision` from `read_note` or `create_note` to `edit_note`. Stale patches are rejected even when the target lines still match. Reread the note and review your changes before retrying. Successful edits return the resulting revision.
 - Approve specific workspaces and folders or include future ones. Inspect and revoke connections under **Settings → MCP**.
 - Choose your first username with `mimepad adduser alex`. Password resets now require a username. Manage time zone and theme under **Settings → General**.
 - Edit fenced Markdown as code blocks, refresh the document list without duplicate placeholders and recover deleted documents for 31 days.
