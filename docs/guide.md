@@ -31,7 +31,7 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 
 #### Workspaces and invitations
 
-Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. MCP tools always use Personal.
+Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. In 1.2.0, MCP clients use Personal. In 1.3.0, each connection can use the workspaces and folders you approve, subject to your current role.
 
 Open **Workspace settings** to manage the workspace. Admins can change its name or URL independently. Personal has a fixed name. Changing a URL retires the old address, so share fresh links after a change. Copy an open document’s address from your browser. The recipient must already have access.
 
@@ -120,6 +120,12 @@ mimepad password alice
 The first command sets the owner password. The second creates a user with a private notebook. The third resets that user's password. Resetting a password revokes that user's existing grants. Start or restart the server after initial owner setup. Other users can sign in by replacing `owner` on the approval form and choosing **Notes**.
 
 External introspection retains single-owner behavior. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
+
+#### MCP client changes in 1.3.0
+
+Refresh your client’s tool list after upgrading. If you maintain scripts or saved calls, use `list_workspaces` without arguments to discover accessible workspaces. Pass the numeric `workspace_id` as the first argument to every other tool. Switching workspaces in the browser has no effect on a tool call.
+
+Remove calls to `create_thread`, `list_threads`, `read_thread`, and `send_to_thread`. These four tools are no longer available.
 
 ### Storage
 
