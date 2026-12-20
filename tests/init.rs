@@ -213,3 +213,42 @@ fn password_reset_requires_a_username() -> Result<()> {
     assert!(String::from_utf8_lossy(&result.stderr).contains("password <USERNAME>"));
     Ok(())
 }
+
+#[test]
+fn help_works_for_every_command_without_configuration() -> Result<()> {
+    let dir = tempfile::tempdir_in(Path::new(env!("CARGO_MANIFEST_DIR")).join("tmp"))?;
+    let help = |args: &[&str]| -> Result<String> {
+        let out = Command::new(env!("CARGO_BIN_EXE_mimepad"))
+            .env("HOME", dir.path())
+            .env("XDG_CONFIG_HOME", dir.path())
+            .args(args)
+            .output()?;
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let text = String::from_utf8(out.stdout)?;
+        assert!(
+            text.contains("Usage: mimepad") && text.contains("--config"),
+            "{args:?}: {text}"
+        );
+        Ok(text)
+    };
+    let root = help(&["--help"])?;
+    assert_eq!(root, help(&["help"])?);
+    help(&["-h"])?;
+    for name in ["init", "password", "adduser", "add-user", "help"] {
+        let text = help(&[name, "--help"])?;
+        assert_eq!(text, help(&["help", name])?);
+        help(&[name, "-h"])?;
+        if matches!(name, "password" | "adduser" | "add-user") {
+            assert!(text.contains("<USERNAME>"));
+        }
+        if matches!(name, "adduser" | "add-user") {
+            assert!(text.contains("--password-stdin"));
+        }
+    }
+    assert!(dir.path().read_dir()?.next().is_none());
+    Ok(())
+}

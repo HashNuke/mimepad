@@ -14,7 +14,7 @@ mod web;
 
 use anyhow::{Context, Result};
 use axum::{Extension, Router, middleware};
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 use rmcp::transport::streamable_http_server::{
     StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
 };
@@ -22,7 +22,11 @@ use serde::Deserialize;
 use std::{env, fs, net::SocketAddr, path::PathBuf, sync::Arc};
 
 #[derive(Parser)]
-#[command(version, about = "Serve a SQLite notes database over MCP")]
+#[command(
+    version,
+    disable_help_subcommand = true,
+    about = "Serve the MimePad web app and MCP server"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
@@ -36,14 +40,23 @@ enum Command {
     /// Create a starter configuration and walk through the basic settings.
     Init,
     /// Set a local user's password and revoke their existing grants.
-    Password { username: String },
+    Password {
+        /// Account whose password to reset.
+        username: String,
+    },
     /// Create a private notebook account and set its password.
     #[command(name = "adduser", visible_alias = "add-user")]
     AddUser {
+        /// New account name (1–64 ASCII letters, digits, dots, underscores or hyphens).
         username: String,
         /// Read one password from a pipe or file instead of prompting twice.
         #[arg(long)]
         password_stdin: bool,
+    },
+    /// Show help for MimePad or a specific command.
+    Help {
+        /// Command to describe.
+        command: Option<String>,
     },
 }
 
@@ -66,6 +79,18 @@ struct Config {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    if let Some(Command::Help { command }) = &cli.command {
+        let mut root = Cli::command();
+        root.build();
+        let topic = match command {
+            Some(name) => root
+                .find_subcommand_mut(name)
+                .with_context(|| format!("unknown command {name}, see mimepad --help"))?,
+            None => &mut root,
+        };
+        topic.print_help()?;
+        return Ok(());
+    }
     let home = || {
         env::var_os("HOME")
             .map(PathBuf::from)
@@ -123,7 +148,7 @@ async fn main() -> Result<()> {
                 password_stdin,
             } => password::add(&repo, &username, password_stdin),
             Command::Password { username } => password::reset(&repo, &username),
-            Command::Init => unreachable!(),
+            Command::Init | Command::Help { .. } => unreachable!(),
         };
     }
     let repo = Arc::new(repo);
