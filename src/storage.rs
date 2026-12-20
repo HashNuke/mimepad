@@ -4,7 +4,14 @@ use laravel::{
     config::database::{ConnectionConfig, SqliteOptions, SqliteSynchronous},
     db,
 };
-use std::{cell::RefCell, path::Path, sync::LazyLock};
+use std::{
+    cell::RefCell,
+    path::Path,
+    sync::{
+        Arc, LazyLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 
 macro_rules! bind {
     ($($value:expr),* $(,)?) => {
@@ -84,18 +91,35 @@ fn run<T>(future: impl Future<Output = laravel::Result<T>>) -> Result<T> {
     ))?)
 }
 
+// Model queries resolve their connection by name in the current application.
+// Register one per operation so temporary folder views never cross requests.
+struct Registration {
+    app: laravel::Application,
+    manager: laravel::container::Inject<db::DatabaseManager>,
+    name: String,
+}
+impl Drop for Registration {
+    fn drop(&mut self) {
+        self.manager.remove_connection(&self.name);
+    }
+}
+
 pub struct Session {
+    registration: Option<Arc<Registration>>,
     db: db::Connection,
     tx: RefCell<Option<db::Transaction<'static>>>,
 }
 impl Session {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::connect(path.as_ref(), false)
+        Self::connect(path.as_ref(), false, None)
     }
     pub fn inspect(path: &Path) -> Result<Self> {
-        Self::connect(path, true)
+        Self::connect(path, true, None)
     }
-    fn connect(path: &Path, read_only: bool) -> Result<Self> {
+    pub fn registered(path: &Path, app: &laravel::Application) -> Result<Self> {
+        Self::connect(path, false, Some(app))
+    }
+    fn connect(path: &Path, read_only: bool, app: Option<&laravel::Application>) -> Result<Self> {
         if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
             return Err(Error::Database);
         }
@@ -107,18 +131,52 @@ impl Session {
         config.max_connections = 1;
         config.idle_timeout = None;
         config.max_lifetime = None;
-        let manager = db::DatabaseManager::new(&Default::default(), ".");
-        let db = manager.connect(config)?;
+        let (db, registration) = if let Some(app) = app {
+            static NEXT: AtomicU64 = AtomicU64::new(1);
+            let name = format!("notebook_{}", NEXT.fetch_add(1, Ordering::Relaxed));
+            let manager = run(async { Ok(app.resolve::<db::DatabaseManager>().await) })?;
+            manager.add_connection(&name, config);
+            let registration = Arc::new(Registration {
+                app: app.clone(),
+                manager,
+                name,
+            });
+            (
+                registration.manager.connection(&registration.name)?,
+                Some(registration),
+            )
+        } else {
+            // Bootstrap and independent fixtures predate the application.
+            (
+                db::DatabaseManager::new(&Default::default(), ".").connect(config)?,
+                None,
+            )
+        };
         #[cfg(test)]
         db.listen(|_| QUERIES.set(QUERIES.get() + 1));
         Ok(Self {
+            registration,
             db,
             tx: RefCell::new(None),
         })
     }
+    pub fn orm<T>(&self, future: impl Future<Output = laravel::Result<T>>) -> Result<T> {
+        let reg = self.registration.as_ref().ok_or(Error::Database)?;
+        let mut tx = self.tx.borrow_mut();
+        run(reg.app.scope(async || {
+            db::using_connection(&reg.name, async {
+                match tx.as_mut() {
+                    Some(tx) => tx.scope(async |_| future.await).await,
+                    None => future.await,
+                }
+            })
+            .await
+        }))
+    }
     pub fn transaction(&self) -> Result<Self> {
         let tx = run(self.db.begin())?;
         Ok(Self {
+            registration: self.registration.clone(),
             db: self.db.clone(),
             tx: RefCell::new(Some(tx)),
         })

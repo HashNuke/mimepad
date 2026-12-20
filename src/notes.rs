@@ -215,7 +215,7 @@ impl Repository {
     }
 
     pub fn connect(&self) -> Result<Session> {
-        Ok(Session::open(&self.path)?)
+        Ok(Session::registered(&self.path, &self.application)?)
     }
 }
 

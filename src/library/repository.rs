@@ -7,13 +7,19 @@ use serde_json::{Value, json};
 
 #[laravel::model::model(table = "notes")]
 pub(super) struct Note {
+    pub workspace_id: i64,
+    pub auto_title: bool,
+    pub trash_id: Option<i64>,
     pub id: i64,
     pub folder: String,
     pub title: String,
     pub content: String,
+    #[default]
     pub revision: i64,
+    #[default]
     #[column("created_at")]
     pub created_ms: i64,
+    #[default]
     #[column("updated_at")]
     pub updated_ms: i64,
 }
@@ -82,7 +88,18 @@ impl Store<'_> {
         Ok(self.tx.all("SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",bind![prefix,self.workspace])?)
     }
     pub fn note(&self, id: i64) -> Result<Note> {
-        self.tx.optional("SELECT id,folder,content,title,created_at,updated_at,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![id,self.workspace])?
+        self.tx
+            .orm(async {
+                Note::query()
+                    .filter(
+                        Note::workspace_id.eq(self.workspace)
+                            & Note::id.eq(id)
+                            & Note::trash_id.is_null()
+                            & Note::folder.is_in(self.visible_folders()),
+                    )
+                    .first()
+                    .await
+            })?
             .ok_or_else(|| anyhow::anyhow!("note does not exist"))
     }
     pub fn rename_folder(&self, old: &str, new: &str) -> Result<()> {
@@ -119,7 +136,22 @@ impl Store<'_> {
         auto: bool,
         content: &str,
     ) -> Result<(i64, i64)> {
-        Ok(self.tx.one("INSERT INTO notes(workspace_id,folder,title,auto_title,content) VALUES(?,?,?,?,?) RETURNING id,revision",bind![self.workspace,folder,title,auto,content])?)
+        let note = self.tx.orm(async {
+            Note::create()
+                .workspace_id(self.workspace)
+                .folder(folder)
+                .title(title)
+                .auto_title(auto)
+                .content(content)
+                .await
+        })?;
+        Ok((note.id, note.revision))
+    }
+    fn visible_folders(&self) -> laravel::db::Builder {
+        use laravel::db::{col, table};
+        table("visible_folders")
+            .select(["name"])
+            .filter(col("workspace_id").eq(self.workspace))
     }
     pub fn insert_drawing(&self, folder: &str, title: &str) -> Result<i64> {
         Ok(self.tx.one(r#"INSERT INTO drawings(workspace_id,folder,title,scene) VALUES(?,?,?,'{"elements":[]}') RETURNING id"#,bind![self.workspace,folder,title])?)

@@ -847,3 +847,71 @@ async fn linked_documents_load_in_batches() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn model_queries_share_temporary_scope_and_rollback() -> Result<()> {
+    #[laravel::model::model(table = "visible_folders")]
+    struct VisibleFolder {
+        #[key]
+        pub identity: String,
+        pub name: String,
+        pub workspace_id: i64,
+    }
+    let (_dir, repo) = fixture().await?;
+    let notebook = repo.for_user(1)?;
+    let manager = repo
+        .application
+        .resolve::<laravel::db::DatabaseManager>()
+        .await;
+    let original = manager.connection_names();
+    let tx = notebook.connect()?.write()?;
+    notebook.authorize(&tx, Permission::Edit)?;
+    tx.execute(
+        "INSERT INTO folders(workspace_id,name) VALUES(1,'pending')",
+        [],
+    )?;
+    let (rows, count) = crate::storage::count_queries(|| {
+        tx.orm(async {
+            VisibleFolder::query()
+                .filter(VisibleFolder::workspace_id.eq(1_i64))
+                .get()
+                .await
+        })
+    });
+    let rows = rows?;
+    assert_eq!(count, 1);
+    tx.orm(async {
+        laravel::db::table("folders")
+            .insert(
+                laravel::db::Values::new()
+                    .set("workspace_id", 1_i64)
+                    .set("name", "builder"),
+            )
+            .await
+    })?;
+    tx.orm(async {
+        repository::Note::create()
+            .workspace_id(1_i64)
+            .folder("pending")
+            .auto_title(false)
+            .title("transaction")
+            .content("body")
+            .await
+    })?;
+    assert!(rows.iter().any(|row| row.name == "pending"));
+    let other = notebook.connect()?;
+    assert!(!other.exists(
+        "SELECT 1 FROM sqlite_temp_schema WHERE name='visible_folders'",
+        []
+    )?);
+    assert!(!other.exists("SELECT 1 FROM folders WHERE name='pending'", [])?);
+    drop(tx);
+    assert!(!other.exists(
+        "SELECT 1 FROM folders WHERE name IN ('pending','builder')",
+        []
+    )?);
+    assert!(!other.exists("SELECT 1 FROM notes WHERE title='transaction'", [])?);
+    drop(other);
+    assert_eq!(manager.connection_names(), original);
+    Ok(())
+}
