@@ -30,6 +30,8 @@ export type Demo = {
   workspaceControl?: (state: SaveState) => {
     control: React.ReactNode;
     page: React.ReactNode;
+    dialog: React.ReactNode;
+    inbox: { label: string; count: number; open: () => void };
   };
   memory?: {
     scenes?: Map<string, ReturnType<typeof diagram>>;
@@ -233,9 +235,11 @@ export function Workspace({
   return (
     <>
       {spaces?.page}
+      {spaces?.dialog}
       <div hidden={!!spaces?.page}>
         <Library
           workspaceControl={spaces?.control}
+          inbox={spaces?.inbox}
           canPurge={canPurge}
           onSettings={() => showSettings(true)}
           documents={items.map((d) => ({

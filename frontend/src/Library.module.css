@@ -119,11 +119,13 @@
   color: var(--sub);
 }
 .account {
+  margin-top: auto;
   flex: none;
   padding: 13px 0;
   border-top: 1px solid var(--line);
 }
 .avatar {
+  position: relative;
   width: 29px;
   height: 29px;
   border-radius: 50%;
@@ -155,10 +157,7 @@
   right: 0;
   left: auto;
 }
-.account .popup {
-  top: auto;
-  bottom: 100%;
-}
+
 :global(.mp) .popup button {
   text-align: left;
   width: 100%;
@@ -462,4 +461,48 @@
 .portal {
   position: absolute;
   inset: 0 auto auto 0;
+}
+
+.trash + .account {
+  margin-top: 0;
+}
+.dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  background: var(--solid);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--rail);
+}
+.count {
+  margin-left: auto;
+  background: var(--solid);
+  color: white;
+  min-width: 19px;
+  border-radius: 12px;
+  padding: 1px 5px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+.account .popup {
+  top: auto;
+  bottom: 100%;
+  width: max-content;
+  min-width: 100%;
+  max-width: calc(100vw - 28px);
+}
+
+:global(.mp) .account > button[aria-expanded="true"] {
+  background: var(--hover);
+  outline: none;
+}
+:global(.mp)
+  .account
+  > button[aria-expanded="true"]:focus-visible
+  :global(.truncate) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

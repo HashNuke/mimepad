@@ -16,7 +16,11 @@ export const Search: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.type(c.getByRole("searchbox"), "studio");
-    await expect(c.getAllByRole("button", { name: /Studio/ })).toHaveLength(2);
+    await expect(c.getAllByRole("button", { name: "Studio" })).toHaveLength(2);
+    await userEvent.type(c.getByRole("searchbox"), "-london");
+    await expect(c.getByRole("button", { name: "Studio" })).toHaveTextContent(
+      /^Studio$/,
+    );
   },
 };
 export const NoMatches: Story = {
@@ -128,9 +132,9 @@ export const Respond: Story = {
   args: { panel: "inbox" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(
-      c.getAllByRole("button", { name: /Accept|Aceptar/ })[0],
-    );
+    const accept = c.getAllByRole("button", { name: /Accept|Aceptar/ })[0];
+    await expect(getComputedStyle(accept).borderRadius).toBe("50%");
+    await userEvent.click(accept);
     await waitFor(() => expect(c.queryByText("Field notes")).toBeNull());
     await userEvent.click(c.getByRole("button", { name: /Decline|Rechazar/ }));
     await expect(

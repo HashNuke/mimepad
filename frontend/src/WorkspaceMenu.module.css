@@ -19,9 +19,7 @@
   margin-left: auto;
   color: var(--sub);
 }
-.badge,
-.dot,
-.count {
+.badge {
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -30,18 +28,6 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-}
-.dot,
-.count {
-  font-size: 11px;
-  width: 18px;
-  height: 18px;
-  background: var(--solid);
-  color: white;
-  border-radius: 50%;
-}
-.count {
-  margin-left: auto;
 }
 :global(.mp) dialog.dropdown {
   margin: 0;
@@ -95,8 +81,8 @@
   gap: 10px;
 }
 :global(.mp) .results button {
-  padding: 8px 10px;
-  min-height: 54px;
+  padding: 6px 10px;
+  min-height: 42px;
 }
 .caption,
 .line strong {
@@ -117,9 +103,6 @@
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
-.root .caption small {
-  font-size: 12px;
-}
 .dropdown p,
 .dropdown [role="status"] {
   margin: 8px 12px;
@@ -134,22 +117,6 @@
 :global(.mp) .body form {
   margin: 0;
   gap: 10px;
-}
-.line {
-  flex-wrap: wrap;
-  font-size: 13px;
-  gap: 6px;
-}
-.line strong,
-.line .caption {
-  flex-basis: 80px;
-}
-:global(.mp) .line button {
-  padding: 0 8px;
-  font-size: 13px;
-}
-.line button:global(.primary) {
-  flex: auto;
 }
 .root [role="alert"] {
   color: var(--warning);
@@ -227,6 +194,36 @@ nav .root {
   box-shadow: 0 1px var(--sub);
 }
 :global(.mp) .results button[data-option],
-.results .caption strong {
+.results .caption {
   font-weight: 500;
+}
+
+.inbox {
+  margin-top: 14px;
+}
+.line {
+  gap: 10px;
+  padding-block: 14px;
+}
+.line + .line {
+  border-top: 1px solid var(--line);
+}
+.line small {
+  font-size: 13px;
+  color: var(--sub);
+}
+.inbox [role="alert"] {
+  color: var(--warning);
+}
+:global(.mp) .inbox .line button:global(.icon) {
+  height: 40px;
+  width: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  color: var(--body);
+}
+:global(.mp) .inbox .line button:global(.primary) {
+  border-color: transparent;
+  color: white;
 }

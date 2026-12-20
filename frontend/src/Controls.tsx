@@ -2,7 +2,7 @@ import styles from "./Controls.module.css";
 import { useText } from "./i18n";
 import {
   createContext,
-  useEffect,
+  useLayoutEffect,
   useRef,
   type PropsWithChildren,
   type ComponentProps,
@@ -63,7 +63,7 @@ export function Modal({
 }: PropsWithChildren<{ title: string; onClose: () => void }>) {
   const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = ref.current!;
     const focusTarget =
       el.querySelector("[data-initial-focus]") ?? el.querySelector("h2");

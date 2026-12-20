@@ -18,6 +18,7 @@ import {
   ChevronsUpDown,
   ArrowDownWideNarrow,
   LogOut,
+  Mail,
   Settings,
   ChevronRight,
   Maximize2,
@@ -80,12 +81,14 @@ export function Library({
   children,
   tools,
   workspaceControl,
+  inbox,
   canPurge = true,
   startPane = "page",
 }: LibraryProps & {
   children: ReactNode;
   tools?: ReactNode;
   workspaceControl?: ReactNode;
+  inbox?: { label: string; count: number; open: () => void };
   canPurge?: boolean;
   startPane?: "page" | "list" | "nav";
 }) {
@@ -108,6 +111,7 @@ export function Library({
   const [name, rename] = useState("");
   const [folder, choose] = useState("");
   const input = useRef<HTMLInputElement>(null);
+  const accountButton = useRef<HTMLButtonElement>(null);
   const title = "folder" in scope ? scope.folder : scope.collection;
   function open(kind: NonNullable<typeof create>, destination?: string) {
     setMenu(undefined);
@@ -291,6 +295,20 @@ export function Library({
           </button>
         )}
         <div className={styles.pop + " " + styles.account}>
+          <button
+            ref={accountButton}
+            aria-expanded={menu === "account"}
+            onClick={() => toggle("account")}
+          >
+            <span className={styles.avatar}>
+              {username[0].toUpperCase()}
+              {inbox && inbox.count > 0 && (
+                <span aria-hidden className={styles.dot} />
+              )}
+            </span>
+            <span className="truncate">{username}</span>
+            <ChevronsUpDown />
+          </button>
           {menu === "account" && (
             <div className={styles.popup}>
               <button
@@ -302,20 +320,28 @@ export function Library({
                 <Settings />
                 {t("account.settings")}
               </button>
+              {inbox && (
+                <button
+                  aria-haspopup="dialog"
+                  onClick={() => {
+                    setMenu(undefined);
+                    accountButton.current?.focus();
+                    inbox.open();
+                  }}
+                >
+                  <Mail />
+                  {inbox.label}
+                  {inbox.count > 0 && (
+                    <span className={styles.count}>{inbox.count}</span>
+                  )}
+                </button>
+              )}
               <button onClick={onSignOut}>
                 <LogOut />
                 {t("account.signOut")}
               </button>
             </div>
           )}
-          <button
-            aria-expanded={menu === "account"}
-            onClick={() => toggle("account")}
-          >
-            <span className={styles.avatar}>{username[0].toUpperCase()}</span>
-            <span className="truncate">{username}</span>
-            <ChevronsUpDown />
-          </button>
         </div>
       </nav>
       <section className={styles.index} aria-label={t("library.docs")}>

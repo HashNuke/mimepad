@@ -151,10 +151,13 @@ export const NewNote: Story = {
 
 export const Settings: Story = { args: { settingsOpen: true, pane: "nav" } };
 export const AccountMenu: Story = {
-  args: { pane: "nav" },
+  ...workspaceScenario({}),
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(canvas.getByRole("button", { name: /Mira Patel/ }));
+    await expect(
+      canvas.getByRole("button", { name: /Invitations|Invitaciones/ }),
+    ).toHaveTextContent("2");
     await expect(
       canvas.getByRole("button", { name: /Settings|Ajustes/ }),
     ).toBeVisible();
@@ -479,7 +482,13 @@ export const WorkspaceDropdown: Story = {
       name: /Search workspaces|Buscar espacios/,
     });
     await userEvent.click(search);
+    await expect(
+      c.queryByRole("button", { name: /Invitations|Invitaciones/ }),
+    ).toBeNull();
     await expect(getComputedStyle(search).outlineStyle).toBe("none");
+    await expect(
+      c.getByRole("button", { name: "Northstar" }),
+    ).toHaveTextContent(/^Northstar$/);
     await expect(
       getComputedStyle(c.getByText("Northstar", { selector: "strong" }))
         .fontWeight,
@@ -492,7 +501,26 @@ export const WorkspaceDropdown: Story = {
 export const CreateWorkspace = workspaceScenario({ panel: "create" });
 export const WorkspaceSettings = workspaceScenario({ panel: "settings" });
 export const Members = workspaceScenario({ panel: "members" });
-export const Invitations = workspaceScenario({ panel: "inbox" });
+export const Invitations: Story = {
+  ...workspaceScenario({}),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /Mira Patel/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /Invitations|Invitaciones/ }),
+    );
+    const dialog = within(c.getByRole("dialog"));
+    const accept = dialog.getAllByRole("button", { name: /Accept|Aceptar/ })[0];
+    const decline = dialog.getAllByRole("button", {
+      name: /Decline|Rechazar/,
+    })[0];
+    for (const button of [accept, decline]) {
+      await expect(getComputedStyle(button).borderRadius).toBe("50%");
+      await expect(button).toHaveAttribute("title");
+      await expect(button.querySelector("svg")).toBeTruthy();
+    }
+  },
+};
 export const LeaveWorkspace = workspaceScenario({
   panel: "leave",
   start: "studio",

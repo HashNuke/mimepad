@@ -4,14 +4,14 @@ import {
   Building2,
   Check,
   ChevronsUpDown,
-  Mail,
+  X,
   Plus,
   Search,
   Settings2,
   UserRound,
   Download,
 } from "lucide-react";
-import { Brand, Modal, Skeleton } from "./Controls";
+import { Brand, IconButton, Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import s from "./WorkspaceMenu.module.css";
 
@@ -30,7 +30,7 @@ export type Member = {
   protected?: boolean;
 };
 export type Invitation = { id: string; name: string; from: string; role: Role };
-export type Panel = "list" | "create" | "inbox";
+export type Panel = "list" | "create";
 export type Request =
   | {
       kind: "switch" | "create" | "accept" | "decline" | "remove" | "revoke";
@@ -44,7 +44,6 @@ export type Failure =
 export type MenuProps = {
   current: Space;
   spaces: Space[];
-  invitations: Invitation[];
   onSettings: () => void;
   initialPanel?: Panel;
   loading?: boolean;
@@ -60,7 +59,6 @@ function Badge({ space }: { space: Space }) {
 export function WorkspaceMenu({
   current,
   spaces,
-  invitations,
   onSettings,
   initialPanel,
   loading,
@@ -71,7 +69,6 @@ export function WorkspaceMenu({
   const [query, filter] = useState("");
   const [name, rename] = useState("");
   const [error, fail] = useState<Failure | "invalid">();
-  const [notice, notify] = useState<"invited" | "saved">();
   const [busy, wait] = useState(false);
   const task = useRef<AbortController | null>(null);
   const popup = useRef<HTMLDialogElement>(null);
@@ -86,7 +83,6 @@ export function WorkspaceMenu({
     task.current = null;
     wait(false);
     fail(undefined);
-    notify(undefined);
     filter("");
     rename("");
     setPanel(next);
@@ -111,7 +107,6 @@ export function WorkspaceMenu({
     task.current = controller;
     wait(true);
     fail(undefined);
-    notify(undefined);
     try {
       const result = await onRequest(action, controller.signal);
       if (controller.signal.aborted) return;
@@ -119,14 +114,7 @@ export function WorkspaceMenu({
         fail(result);
         return;
       }
-      switch (action.kind) {
-        case "switch":
-        case "create":
-          show();
-          break;
-        default:
-          notify("saved");
-      }
+      show();
     } catch {
       if (!controller.signal.aborted) fail("failed");
     } finally {
@@ -140,13 +128,8 @@ export function WorkspaceMenu({
     <p role="alert">{t(`space.${error}`)}</p>
   ) : busy ? (
     <span role="status">{t("space.busy")}</span>
-  ) : notice ? (
-    <span role="status">
-      {t(notice === "saved" ? "shared.saved" : "space.invited")}
-    </span>
   ) : null;
   const back = () => show();
-  const activeTitle = panel === "inbox" ? "inbox" : "create";
   return (
     <div className={s.root}>
       <button
@@ -159,9 +142,6 @@ export function WorkspaceMenu({
       >
         <Badge space={current} />
         <span className="truncate">{display(current)}</span>
-        {invitations.length > 0 && (
-          <span className={s.dot}>{invitations.length}</span>
-        )}
         <ChevronsUpDown />
       </button>
       {panel === "list" && (
@@ -238,12 +218,7 @@ export function WorkspaceMenu({
                     }
                   >
                     <Badge space={w} />
-                    <span className={s.caption}>
-                      <strong>{display(w)}</strong>
-                      <small>
-                        {t(`space.${w.role}`)} · /{w.slug}
-                      </small>
-                    </span>
+                    <strong className={s.caption}>{display(w)}</strong>
                     {w.id === current.id && <Check />}
                   </button>
                 ))
@@ -265,83 +240,45 @@ export function WorkspaceMenu({
                 <Settings2 />
                 {t("space.settings")}
               </button>
-              <button disabled={busy} onClick={() => show("inbox")}>
-                <Mail />
-                {t("space.inbox")}
-                {invitations.length > 0 && (
-                  <span className={s.count}>{invitations.length}</span>
-                )}
-              </button>
             </div>
           </div>
         </dialog>
       )}
-      {panel && panel !== "list" && (
-        <Modal title={t(`space.${activeTitle}`)} onClose={back}>
+      {panel === "create" && (
+        <Modal title={t("space.create")} onClose={back}>
           <div className={s.body} aria-busy={busy}>
-            {panel === "create" && (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const value = name.trim();
-                  if (
-                    !value ||
-                    caseFold(value) === "personal" ||
-                    Array.from(value).length > 80
-                  ) {
-                    fail("invalid");
-                    return;
-                  }
-                  void send({ kind: "create", value });
-                }}
-              >
-                <label>
-                  {t("space.name")}
-                  <input
-                    data-initial-focus
-                    value={name}
-                    disabled={busy}
-                    onChange={(e) => {
-                      rename(e.target.value);
-                      fail(undefined);
-                    }}
-                  />
-                </label>
-                <small>{t("space.intro")}</small>
-                <button className="primary" disabled={busy}>
-                  {t("space.create")}
-                </button>
-              </form>
-            )}
-            {panel === "inbox" &&
-              (!invitations.length ? (
-                <p>{t("space.empty")}</p>
-              ) : (
-                invitations.map((i) => (
-                  <div key={i.id} className={s.line}>
-                    <span className={s.caption}>
-                      <strong>{i.name}</strong>
-                      <small>
-                        {t("space.inviter", { name: i.from })} ·{" "}
-                        {t(`space.${i.role}`)}
-                      </small>
-                    </span>
-                    <button
-                      disabled={busy}
-                      onClick={() => send({ kind: "decline", value: i.id })}
-                    >
-                      {t("space.decline")}
-                    </button>
-                    <button
-                      className="primary"
-                      disabled={busy}
-                      onClick={() => send({ kind: "accept", value: i.id })}
-                    >
-                      {t("space.accept")}
-                    </button>
-                  </div>
-                ))
-              ))}
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const value = name.trim();
+                if (
+                  !value ||
+                  caseFold(value) === "personal" ||
+                  Array.from(value).length > 80
+                ) {
+                  fail("invalid");
+                  return;
+                }
+                void send({ kind: "create", value });
+              }}
+            >
+              <label>
+                {t("space.name")}
+                <input
+                  data-initial-focus
+                  value={name}
+                  disabled={busy}
+                  onChange={(e) => {
+                    rename(e.target.value);
+                    fail(undefined);
+                  }}
+                />
+              </label>
+              <small>{t("space.intro")}</small>
+              <button className="primary" disabled={busy}>
+                {t("space.create")}
+              </button>
+            </form>
             {status}
           </div>
         </Modal>
@@ -379,5 +316,71 @@ export function DraftRecovery({
       </button>
       <button onClick={onDiscard}>{t("space.discard")}</button>
     </section>
+  );
+}
+
+export function InvitationInbox({
+  invitations,
+  onRequest,
+  onClose,
+}: {
+  invitations: Invitation[];
+  onRequest: MenuProps["onRequest"];
+  onClose: () => void;
+}) {
+  const t = useText();
+  const task = useRef<AbortController | null>(null);
+  const [busy, wait] = useState(false);
+  const [error, fail] = useState<Failure>();
+  useEffect(() => () => task.current?.abort(), []);
+  async function respond(kind: "accept" | "decline", value: string) {
+    if (task.current) return;
+    const controller = new AbortController();
+    task.current = controller;
+    wait(true);
+    fail(undefined);
+    try {
+      const result = await onRequest({ kind, value }, controller.signal);
+      if (result && !controller.signal.aborted) fail(result);
+    } catch {
+      if (!controller.signal.aborted) fail("failed");
+    } finally {
+      task.current = null;
+      if (!controller.signal.aborted) wait(false);
+    }
+  }
+  return (
+    <Modal title={t("space.inbox")} onClose={onClose}>
+      <div className={s.inbox} aria-busy={busy}>
+        {!invitations.length && <p role="status">{t("space.empty")}</p>}
+        {invitations.map((i) => (
+          <div key={i.id} className={s.line} role="group" aria-label={i.name}>
+            <span className={s.caption}>
+              <strong>{i.name}</strong>
+              <small>
+                {t("space.inviter", { name: i.from })} · {t(`space.${i.role}`)}
+              </small>
+            </span>
+            <IconButton
+              label={t("space.decline")}
+              disabled={busy}
+              onClick={() => respond("decline", i.id)}
+            >
+              <X />
+            </IconButton>
+            <IconButton
+              className="icon primary"
+              label={t("space.accept")}
+              disabled={busy}
+              onClick={() => respond("accept", i.id)}
+            >
+              <Check />
+            </IconButton>
+          </div>
+        ))}
+        {busy && <span role="status">{t("space.busy")}</span>}
+        {error && <p role="alert">{t(`space.${error}`)}</p>}
+      </div>
+    </Modal>
   );
 }

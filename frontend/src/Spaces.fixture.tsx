@@ -1,15 +1,17 @@
+import { useText } from "./i18n";
 import { WorkspaceSettings, type Section } from "./WorkspaceSettings";
 import { docs } from "./fixtures";
 import { useEffect, useState } from "react";
 import { Workspace, type Demo } from "./Workspace.fixture";
 import {
   WorkspaceMenu,
+  InvitationInbox,
+  type Invitation,
   type Space,
   type Panel,
   type Failure,
   type Member,
   type Request,
-  type MenuProps,
 } from "./WorkspaceMenu";
 import type { SaveState } from "./types";
 
@@ -42,13 +44,13 @@ const initialMembers: Member[] = [
   { username: "sam", role: "editor" },
   { username: "lin", role: "viewer" },
 ];
-const inbox: MenuProps["invitations"] = [
+const inbox: Invitation[] = [
   { id: "field", name: "Field notes", from: "nora", role: "editor" },
   { id: "archive", name: "Archive", from: "lucas", role: "viewer" },
 ];
 export type Scenario = {
   start?: string;
-  panel?: Panel | Section;
+  panel?: Panel | Section | "inbox";
   failure?: Failure;
   loading?: boolean;
   slow?: boolean;
@@ -70,6 +72,8 @@ export function Spaces({
   theme,
   pane = "nav",
 }: Scenario) {
+  const t = useText();
+  const [inboxOpen, showInbox] = useState(panel === "inbox");
   const [section, navigate] = useState<Section | undefined>(
     panel === "settings" || panel === "leave" || panel === "members"
       ? panel
@@ -249,15 +253,12 @@ export function Spaces({
       }
     }
     const initialPanel =
-      panel === "list" || panel === "create" || panel === "inbox"
-        ? panel
-        : undefined;
+      panel === "list" || panel === "create" ? panel : undefined;
     const control = (
       <WorkspaceMenu
         key={active + String(creating)}
         current={current}
         spaces={all}
-        invitations={requests}
         initialPanel={creating ? "create" : !opened ? initialPanel : undefined}
         loading={loading}
         onSettings={() => {
@@ -294,11 +295,27 @@ export function Spaces({
         onRequest={onRequest}
       />
     ) : null;
-    return { control, page };
+    const dialog = inboxOpen ? (
+      <InvitationInbox
+        invitations={requests}
+        onRequest={onRequest}
+        onClose={() => showInbox(false)}
+      />
+    ) : null;
+    return {
+      control,
+      page,
+      dialog,
+      inbox: {
+        label: t("space.inbox"),
+        count: requests.length,
+        open: () => showInbox(true),
+      },
+    };
   }
   if (onlyMenu) {
-    const { page, control } = menu("saved");
-    return page ?? control;
+    const { page, control, dialog } = menu("saved");
+    return page ?? dialog ?? control;
   }
   return (
     <Workspace
