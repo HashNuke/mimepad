@@ -215,7 +215,7 @@ nav .root {
 .inbox [role="alert"] {
   color: var(--warning);
 }
-:global(.mp) .inbox .line button:global(.icon) {
+:global(.mp) .responses button:global(.icon) {
   height: 40px;
   width: 40px;
   flex: none;
@@ -223,7 +223,14 @@ nav .root {
   border: 1px solid var(--line);
   color: var(--body);
 }
-:global(.mp) .inbox .line button:global(.primary) {
+:global(.mp) .responses button:global(.primary) {
   border-color: transparent;
   color: white;
+}
+
+.responses {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
 }

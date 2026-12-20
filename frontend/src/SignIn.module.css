@@ -45,3 +45,32 @@
 .feedback[aria-hidden="true"] {
   visibility: hidden;
 }
+
+:global(.mp) .login .invitation {
+  padding-bottom: 30px;
+  overflow-wrap: anywhere;
+}
+.invitation p {
+  font-size: 14px;
+  color: var(--sub);
+  margin-block: 10px;
+}
+.invitation p[role="alert"] {
+  color: var(--warning);
+}
+.invitation small {
+  display: block;
+  color: var(--sub);
+  font-size: 12px;
+  padding: 8px 10px;
+  background: var(--rail);
+  border-radius: 8px;
+}
+:global(.mp) .login .invitation .changeMode {
+  margin: 12px auto 0;
+  color: var(--accent);
+  font-size: 13px;
+}
+:global(.mp) .login .invitation button:global(.icon) {
+  min-height: 40px;
+}

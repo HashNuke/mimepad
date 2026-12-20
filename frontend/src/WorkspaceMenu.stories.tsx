@@ -5,9 +5,8 @@ import { Spaces } from "./Spaces.fixture";
 const meta = {
   title: "MimePad/Workspaces/components/WorkspaceMenu",
   component: Spaces,
-  args: { onlyMenu: true },
   parameters: { layout: "fullscreen" },
-  render: (args) => <Spaces {...args} />,
+  render: (args, ctx) => <Spaces {...args} theme={ctx.globals.theme} />,
 } satisfies Meta<typeof Spaces>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -28,7 +27,9 @@ export const NoMatches: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.type(c.getByRole("searchbox"), "zzz");
-    await expect(c.getByRole("status")).toBeVisible();
+    await expect(
+      within(c.getByRole("dialog")).getByRole("status"),
+    ).toBeVisible();
     await expect(
       c.getByRole("button", { name: /Create workspace|Crear espacio/ }),
     ).toBeEnabled();
@@ -48,7 +49,10 @@ export const CreateValidation: Story = {
   args: { panel: "create" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.type(c.getByRole("textbox"), "Perſonal{Enter}");
+    await userEvent.type(
+      within(c.getByRole("dialog")).getByRole("textbox"),
+      "Perſonal{Enter}",
+    );
     await expect(c.getByRole("alert")).toBeVisible();
   },
 };
@@ -56,7 +60,10 @@ export const CreateSuccess: Story = {
   args: { panel: "create" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.type(c.getByRole("textbox"), "Design Team{Enter}");
+    await userEvent.type(
+      within(c.getByRole("dialog")).getByRole("textbox"),
+      "Design Team{Enter}",
+    );
     await expect(
       await c.findByRole("button", { name: /Design Team/ }),
     ).toBeVisible();
@@ -78,7 +85,7 @@ export const SlugUnavailable: Story = {
 export const ChangeSlug: Story = {
   args: { panel: "settings" },
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
+    const c = within(within(canvasElement).getByRole("main"));
     const input = c.getByRole("textbox", {
       name: /Workspace URL|URL del espacio/,
     });
@@ -199,7 +206,9 @@ export const CancelSwitch: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.click(c.getAllByRole("button", { name: /Studio/ })[0]);
-    await expect(c.getByRole("status")).toBeVisible();
+    await expect(
+      within(c.getByRole("dialog")).getByRole("status"),
+    ).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect(c.getByRole("button", { name: /Northstar/ })).toBeEnabled();
   },

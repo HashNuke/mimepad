@@ -1,7 +1,11 @@
 import { useText } from "./i18n";
-import { WorkspaceSettings, type Section } from "./WorkspaceSettings";
+import {
+  WorkspaceSettings,
+  type PendingInvite,
+  type Section,
+} from "./WorkspaceSettings";
 import { docs } from "./fixtures";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Workspace, type Demo } from "./Workspace.fixture";
 import {
   WorkspaceMenu,
@@ -56,7 +60,7 @@ export type Scenario = {
   slow?: boolean;
   initial?: SaveState;
   noInvites?: boolean;
-  onlyMenu?: boolean;
+  copyBlocked?: boolean;
   theme?: Demo["theme"];
   pane?: Demo["pane"];
 };
@@ -68,7 +72,7 @@ export function Spaces({
   loading,
   initial,
   noInvites,
-  onlyMenu,
+  copyBlocked,
   theme,
   pane = "nav",
 }: Scenario) {
@@ -91,14 +95,15 @@ export function Spaces({
         ...inbox.map((i) => i.name.toLowerCase().replace(" ", "-")),
       ]),
   );
+  const linkNumber = useRef(0);
   const current = all.find((w) => w.id === active)!;
   const [requests, respond] = useState(noInvites ? [] : inbox);
   const [groups, save] = useState<
-    Record<string, { members: Member[]; pending: Member[] }>
+    Record<string, { members: Member[]; pending: PendingInvite[] }>
   >({
     team: {
       members: initialMembers,
-      pending: [{ username: "jules", role: "editor" }],
+      pending: [{ id: "first", username: "jules", role: "editor" }],
     },
   });
   const [memory] = useState(
@@ -199,6 +204,18 @@ export function Spaces({
           claimed.add(action.slug);
           amend({ slug: action.slug, name: action.name });
           break;
+        case "link":
+          members({
+            pending: [
+              ...roster.pending,
+              {
+                id: crypto.randomUUID(),
+                role: action.role,
+                number: ++linkNumber.current,
+              },
+            ],
+          });
+          break;
         case "invite":
           if (
             [...roster.members, ...roster.pending].some(
@@ -209,13 +226,17 @@ export function Spaces({
           members({
             pending: [
               ...roster.pending,
-              { username: action.value, role: action.role },
+              {
+                id: crypto.randomUUID(),
+                username: action.value,
+                role: action.role,
+              },
             ],
           });
           break;
         case "revoke":
           members({
-            pending: roster.pending.filter((m) => m.username !== action.value),
+            pending: roster.pending.filter((m) => m.id !== action.value),
           });
           break;
         case "remove":
@@ -279,6 +300,22 @@ export function Spaces({
           create(true);
         }}
         origin="https://notes.example.com"
+        invitationURL={(invitation) => {
+          const url = new URL(
+            "./iframe.html?id=mimepad-workspaces-invitation--join&viewMode=story",
+            location.href,
+          );
+          url.hash = new URLSearchParams({
+            workspace: current.name,
+            role: invitation.role,
+            username: invitation.username ?? "",
+            id: invitation.id,
+          }).toString();
+          return url.href;
+        }}
+        onCopy={(url) =>
+          copyBlocked ? Promise.reject() : navigator.clipboard.writeText(url)
+        }
         canLeave={!personal && !last}
         canEdit={current.role === "admin"}
         roster={
@@ -312,10 +349,6 @@ export function Spaces({
         open: () => showInbox(true),
       },
     };
-  }
-  if (onlyMenu) {
-    const { page, control, dialog } = menu("saved");
-    return page ?? dialog ?? control;
   }
   return (
     <Workspace

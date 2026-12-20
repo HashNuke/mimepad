@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within, userEvent } from "storybook/test";
+import { expect, within, userEvent, waitFor } from "storybook/test";
 import { Spaces } from "./Spaces.fixture";
 
 const meta = {
   title: "MimePad/Workspaces/WorkspaceSettings",
   component: Spaces,
-  args: { onlyMenu: true, panel: "settings" },
+  render: (args, ctx) => <Spaces {...args} theme={ctx.globals.theme} />,
+  args: { panel: "settings" },
 } satisfies Meta<typeof Spaces>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -42,7 +43,11 @@ export const Rename: Story = {
     await userEvent.click(
       c.getByRole("button", { name: /Save changes|Guardar cambios/ }),
     );
-    await expect(await c.findByText("Northstar Research")).toBeVisible();
+    await expect(
+      await within(c.getByRole("complementary")).findByText(
+        "Northstar Research",
+      ),
+    ).toBeVisible();
     await expect(
       c.getByText("https://notes.example.com/w/northstar"),
     ).toBeVisible();
@@ -58,7 +63,7 @@ export const Navigation: Story = {
     await userEvent.click(c.getByRole("button", { name: "General" }));
     await expect(c.getByRole("heading", { name: "General" })).toBeVisible();
     await userEvent.click(
-      c.getByRole("button", { name: /Back to notebook|Volver al cuaderno/ }),
+      c.getByRole("button", { name: /Back to workspace|Volver al espacio/ }),
     );
     await expect(
       c.getByRole("button", { name: /Switch workspace|Cambiar espacio/ }),
@@ -82,7 +87,7 @@ export const ShareFromPersonal: Story = {
 
 export const RetiredAddress: Story = {
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement);
+    const c = within(within(canvasElement).getByRole("main"));
     const input = c.getByRole("textbox", {
       name: /Workspace URL|URL del espacio/,
     });
@@ -95,15 +100,67 @@ export const RetiredAddress: Story = {
   },
 };
 export const ReturnToNotebook: Story = {
-  args: { onlyMenu: false },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await userEvent.keyboard("{Control>}k{/Control}");
     await userEvent.click(
-      c.getByRole("button", { name: /Back to notebook|Volver al cuaderno/ }),
+      c.getByRole("button", { name: /Back to workspace|Volver al espacio/ }),
     );
     await expect(
       c.getByRole("main", { hidden: true }).closest("[data-pane]"),
     ).toHaveAttribute("data-pane", "nav");
+  },
+};
+
+export const InviteLink: Story = {
+  args: { panel: "members" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Invite by link$|^Invitar por enlace$/ }),
+    );
+    await userEvent.selectOptions(
+      c.getByRole("combobox", { name: /^Role$|^Rol$/ }),
+      "editor",
+    );
+    await userEvent.click(
+      c.getByRole("button", { name: /Create link|Crear enlace/ }),
+    );
+    await waitFor(() =>
+      expect(
+        c.getAllByRole("button", { name: /Copy link|Copiar enlace/ }),
+      ).toHaveLength(2),
+    );
+  },
+};
+
+export const PersonalReturn: Story = {
+  args: { start: "me", panel: "members" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Back to workspace|Volver al espacio/ }),
+    );
+    await expect(c.getByRole("navigation")).toBeVisible();
+    await expect(
+      c.getByRole("button", {
+        name: /Switch workspace.*Personal|Cambiar espacio.*Personal/,
+      }),
+    ).toBeVisible();
+  },
+};
+
+export const ManualCopy: Story = {
+  args: { panel: "members", copyBlocked: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Copy link|Copiar enlace/ }),
+    );
+    const field = await c.findByRole("textbox", {
+      name: /Select and copy|Selecciona y copia/,
+    });
+    await expect(field).toHaveFocus();
+    await expect((field as HTMLInputElement).value).toContain("username=jules");
   },
 };

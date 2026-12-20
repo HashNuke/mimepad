@@ -2,6 +2,29 @@ import { IntlProvider, useIntl } from "react-intl";
 import type { ReactNode } from "react";
 
 const en = {
+  "invite.byLink": "Invite by link",
+  "invite.link": "One-time link",
+  "invite.generate": "Create link",
+  "invite.created": "Link created. Copy it below to share it.",
+  "invite.copy": "Copy link",
+  "invite.copied": "Copied",
+  "invite.manual": "Select and copy the invitation link",
+  "invite.info":
+    "Anyone with this link can join once as {role}. Share it privately.",
+  "invite.named":
+    "If they don’t have an account, share the link below so they can sign up.",
+  "invite.join": "Join {name}",
+  "invite.offer": "{from} invited you to join as {role}.",
+  "invite.register": "Create account",
+  "invite.existing": "Already have an account? Sign in",
+  "invite.new": "New to MimePad? Create an account",
+  "invite.signed": "Signed in as {user}",
+  "invite.joined": "You joined {name}",
+  "invite.declined": "Invitation declined",
+  "invite.invalid": "This invitation is unavailable",
+  "invite.invalidHelp": "Ask the workspace admin for a new link.",
+  "invite.retry": "Something went wrong. Check your details and try again.",
+  "invite.preview": "Storybook preview. Use sample credentials only.",
   "space.switch": "Switch workspace · {name}",
   "space.search": "Search workspaces",
   "space.create": "Create workspace",
@@ -53,6 +76,7 @@ const en = {
   "space.failSwitch": "Couldn’t open that workspace. Try again.",
   "space.saveFirst": "Finish saving your draft before switching workspaces.",
   "space.missing": "Page not found",
+  "space.back": "Back to workspace",
   "space.home": "Back to notebook",
   "space.viewerHint": "Read documents and manage your favorites.",
   "space.editorHint": "Create, edit, move and restore documents.",
@@ -219,6 +243,29 @@ const en = {
 };
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
+  "invite.byLink": "Invitar por enlace",
+  "invite.link": "Enlace de un solo uso",
+  "invite.generate": "Crear enlace",
+  "invite.created": "Enlace creado. Cópialo abajo para compartirlo.",
+  "invite.copy": "Copiar enlace",
+  "invite.copied": "Copiado",
+  "invite.manual": "Selecciona y copia el enlace de invitación",
+  "invite.info":
+    "Quien tenga el enlace podrá unirse una vez como {role}. Compártelo en privado.",
+  "invite.named":
+    "Si no tienen cuenta, comparte el enlace de abajo para que puedan registrarse.",
+  "invite.join": "Unirse a {name}",
+  "invite.offer": "{from} te invitó a unirte como {role}.",
+  "invite.register": "Crear cuenta",
+  "invite.existing": "¿Ya tienes cuenta? Inicia sesión",
+  "invite.new": "¿Es tu primera vez en MimePad? Crea una cuenta",
+  "invite.signed": "Sesión iniciada como {user}",
+  "invite.joined": "Te uniste a {name}",
+  "invite.declined": "Invitación rechazada",
+  "invite.invalid": "Esta invitación no está disponible",
+  "invite.invalidHelp": "Pide un enlace nuevo al administrador del espacio.",
+  "invite.retry": "Algo salió mal. Comprueba los datos e inténtalo de nuevo.",
+  "invite.preview": "Vista previa de Storybook. Usa solo datos de prueba.",
   "space.switch": "Cambiar espacio · {name}",
   "space.search": "Buscar espacios",
   "space.create": "Crear espacio",
@@ -272,6 +319,7 @@ const es: Record<Message, string> = {
   "space.saveFirst":
     "Termina de guardar tu borrador antes de cambiar de espacio.",
   "space.missing": "Página no encontrada",
+  "space.back": "Volver al espacio",
   "space.home": "Volver al cuaderno",
   "space.viewerHint": "Lee documentos y gestiona tus favoritos.",
   "space.editorHint": "Crea, edita, mueve y restaura documentos.",

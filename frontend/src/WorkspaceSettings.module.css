@@ -306,7 +306,8 @@
   :global(.mp) .main .invite {
     grid-template-columns: auto minmax(0, 1fr);
   }
-  .invite label {
+  .invite input,
+  .linkLabel {
     grid-column: 1/-1;
   }
   .row {
@@ -345,5 +346,72 @@
   }
   .pill {
     justify-self: start;
+  }
+}
+
+.methods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 14px;
+}
+:global(.mp) .methods button {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--sub);
+}
+:global(.mp) .methods button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--select);
+}
+.linkLabel {
+  align-self: center;
+  font-weight: 550;
+}
+.pending {
+  grid-template-columns: 32px minmax(0, 1fr) auto auto 92px;
+}
+:global(.mp) .main button.copy {
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+  background: var(--light);
+  min-height: 34px;
+}
+:global(.mp) .main button.copy:hover {
+  background: var(--select);
+}
+.manual {
+  grid-column: 1/-1;
+  order: 5;
+  color: var(--sub);
+  font-size: 13px;
+}
+:global(.mp) .manual input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  border: 1px solid var(--sub);
+  padding: 8px;
+  border-radius: 6px;
+}
+@media (max-width: 620px) {
+  .pending {
+    grid-template-columns: 1fr auto;
+    gap: 10px;
+  }
+  .pending .avatar {
+    display: none;
+  }
+  .pending strong {
+    grid-column: auto;
+  }
+  :global(.mp) .main button.copy {
+    justify-self: start;
+    min-height: 40px;
+  }
+  :global(.mp) .methods button {
+    padding: 6px;
+    gap: 4px;
   }
 }

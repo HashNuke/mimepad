@@ -37,6 +37,7 @@ export type Request =
       value: string;
     }
   | { kind: "role" | "invite"; value: string; role: Role }
+  | { kind: "link"; role: Role }
   | { kind: "leave" }
   | { kind: "general"; name: string; slug: string };
 export type Failure =
@@ -361,26 +362,45 @@ export function InvitationInbox({
                 {t("space.inviter", { name: i.from })} · {t(`space.${i.role}`)}
               </small>
             </span>
-            <IconButton
-              label={t("space.decline")}
-              disabled={busy}
-              onClick={() => respond("decline", i.id)}
-            >
-              <X />
-            </IconButton>
-            <IconButton
-              className="icon primary"
-              label={t("space.accept")}
-              disabled={busy}
-              onClick={() => respond("accept", i.id)}
-            >
-              <Check />
-            </IconButton>
+            <InvitationActions
+              busy={busy}
+              respond={(action) => respond(action, i.id)}
+            />
           </div>
         ))}
         {busy && <span role="status">{t("space.busy")}</span>}
         {error && <p role="alert">{t(`space.${error}`)}</p>}
       </div>
     </Modal>
+  );
+}
+
+export function InvitationActions({
+  busy,
+  respond,
+}: {
+  busy: boolean;
+  respond: (action: "accept" | "decline") => void;
+}) {
+  const t = useText();
+  return (
+    <div className={s.responses}>
+      {" "}
+      <IconButton
+        label={t("space.decline")}
+        disabled={busy}
+        onClick={() => respond("decline")}
+      >
+        <X />
+      </IconButton>
+      <IconButton
+        className="icon primary"
+        label={t("space.accept")}
+        disabled={busy}
+        onClick={() => respond("accept")}
+      >
+        <Check />
+      </IconButton>
+    </div>
   );
 }

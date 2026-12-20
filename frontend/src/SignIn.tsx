@@ -29,19 +29,7 @@ export function SignIn({
           }}
           aria-busy={busy}
         >
-          <label>
-            {t("account.user")}
-            <input name="username" required autoComplete="username" />
-          </label>
-          <label>
-            {t("account.password")}
-            <input
-              type="password"
-              name="password"
-              required
-              autoComplete="current-password"
-            />
-          </label>
+          <CredentialFields />
           <div className={styles.actions}>
             <button disabled={busy} className="primary">
               {busy ? t("account.signing") : t("account.signIn")}
@@ -61,5 +49,43 @@ export function SignIn({
         </span>
       </div>
     </main>
+  );
+}
+
+export function CredentialFields({
+  username,
+  register,
+  disabled,
+}: {
+  username?: string;
+  register?: boolean;
+  disabled?: boolean;
+}) {
+  const t = useText();
+  return (
+    <>
+      <label>
+        {t("account.user")}
+        <input
+          name="username"
+          defaultValue={username}
+          pattern={register !== undefined ? ".*\\S.*" : undefined}
+          readOnly={!!username}
+          disabled={disabled}
+          required
+          autoComplete="username"
+        />
+      </label>
+      <label>
+        {t("account.password")}
+        <input
+          type="password"
+          name="password"
+          required
+          autoComplete={register ? "new-password" : "current-password"}
+          disabled={disabled}
+        />
+      </label>
+    </>
   );
 }
