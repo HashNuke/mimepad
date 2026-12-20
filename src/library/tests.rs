@@ -64,6 +64,9 @@ async fn recover_folder_and_enforce_retention() -> Result<()> {
     let id = deleted_page(&a)?["trash"][0]["id"].clone();
     repo.connect()?
         .execute("UPDATE trash SET deleted_at=unixepoch()-2592000", [])?;
+    assert_eq!(deleted_page(&a)?["trash"][0]["id"], id);
+    repo.connect()?
+        .execute("UPDATE trash SET deleted_at=unixepoch()-2678400", [])?;
     assert_eq!(deleted_page(&a)?["trash"], json!([]));
     assert!(command(&a, json!({"op":"restore","id":id})).is_err());
     let mut db = repo.connect()?;
@@ -127,7 +130,7 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     let mut db = repo.connect()?;
     assert_eq!(crate::images::sweep(&mut db, RETENTION)?, 0);
     db.execute(
-        "UPDATE attachments SET unused_since=unixepoch()-2592000",
+        "UPDATE attachments SET unused_since=unixepoch()-2678400",
         [],
     )?;
     assert_eq!(crate::images::sweep(&mut db, RETENTION)?, 1);
@@ -512,5 +515,50 @@ async fn restore_races_with_purge_and_other_siblings() -> Result<()> {
         ));
     });
     assert_eq!(lib.snapshot()?["trashCount"], 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn selected_folders_follow_identity_through_trash() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1)?);
+    let db = repo.connect()?;
+    a.0.create("work", None, "first")?;
+    a.0.create("work", None, "second")?;
+    db.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
+        VALUES(1,'client','resource','redirect','s256','hash',999,'selected');
+        INSERT INTO grant_workspaces VALUES(1,1,0);
+        INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='work';")?;
+    let count = || {
+        db.query_row("SELECT count(*) FROM grant_folders", [], |r| {
+            r.get::<_, i64>(0)
+        })
+    };
+    let live = || {
+        db.query_row(
+            "SELECT count(*) FROM grant_folders JOIN folders USING(workspace_id,identity)",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+    };
+    command(&a, json!({"op":"trashFolder","folder":"work"}))?;
+    assert_eq!((count()?, live()?), (1, 0));
+    a.0.create_folder("work")?;
+    assert_eq!(live()?, 0);
+    let entries = deleted_page(&a)?["trash"].clone();
+    command(&a, json!({"op":"purge","id":entries[0]["id"]}))?;
+    assert_eq!(count()?, 1);
+    let folder = command(&a, json!({"op":"restore","id":entries[1]["id"]}))?["folder"].clone();
+    assert_eq!(live()?, 1);
+    command(&a, json!({"op":"trashFolder","folder":folder}))?;
+    db.execute("UPDATE trash SET deleted_at=unixepoch()-2678400", [])?;
+    trash_repository::expire_batch(&mut repo.connect()?)?;
+    assert_eq!(count()?, 0);
+    assert!(
+        !db.query_row("SELECT all_folders FROM grant_workspaces", [], |r| r
+            .get::<_, bool>(0))?
+    );
+    db.execute("DELETE FROM oauth_grants", [])?;
+    assert!(!db.prepare("SELECT 1 FROM grant_workspaces")?.exists([])?);
     Ok(())
 }

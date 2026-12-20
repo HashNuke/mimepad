@@ -156,25 +156,25 @@ const en = {
   "menu.delete.note": "Delete note",
   "menu.delete.drawing": "Delete drawing",
   "menu.delete.folder": "Delete folder",
-  "menu.confirm": "Move “{name}” to Trash? You have 30 days to restore it.",
+  "menu.confirm": "Move “{name}” to Trash? You have 31 days to restore it.",
   "trash.folder":
-    "“{name}” and all its contents ({contents}) will stay in Trash for 30 days. Move anything you want to keep to another folder first.",
+    "“{name}” and all its contents ({contents}) will stay in Trash for 31 days. Move anything you want to keep to another folder first.",
   "trash.documents":
-    "Delete “{name}”? Its contents ({contents}) will stay in Trash for 30 days.",
+    "Delete “{name}”? Its contents ({contents}) will stay in Trash for 31 days.",
   "trash.move": "Move to Trash",
   "trash.search": "Search Trash",
   "trash.recent": "Recently deleted",
   "trash.edit": "Restore to edit",
   "trash.emptyDelete":
     "Delete the empty folder “{name}”? Empty folders won’t appear in Trash.",
-  "trash.keep": "Deleted items are kept for 30 days.",
+  "trash.keep": "Deleted items are kept for 31 days.",
   "trash.destination": "Restore to {folder}",
   "trash.title": "Trash",
   "trash.purgeItem": "Delete permanently – {name}",
   "library.searchHint":
     "Search matches note titles and text, and drawing titles only.",
   "trash.retention":
-    "Items are permanently deleted 30 days after you move them to Trash.",
+    "Items are permanently deleted 31 days after you move them to Trash.",
   "trash.remaining": "{count, plural, one {# day left} other {# days left}}",
   "trash.empty": "Trash is empty",
   "trash.restore": "Restore",
@@ -471,25 +471,25 @@ const es: Record<Message, string> = {
   "menu.delete.drawing": "Eliminar dibujo",
   "menu.delete.folder": "Eliminar carpeta",
   "menu.confirm":
-    "¿Mover «{name}» a la papelera? Tienes 30 días para restaurarlo.",
+    "¿Mover «{name}» a la papelera? Tienes 31 días para restaurarlo.",
   "trash.folder":
-    "«{name}» y todo su contenido ({contents}) permanecerán en la papelera durante 30 días. Mueve primero a otra carpeta lo que quieras conservar.",
+    "«{name}» y todo su contenido ({contents}) permanecerán en la papelera durante 31 días. Mueve primero a otra carpeta lo que quieras conservar.",
   "trash.documents":
-    "¿Eliminar «{name}»? Su contenido ({contents}) permanecerá en la papelera durante 30 días.",
+    "¿Eliminar «{name}»? Su contenido ({contents}) permanecerá en la papelera durante 31 días.",
   "trash.move": "Mover a la papelera",
   "trash.search": "Buscar en la papelera",
   "trash.recent": "Eliminados recientemente",
   "trash.edit": "Restaura para editar",
   "trash.emptyDelete":
     "¿Eliminar la carpeta vacía «{name}»? Las carpetas vacías no aparecerán en la papelera.",
-  "trash.keep": "Los elementos se conservan durante 30 días.",
+  "trash.keep": "Los elementos se conservan durante 31 días.",
   "trash.destination": "Restaurar en {folder}",
   "trash.title": "Papelera",
   "trash.purgeItem": "Eliminar definitivamente – {name}",
   "library.searchHint":
     "La búsqueda incluye títulos y texto de notas y solo títulos de dibujos.",
   "trash.retention":
-    "Los elementos se eliminan definitivamente 30 días después de moverlos a la papelera.",
+    "Los elementos se eliminan definitivamente 31 días después de moverlos a la papelera.",
   "trash.remaining": "{count, plural, one {Queda # día} other {Quedan # días}}",
   "trash.empty": "La papelera está vacía",
   "trash.restore": "Restaurar",

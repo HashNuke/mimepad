@@ -3,7 +3,7 @@ pub mod policy;
 use policy::Permission;
 mod repository;
 mod trash_repository;
-const RETENTION: i64 = 30 * 24 * 3600;
+const RETENTION: i64 = 31 * 24 * 3600;
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Result, ensure};
 use repository::Store;

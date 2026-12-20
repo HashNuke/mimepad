@@ -43,7 +43,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
       "Design",
     ][i],
     color: folderColors[i],
-    daysRemaining: [30, 30, 17, 8, 1][i],
+    daysRemaining: [31, 30, 17, 8, 1][i],
     documents: [{ ...doc, folder }],
   };
 });
@@ -275,7 +275,7 @@ export function Workspace({
     const entries: TrashEntry[] = removed.map((doc) => ({
       kind: "document",
       id: crypto.randomUUID(),
-      daysRemaining: 30,
+      daysRemaining: 31,
       folder,
       originalFolderId,
       color,

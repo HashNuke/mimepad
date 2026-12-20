@@ -108,7 +108,7 @@ impl Repository {
             tx.execute_batch("UPDATE oauth_grants SET scope='notes agents' WHERE scope='notes coding'; PRAGMA user_version=7;")?;
         } else {
             ensure!(
-                matches!(version, 7..=11) && app == 1296649537,
+                matches!(version, 7..=12) && app == 1296649537,
                 "unrecognized MimePad database version"
             );
         }
@@ -135,7 +135,7 @@ impl Repository {
         tx.commit()?;
         let app = crate::app::boot(&repo.path, resource).await?;
         ensure!(
-            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 11,
+            db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 12,
             "incomplete migrations"
         );
         ensure!(
@@ -364,7 +364,7 @@ mod tests {
             let db = repo.connect()?;
             assert_eq!(
                 db.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0))?,
-                11
+                12
             );
             db.prepare("SELECT scene, revision, trash_id FROM drawings")?;
             db.prepare("SELECT revision,auto_title,starred,trash_id FROM notes")?;
