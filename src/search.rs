@@ -40,7 +40,7 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let regex = RegexBuilder::new(&pattern)
         .case_insensitive(opts.ignore_case)
         .build()?;
-    let db = repo.tool_read()?;
+    let (db, address) = repo.tool_read()?;
     if let Some(name) = folder_filter {
         validate_folder(name)?;
         ensure!(
@@ -69,7 +69,7 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
             return;
         }
         if regex.is_match(&title) {
-            hits.push(json!({"folder":folder,"note_id":note_id,"title":title,"kind":"title","lineNumber":null,"text":title}));
+            hits.push(json!({"folder":folder,"note_id":note_id,"url":format!("{address}/notes/{note_id}"),"title":title,"kind":"title","lineNumber":null,"text":title}));
         }
 
         if source.contains('\0') {
@@ -92,7 +92,7 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
                 } else {
                     "context"
                 };
-                hits.push(json!({"folder":folder,"note_id":note_id,"title":title,"lineNumber":index+1,"text":text,"kind":kind}));
+                hits.push(json!({"folder":folder,"note_id":note_id,"url":format!("{address}/notes/{note_id}"),"title":title,"lineNumber":index+1,"text":text,"kind":kind}));
             }
             next = end;
         }

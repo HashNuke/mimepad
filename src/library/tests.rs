@@ -168,12 +168,16 @@ async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()>
     };
     assert_eq!(get(false)?["elements"][2]["note_id"], 2);
     command(&a, json!({"op":"trash","kind":"note","id":2}))?;
-    edit(
-        &a.0,
-        serde_json::from_value(
-            json!({"drawing_id":board["drawing_id"],"revision":board["revision"],"remove":["a"]}),
-        )?,
-    )?;
+    let (saved, statements) = crate::storage::count_queries(|| {
+        edit(
+            &a.0,
+            serde_json::from_value(
+                json!({"drawing_id":board["drawing_id"],"revision":board["revision"],"remove":["a"]}),
+            )?,
+        )
+    });
+    assert_eq!(saved?["url"], board["url"]);
+    assert!((1..=8).contains(&statements), "drawing edit {statements}");
     let result = get(false)?;
     assert!(result["elements"][0]["from"].is_null());
     assert!(result["elements"][1]["note_id"].is_null());
@@ -658,12 +662,17 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
         scoped.create("public", None, "needle")?["url"],
         "https://example.com/w/team/notes/2"
     );
-    assert_eq!(
-        search::grep(&scoped, None, vec!["needle".into()])?["lines"]
-            .as_array()
-            .unwrap()
-            .len(),
-        1
+    let (note, reads) = crate::storage::count_queries(|| scoped.read(2, 1, 1));
+    let (hits, searches) =
+        crate::storage::count_queries(|| search::grep(&scoped, None, vec!["needle".into()]));
+    let hits = hits?;
+    assert_eq!(hits["lines"].as_array().unwrap().len(), 1);
+    let url = "https://example.com/w/team/notes/2";
+    assert_eq!(note?["url"], url);
+    assert_eq!(hits["lines"][0]["url"], url);
+    assert!(
+        (1..=6).contains(&reads) && (1..=6).contains(&searches),
+        "scoped read {reads}, search {searches}"
     );
     db.execute(
         "UPDATE folders SET name='renamed' WHERE workspace_id=3 AND name='public'",

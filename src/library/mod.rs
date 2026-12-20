@@ -246,6 +246,8 @@ impl Library {
                         id,
                         revision,
                         serde_json::from_str(&content)?,
+                        drawings::links(&store.board(id)?.3)?,
+                        address,
                     )?
                 }
                 Kind::Note => {

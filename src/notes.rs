@@ -232,14 +232,6 @@ struct Note {
 }
 
 impl Notebook {
-    pub(crate) fn address(&self, db: &Session) -> Result<String> {
-        let slug: String = db.one(
-            "SELECT slug FROM workspaces WHERE id=?",
-            bind![self.workspace_id],
-        )?;
-        Ok(format!("{}/w/{slug}", self.origin()))
-    }
-
     pub fn origin(&self) -> &str {
         &self.db.origin
     }
@@ -264,14 +256,14 @@ impl Notebook {
     }
 
     pub fn folders(&self, prefix: &str) -> Result<Vec<String>> {
-        let db = self.tool_read()?;
+        let (db, _) = self.tool_read()?;
         Ok(db.all("SELECT name FROM visible_folders WHERE workspace_id=?2 AND instr(name,?1)=1 ORDER BY name",bind![prefix,self.workspace_id])?)
     }
 
     pub fn read(&self, note_id: i64, offset: usize, limit: usize) -> Result<Value> {
         ensure!(offset > 0 && limit > 0, "offset and limit must be positive");
-        let Note{folder,content:source,title,created_ms:created_at,updated_ms:updated_at,revision,..} = self
-            .tool_read()?
+        let (db, address) = self.tool_read()?;
+        let Note{folder,content:source,title,created_ms:created_at,updated_ms:updated_at,revision,..} = db
             .optional("SELECT id,folder,content,title,created_at,updated_at,revision FROM notes WHERE id=? AND workspace_id=? AND trash_id IS NULL AND (workspace_id,folder) IN (SELECT workspace_id,name FROM visible_folders)",bind![note_id,self.workspace_id])?
             .context("note does not exist")?;
         let mut content = String::new();
@@ -286,7 +278,7 @@ impl Notebook {
             }
         }
         Ok(
-            json!({"folder":folder,"note_id":note_id,"revision":revision,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
+            json!({"folder":folder,"note_id":note_id,"url":format!("{address}/notes/{note_id}"),"revision":revision,"title":title,"content":content,"totalLines":total,"createdAt":created_at,"updatedAt":updated_at,
             "startLine":end.map(|_| offset),"endLine":end}),
         )
     }

@@ -105,13 +105,13 @@ pub(super) fn redact_cards(
 }
 
 pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
-    let db = repo.tool_read()?;
+    let (db, address) = repo.tool_read()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
         workspace: repo.workspace_id,
     };
-    let address = repo.address(&db)?;
+
     let id = p.drawing_id;
     let (folder, title, revision, mut scene) = store.board(id)?;
     redact_cards(&store, &mut scene, p.structured.then_some(repo.origin()))?;
@@ -219,16 +219,36 @@ pub fn read(repo: &Notebook, p: Read) -> Result<Value> {
 }
 
 pub fn search(repo: &Notebook, p: Search) -> Result<Value> {
-    let db = repo.tool_read()?;
+    let (db, address) = repo.tool_read()?;
     let store = Store {
         tx: &db,
         actor: repo.actor,
         workspace: repo.workspace_id,
     };
-    let address = repo.address(&db)?;
+
     let term = p.query.trim().to_lowercase();
     let rows=store.board_titles()?.into_iter().filter(|(_,_,title)|title.to_lowercase().contains(&term)).map(|(id,folder,title)|json!({"drawing_id":id,"title":title,"folder":folder,"url":format!("{address}/drawings/{id}")})).collect::<Vec<_>>();
     Ok(json!({"drawings":rows}))
+}
+
+type Links = std::collections::HashMap<String, (String, Option<i64>)>;
+
+pub(super) fn links(scene: &Value) -> Result<Links> {
+    Ok(scene["elements"]
+        .as_array()
+        .context("missing elements")?
+        .iter()
+        .filter(|e| e["isDeleted"] != true)
+        .filter_map(|e| {
+            Some((
+                e["id"].as_str()?.to_owned(),
+                (
+                    e["link"].as_str()?.to_owned(),
+                    e["customData"]["noteId"].as_i64(),
+                ),
+            ))
+        })
+        .collect())
 }
 
 pub(super) fn write(
@@ -237,6 +257,8 @@ pub(super) fn write(
     id: i64,
     revision: i64,
     mut scene: Value,
+    previous: Links,
+    address: &str,
 ) -> Result<Value> {
     validate(&scene)?;
     let elements = scene["elements"]
@@ -248,14 +270,6 @@ pub(super) fn write(
         .filter_map(|e| e["id"].as_str().map(str::to_owned))
         .collect();
     // A redacted scene must round-trip while a linked note is recoverable.
-    let old = store.board(id)?.3;
-    let previous: std::collections::HashMap<_, _> = old["elements"]
-        .as_array()
-        .context("missing elements")?
-        .iter()
-        .filter(|e| e["isDeleted"] != true)
-        .filter_map(|e| Some((e["id"].as_str()?, e)))
-        .collect();
     for el in elements {
         if el["isDeleted"] == true {
             continue;
@@ -276,8 +290,8 @@ pub(super) fn write(
         if let Some(bound) = el.get_mut("boundElements").and_then(Value::as_array_mut) {
             bound.retain(|b| b["id"].as_str().is_some_and(|id| ids.contains(id)));
         }
-        let original = el["id"].as_str().and_then(|k| previous.get(k)).copied();
-        let prior = original.and_then(|e| e["link"].as_str());
+        let original = el["id"].as_str().and_then(|k| previous.get(k));
+        let prior = original.map(|(link, _)| link.as_str());
         let hidden = el
             .as_object_mut()
             .and_then(|object| object.remove("mimepadHiddenLink"))
@@ -289,7 +303,7 @@ pub(super) fn write(
         {
             el["link"] = json!(link);
             if hidden
-                && original.is_some_and(|e| e["customData"]["noteId"].as_i64() == Some(target))
+                && original.is_some_and(|(_, note)| *note == Some(target))
                 && let Some(data) = el["customData"].as_object_mut()
             {
                 data.insert("noteId".into(), json!(target));
@@ -309,79 +323,74 @@ pub(super) fn write(
         .save(Kind::Drawing, id, revision, &body, "")?
         .ok_or(Conflict)?;
     crate::images::drawing_refs(store.tx, repo, id, &scene)?;
-    let address = repo.address(store.tx)?;
+
     Ok(json!({"drawing_id":id,"revision":new,"url":format!("{address}/drawings/{id}")}))
 }
 
 pub fn create(repo: &Notebook, p: Create) -> Result<Value> {
     validate_folder(&p.folder)?;
     ensure!(!p.title.trim().is_empty(), "missing title");
-    let db = repo.connect()?;
-    let tx = db.write()?;
-    repo.authorize(&tx, super::Permission::Edit)?;
-    let store = Store {
-        tx: &tx,
-        actor: repo.actor,
-        workspace: repo.workspace_id,
-    };
-    repo.allow_destination(&tx, &p.folder)?;
-    store.folder(&p.folder, true)?;
-    let id = store.create(Kind::Drawing, &p.folder, &p.title, false)?;
-    let result = write(
-        repo,
-        &store,
-        id,
-        1,
-        p.scene.unwrap_or_else(|| json!({"elements":[]})),
-    )?;
-    tx.commit()?;
-    Ok(result)
+    repo.mutate(super::Permission::Edit, |store, address| {
+        repo.allow_destination(store.tx, &p.folder)?;
+        store.folder(&p.folder, true)?;
+        let id = store.create(Kind::Drawing, &p.folder, &p.title, false)?;
+        write(
+            repo,
+            &store,
+            id,
+            1,
+            p.scene.unwrap_or_else(|| json!({"elements":[]})),
+            Links::new(),
+            address,
+        )
+    })
 }
 
 pub fn edit(repo: &Notebook, p: Edit) -> Result<Value> {
-    let db = repo.connect()?;
-    let tx = db.write()?;
-    repo.authorize(&tx, super::Permission::Edit)?;
-    let store = Store {
-        tx: &tx,
-        actor: repo.actor,
-        workspace: repo.workspace_id,
-    };
-    let (_, _, revision, mut scene) = store.board(p.drawing_id)?;
-    if revision != p.revision {
-        return Err(Conflict.into());
-    }
-    let elements = scene["elements"]
-        .as_array_mut()
-        .context("missing elements")?;
-    let remove = p.remove.into_iter().collect::<HashSet<_>>();
-    elements.retain(|e| !e["id"].as_str().is_some_and(|id| remove.contains(id)));
-    let mut positions = elements
-        .iter()
-        .enumerate()
-        .map(|(i, e)| (e["id"].as_str().unwrap_or_default().to_owned(), i))
-        .collect::<BTreeMap<_, _>>();
-    for element in p.upsert {
-        let id = element["id"].as_str().context("missing element id")?;
-        ensure!(!remove.contains(id), "ambiguous edit");
-        if let Some(pos) = positions.remove(id) {
-            elements[pos] = element
-        } else {
-            elements.push(element)
+    repo.mutate(super::Permission::Edit, |store, address| {
+        let (_, _, revision, mut scene) = store.board(p.drawing_id)?;
+        if revision != p.revision {
+            return Err(Conflict.into());
         }
-    }
-    let files = elements
-        .iter()
-        .filter(|e| e["isDeleted"] != true && e["type"] == "image")
-        .filter_map(|e| e["fileId"].as_str().map(str::to_owned))
-        .collect::<HashSet<_>>();
-    for (file, id) in p.attachments {
-        scene["attachments"][file] = json!(id);
-    }
-    if let Some(map) = scene.get_mut("attachments").and_then(Value::as_object_mut) {
-        map.retain(|k, _| files.contains(k));
-    }
-    let result = write(repo, &store, p.drawing_id, revision, scene)?;
-    tx.commit()?;
-    Ok(result)
+        let previous = links(&scene)?;
+        let elements = scene["elements"]
+            .as_array_mut()
+            .context("missing elements")?;
+        let remove = p.remove.into_iter().collect::<HashSet<_>>();
+        elements.retain(|e| !e["id"].as_str().is_some_and(|id| remove.contains(id)));
+        let mut positions = elements
+            .iter()
+            .enumerate()
+            .map(|(i, e)| (e["id"].as_str().unwrap_or_default().to_owned(), i))
+            .collect::<BTreeMap<_, _>>();
+        for element in p.upsert {
+            let id = element["id"].as_str().context("missing element id")?;
+            ensure!(!remove.contains(id), "ambiguous edit");
+            if let Some(pos) = positions.remove(id) {
+                elements[pos] = element
+            } else {
+                elements.push(element)
+            }
+        }
+        let files = elements
+            .iter()
+            .filter(|e| e["isDeleted"] != true && e["type"] == "image")
+            .filter_map(|e| e["fileId"].as_str().map(str::to_owned))
+            .collect::<HashSet<_>>();
+        for (file, id) in p.attachments {
+            scene["attachments"][file] = json!(id);
+        }
+        if let Some(map) = scene.get_mut("attachments").and_then(Value::as_object_mut) {
+            map.retain(|k, _| files.contains(k));
+        }
+        write(
+            repo,
+            &store,
+            p.drawing_id,
+            revision,
+            scene,
+            previous,
+            address,
+        )
+    })
 }

@@ -35,8 +35,7 @@ impl Notebook {
         db: &Session,
         required: Permission,
     ) -> Result<(Permission, String)> {
-        self.restrict(db)?;
-        let (role, slug) = crate::spaces::access(db, self.actor, self.workspace_id)?;
+        let (role, slug) = self.restrict(db)?;
         let granted = match role.as_str() {
             "admin" => Permission::Admin,
             "editor" => Permission::Edit,

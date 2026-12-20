@@ -35,13 +35,13 @@ impl Repository {
 }
 
 impl Notebook {
-    pub(crate) fn restrict(&self, db: &Session) -> Result<()> {
+    pub(crate) fn restrict(&self, db: &Session) -> Result<(String, String)> {
         let mut restriction = None;
-        if let Some(access) = &self.access {
+        let membership = if let Some(access) = &self.access {
             if let Some(id) = &access.connection_id {
-                let (grant, all): (i64, bool) = db
+                let (grant, all, role, slug): (i64, bool, String, String) = db
                     .optional(
-                        "SELECT grant_id,all_folders FROM permitted_workspaces
+                        "SELECT grant_id,all_folders,role,slug FROM permitted_workspaces
                 WHERE user_id=? AND workspace_id=? AND connection_id=?",
                         bind![self.actor, self.workspace_id, id],
                     )?
@@ -49,16 +49,13 @@ impl Notebook {
                 if !all {
                     restriction = Some(grant);
                 }
+                (role, slug)
             } else {
-                ensure!(
-                    db.exists(
-                        "SELECT 1 FROM workspaces WHERE id=? AND personal_owner=?",
-                        bind![self.workspace_id, self.actor]
-                    )?,
-                    Denied
-                );
+                db.optional("SELECT role,slug FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.user_id=w.personal_owner WHERE w.id=? AND w.personal_owner=?",bind![self.workspace_id,self.actor])?.ok_or(Denied)?
             }
-        }
+        } else {
+            crate::spaces::access(db, self.actor, self.workspace_id)?
+        };
         // Every operation uses a new connection. The view tracks folders created in this transaction too.
         db.batch(
             "CREATE TEMP TABLE folder_limit(grant_id INTEGER PRIMARY KEY);
@@ -70,13 +67,13 @@ impl Notebook {
         if let Some(id) = restriction {
             db.execute("INSERT INTO folder_limit VALUES(?)", bind![id])?;
         }
-        Ok(())
+        Ok(membership)
     }
 
-    pub(crate) fn tool_read(&self) -> Result<Session> {
+    pub(crate) fn tool_read(&self) -> Result<(Session, String)> {
         let db = self.connect()?.transaction()?;
-        self.authorize(&db, Permission::Read)?;
-        Ok(db)
+        let (_, address) = self.authorize(&db, Permission::Read)?;
+        Ok((db, address))
     }
 
     pub(crate) fn check_upload(&self) -> Result<()> {

@@ -285,22 +285,7 @@ impl NotesServer {
         let access = access.clone();
         tokio::task::spawn_blocking(move || {
             let repo = db.tool_notebook(&access, workspace_id);
-            let address = repo.address(&repo.tool_read()?)?;
-            let mut value = action(&repo)?;
-            let link = |v: &mut Value| {
-                if let Some(id) = v["note_id"].as_i64()
-                    && v.get("url").is_none()
-                {
-                    v["url"] = json!(format!("{address}/notes/{id}"));
-                }
-            };
-            link(&mut value);
-            if let Some(hits) = value.get_mut("lines").and_then(Value::as_array_mut) {
-                for hit in hits {
-                    link(hit);
-                }
-            }
-            Ok::<Value, anyhow::Error>(value)
+            action(&repo)
         })
         .await
         .map_err(|e| e.to_string())?
