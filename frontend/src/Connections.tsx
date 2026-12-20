@@ -1,0 +1,240 @@
+import { useId, useState } from "react";
+import { useIntl } from "react-intl";
+import {
+  autoUpdate,
+  flip,
+  offset,
+  shift,
+  useFloating,
+} from "@floating-ui/react-dom";
+import { Tabs } from "@base-ui/react/tabs";
+import { Check, Copy, Plug } from "lucide-react";
+import { Modal, Skeleton } from "./Controls";
+import { useText } from "./i18n";
+import s from "./Settings.module.css";
+import layout from "./WorkspaceSettings.module.css";
+type Grant = {
+  id: string;
+  name: string;
+  clientId: string;
+  connected: number | null;
+  future: boolean;
+  spaces: { name: string; folders: string[] | "all"; unavailable?: boolean }[];
+};
+export type Account = {
+  username: string;
+  endpoint: string;
+  now: number;
+  grants: Grant[];
+  state?: "loading" | "error" | "revoked";
+  onRetry: () => void;
+  onRevoke: (id: string) => Promise<boolean>;
+};
+function ConnectedTime({ at, now }: { at: number; now: number }) {
+  const t = useText(),
+    intl = useIntl(),
+    id = useId();
+  const [hover, setHover] = useState(false),
+    [focus, setFocus] = useState(false);
+  const { refs, floatingStyles } = useFloating({
+    placement: "top",
+    middleware: [offset(6), flip(), shift({ padding: 8 })],
+    whileElementsMounted: autoUpdate,
+  });
+  const seconds = (at - now) / 1000;
+  const unit =
+    Math.abs(seconds) >= 86400
+      ? "day"
+      : Math.abs(seconds) >= 3600
+        ? "hour"
+        : Math.abs(seconds) >= 60
+          ? "minute"
+          : "second";
+  const time = intl.formatRelativeTime(
+    Math.trunc(
+      seconds / { day: 86400, hour: 3600, minute: 60, second: 1 }[unit],
+    ),
+    unit,
+  );
+  const iso = new Date(at).toISOString();
+  return (
+    <>
+      <time
+        ref={refs.setReference}
+        dateTime={iso}
+        tabIndex={0}
+        aria-describedby={hover || focus ? id : undefined}
+        onMouseEnter={() => setHover(true)}
+        onMouseLeave={() => setHover(false)}
+        onFocus={() => setFocus(true)}
+        onBlur={() => setFocus(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setFocus(false);
+            setHover(false);
+          }
+        }}
+      >
+        {t("mcp.when", { time })}
+      </time>
+      {(hover || focus) && (
+        <span
+          ref={refs.setFloating}
+          style={floatingStyles}
+          id={id}
+          role="tooltip"
+          className={s.tip}
+        >
+          {iso.slice(0, 19).replace("T", " ")} UTC
+        </span>
+      )}
+    </>
+  );
+}
+export function Connections({ account }: { account: Account }) {
+  const t = useText();
+  const { endpoint, grants, state, onRetry, onRevoke, now } = account;
+  const [grant, confirm] = useState<Grant>();
+  const [busy, wait] = useState(false),
+    [error, fail] = useState(false);
+  const [copied, mark] = useState<boolean>();
+  const commands = [
+    endpoint,
+    "codex mcp add mimepad --url " +
+      endpoint +
+      "\ncodex mcp login mimepad --scopes notes",
+    "claude mcp add --transport http mimepad " + endpoint,
+    "opencode mcp add mimepad --url " +
+      endpoint +
+      "\nopencode mcp auth mimepad",
+  ];
+  async function revoke() {
+    if (!grant || busy) return;
+    wait(true);
+    fail(false);
+    try {
+      if (await onRevoke(grant.id)) confirm(undefined);
+      else fail(true);
+    } catch {
+      fail(true);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className={s.connections}>
+      <h2>{t("mcp.connect")}</h2>
+      <Tabs.Root defaultValue={0} onValueChange={() => mark(undefined)}>
+        <Tabs.List
+          className={layout.methods + " " + s.tabs}
+          aria-label={t("mcp.connect")}
+        >
+          {[t("space.general"), "Codex", "Claude Code", "OpenCode CLI"].map(
+            (name, i) => (
+              <Tabs.Tab value={i} key={name}>
+                {name}
+              </Tabs.Tab>
+            ),
+          )}
+        </Tabs.List>
+        {commands.map((command, i) => (
+          <Tabs.Panel key={command} value={i}>
+            {i === 0 && <p>{t("mcp.general")}</p>}
+            <div className={s.command}>
+              <code>{command}</code>
+              <button
+                aria-label={t(copied ? "mcp.copied" : "mcp.copy")}
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(command);
+                    mark(true);
+                  } catch {
+                    mark(false);
+                  }
+                }}
+              >
+                {copied ? <Check /> : <Copy />}
+              </button>
+            </div>
+            {copied !== undefined && (
+              <small role="status">
+                {t(copied ? "mcp.copied" : "mcp.copyError")}
+              </small>
+            )}
+            {i === 2 && <p>{t("mcp.claude")}</p>}
+            <p>{t("mcp.verify")}</p>
+          </Tabs.Panel>
+        ))}
+      </Tabs.Root>
+      <h2>{t("mcp.connections")}</h2>
+      {state === "revoked" && <p role="status">{t("mcp.revoked")}</p>}
+      {state === "loading" ? (
+        <Skeleton rows={3} label={t("mcp.load")} />
+      ) : state === "error" ? (
+        <div role="alert">
+          {t("mcp.loadError")}
+          <button onClick={onRetry}>{t("shared.retry")}</button>
+        </div>
+      ) : !grants.length ? (
+        <p>{t("mcp.noClients")}</p>
+      ) : (
+        grants.map((g) => (
+          <section className={s.grant} key={g.id}>
+            <div className={s.name}>
+              <Plug />
+              <strong>{g.name}</strong>
+              <button
+                className={s.revoke}
+                onClick={() => {
+                  fail(false);
+                  confirm(g);
+                }}
+              >
+                {t("mcp.revoke")}
+              </button>
+            </div>
+            <small>{g.clientId}</small>
+            <small>
+              {g.connected === null ? (
+                t("mcp.unknown")
+              ) : (
+                <ConnectedTime at={g.connected} now={now} />
+              )}
+            </small>
+            {g.future && <div>{t("mcp.all")}</div>}
+            {g.spaces.map((space) => (
+              <div key={space.name}>
+                <b>{space.name}</b> ·{" "}
+                {space.unavailable
+                  ? t("mcp.unavailable")
+                  : space.folders === "all"
+                    ? t("mcp.every")
+                    : space.folders.join(", ")}
+              </div>
+            ))}
+          </section>
+        ))
+      )}
+      {grant && (
+        <Modal
+          title={t("mcp.confirm", { client: grant.name })}
+          onClose={() => {
+            if (!busy) confirm(undefined);
+          }}
+        >
+          <p>{grant.clientId}</p>
+          <p>{t("mcp.detail")}</p>
+          {error && <p role="alert">{t("mcp.failed")}</p>}
+          <div className={s.actions}>
+            <button disabled={busy} onClick={() => confirm(undefined)}>
+              {t("shared.cancel")}
+            </button>
+            <button className="primary" disabled={busy} onClick={revoke}>
+              {t(busy ? "mcp.revoking" : "mcp.revoke")}
+            </button>
+          </div>
+        </Modal>
+      )}
+    </div>
+  );
+}

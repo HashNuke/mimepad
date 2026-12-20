@@ -14,6 +14,7 @@ export const General: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(c.queryByRole("button", { name: "MCP" })).toBeNull();
     await expect(c.getByRole("heading", { name: "General" })).toBeVisible();
     await expect(
       c.getByRole("textbox", { name: /Workspace name|Nombre del espacio/ }),

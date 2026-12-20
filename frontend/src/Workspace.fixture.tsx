@@ -2,6 +2,7 @@ import { DraftRecovery } from "./WorkspaceMenu";
 import { firstLineTitle } from "./noteTitle";
 import { useIntl } from "react-intl";
 import { useText } from "./i18n";
+import { account } from "./mcp.fixture";
 import { Settings } from "./Settings";
 import { useEffect, useRef, useState } from "react";
 
@@ -419,6 +420,19 @@ export function Workspace({
   }
   const spaces = workspaceControl?.(recovery !== undefined ? "failed" : state);
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
+  if (settings)
+    return (
+      <Settings
+        account={account}
+        theme={theme}
+        timeZone={timeZone}
+        onSave={(zone) => {
+          setZone(zone);
+          showSettings(false);
+        }}
+        onClose={() => showSettings(false)}
+      />
+    );
   return (
     <>
       {spaces?.page}
@@ -684,17 +698,6 @@ export function Workspace({
           />
         )}
       </div>
-      {settings && (
-        <Settings
-          theme={theme}
-          timeZone={timeZone}
-          onSave={(zone) => {
-            setZone(zone);
-            showSettings(false);
-          }}
-          onClose={() => showSettings(false)}
-        />
-      )}
       {compare && (
         <CompareVersions
           draft={source}
