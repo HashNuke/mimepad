@@ -13,7 +13,7 @@
   justify-content: start;
   padding: 0 6px;
   gap: 8px;
-  font-weight: 600;
+  font-weight: 500;
 }
 .trigger > svg {
   margin-left: auto;
@@ -62,9 +62,7 @@
   background: transparent;
 }
 .search,
-.line,
-.tabs,
-.summary {
+.line {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -101,8 +99,7 @@
   min-height: 54px;
 }
 .caption,
-.line strong,
-.summary strong {
+.line strong {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
@@ -112,8 +109,7 @@
   line-height: 1.55;
 }
 .root small,
-.root p,
-.body output {
+.root p {
   display: block;
   color: var(--sub);
   font-size: 13px;
@@ -135,44 +131,9 @@
   gap: 14px;
   margin-top: 12px;
 }
-.body p,
-.body h3 {
-  margin: 0;
-}
-.body h3 {
-  font-size: 13px;
-  border-top: 1px solid var(--line);
-  padding-top: 14px;
-}
-.summary {
-  padding-bottom: 3px;
-}
-.tabs {
-  gap: 4px;
-  padding: 4px;
-  border-radius: 10px;
-  background: var(--rail);
-}
-:global(.mp) .tabs button {
-  flex: 1;
-  font-size: 13px;
-  line-height: 1.2;
-  padding: 6px;
-  color: var(--sub);
-}
-:global(.mp) .tabs button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--bg);
-  box-shadow: 0 1px 5px #1c1a301a;
-  font-weight: 600;
-}
 :global(.mp) .body form {
   margin: 0;
   gap: 10px;
-}
-.body output {
-  color: var(--accent);
-  margin-bottom: 5px;
 }
 .line {
   flex-wrap: wrap;
@@ -183,18 +144,6 @@
 .line .caption {
   flex-basis: 80px;
 }
-.line select {
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-  border-radius: 7px;
-  padding: 7px;
-  font: inherit;
-  max-width: 100%;
-}
-.line select:disabled {
-  color: var(--sub);
-}
 :global(.mp) .line button {
   padding: 0 8px;
   font-size: 13px;
@@ -202,7 +151,6 @@
 .line button:global(.primary) {
   flex: auto;
 }
-:global(.mp) .body button.danger,
 .root [role="alert"] {
   color: var(--warning);
 }
@@ -243,20 +191,14 @@
   :global(.mp) .root dialog button {
     min-height: 40px;
   }
-  .line select {
-    min-height: 40px;
-  }
 }
 
 nav .root {
   max-width: none;
   margin-top: -10px;
 }
-:global(.mp) .root .body h3 {
-  margin-top: 0;
-}
-:global(.mp) .root .body button:disabled,
-.line select:disabled {
+
+:global(.mp) .root .body button:disabled {
   opacity: 1;
   color: var(--sub);
   background: var(--rail);
@@ -274,4 +216,17 @@ nav .root {
   box-shadow: var(--shadow);
   border-radius: 12px;
   z-index: 30;
+}
+
+:global(.mp) .search input:focus {
+  outline: none;
+}
+.search:focus-within {
+  border-color: var(--sub);
+  color: var(--ink);
+  box-shadow: 0 1px var(--sub);
+}
+:global(.mp) .results button[data-option],
+.results .caption strong {
+  font-weight: 500;
 }

@@ -1,3 +1,4 @@
+import { WorkspaceSettings, type Section } from "./WorkspaceSettings";
 import { docs } from "./fixtures";
 import { useEffect, useState } from "react";
 import { Workspace, type Demo } from "./Workspace.fixture";
@@ -47,7 +48,7 @@ const inbox: MenuProps["invitations"] = [
 ];
 export type Scenario = {
   start?: string;
-  panel?: Panel;
+  panel?: Panel | Section;
   failure?: Failure;
   loading?: boolean;
   slow?: boolean;
@@ -69,9 +70,23 @@ export function Spaces({
   theme,
   pane = "nav",
 }: Scenario) {
+  const [section, navigate] = useState<Section | undefined>(
+    panel === "settings" || panel === "leave" || panel === "members"
+      ? panel
+      : undefined,
+  );
+  const [creating, create] = useState(false);
   const [active, select] = useState(start);
   const [opened, markOpened] = useState(false);
   const [all, update] = useState(spaces);
+  // Keep the address registry independent of the memberships visible in the switcher.
+  const [claimed] = useState(
+    () =>
+      new Set([
+        ...spaces.map((w) => w.slug),
+        ...inbox.map((i) => i.name.toLowerCase().replace(" ", "-")),
+      ]),
+  );
   const current = all.find((w) => w.id === active)!;
   const [requests, respond] = useState(noInvites ? [] : inbox);
   const [groups, save] = useState<
@@ -148,6 +163,7 @@ export function Spaces({
       switch (action.kind) {
         case "switch":
           markOpened(true);
+          create(false);
           select(action.value);
           break;
         case "create": {
@@ -159,20 +175,25 @@ export function Spaces({
               .slice(0, 63)
               .replace(/^-|-$/g, "") || "workspace";
           let slug = base;
-          for (let n = 2; all.some((w) => w.slug === slug); n++)
-            slug = base.slice(0, 62 - String(n).length) + "-" + n;
+          for (let n = 2; claimed.has(slug); n++)
+            slug =
+              base.slice(0, 62 - String(n).length).replace(/-$/, "") + "-" + n;
+          claimed.add(slug);
           update([...all, { id, name: action.value, slug, role: "admin" }]);
           save({
             ...groups,
             [id]: { members: initialMembers.slice(0, 1), pending: [] },
           });
           markOpened(true);
+          create(false);
           select(id);
           break;
         }
-        case "slug":
-          if (all.some((w) => w.slug === action.value)) return "taken";
-          amend({ slug: action.value });
+        case "general":
+          if (current.slug !== action.slug && claimed.has(action.slug))
+            return "taken";
+          claimed.add(action.slug);
+          amend({ slug: action.slug, name: action.name });
           break;
         case "invite":
           if (
@@ -219,23 +240,46 @@ export function Spaces({
           break;
         }
         case "leave":
+          navigate(undefined);
           markOpened(true);
+          create(false);
           update(all.filter((w) => w !== current));
           select("me");
           break;
       }
     }
-    return (
+    const initialPanel =
+      panel === "list" || panel === "create" || panel === "inbox"
+        ? panel
+        : undefined;
+    const control = (
       <WorkspaceMenu
-        key={active}
+        key={active + String(creating)}
         current={current}
         spaces={all}
         invitations={requests}
-        origin="https://notes.example.com"
-        initialPanel={!opened ? panel : undefined}
+        initialPanel={creating ? "create" : !opened ? initialPanel : undefined}
         loading={loading}
+        onSettings={() => {
+          markOpened(true);
+          create(false);
+          navigate("settings");
+        }}
+        onRequest={onRequest}
+      />
+    );
+    const page = section ? (
+      <WorkspaceSettings
+        current={current}
+        initialSection={section}
+        onBack={() => navigate(undefined)}
+        onCreate={() => {
+          navigate(undefined);
+          create(true);
+        }}
+        origin="https://notes.example.com"
         canLeave={!personal && !last}
-        canEditAddress={current.role === "admin"}
+        canEdit={current.role === "admin"}
         roster={
           roster && current.role === "admin"
             ? {
@@ -249,9 +293,13 @@ export function Spaces({
         }
         onRequest={onRequest}
       />
-    );
+    ) : null;
+    return { control, page };
   }
-  if (onlyMenu) return menu("saved");
+  if (onlyMenu) {
+    const { page, control } = menu("saved");
+    return page ?? control;
+  }
   return (
     <Workspace
       key={active}

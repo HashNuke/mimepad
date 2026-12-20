@@ -27,7 +27,10 @@ import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
 export type Demo = {
-  workspaceControl?: (state: SaveState) => React.ReactNode;
+  workspaceControl?: (state: SaveState) => {
+    control: React.ReactNode;
+    page: React.ReactNode;
+  };
   memory?: {
     scenes?: Map<string, ReturnType<typeof diagram>>;
     files?: Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>;
@@ -225,288 +228,295 @@ export function Workspace({
     );
     markEdited();
   }
+  const spaces = workspaceControl?.(recovery !== undefined ? "failed" : state);
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
   return (
     <>
-      <Library
-        workspaceControl={workspaceControl?.(
-          recovery !== undefined ? "failed" : state,
-        )}
-        canPurge={canPurge}
-        onSettings={() => showSettings(true)}
-        documents={items.map((d) => ({
-          ...d,
-          searchText: drafts[keyOf(d)],
-          group:
-            d.group === "Today"
-              ? t("library.today")
-              : d.group === "Yesterday"
-                ? t("library.yesterday")
-                : t("library.week"),
-          date:
-            d.date === "Just now"
-              ? intl.formatRelativeTime(0, "second", { numeric: "auto" })
-              : intl.formatDate(
-                  d.date,
-                  d.group === "Past 7 days"
-                    ? { timeZone, month: "short", day: "numeric" }
-                    : { timeZone, hour: "numeric", minute: "2-digit" },
-                ),
-        }))}
-        folders={groups}
-        trash={trash}
-        scope={scope}
-        selected={item}
-        query={search}
-        onSearch={find}
-        onScope={setScope}
-        onSelect={open}
-        colors={colors}
-        actions={
-          initial === "readonly"
-            ? undefined
-            : {
-                renameDocument(d, title) {
-                  setItems((all) =>
-                    all.map((x) =>
-                      keyOf(x) === keyOf(d)
-                        ? {
-                            ...x,
-                            title,
-                            autoTitle: false,
-                            modified: new Date().toISOString(),
-                          }
-                        : x,
-                    ),
-                  );
-                  if (keyOf(d) === key) markEdited();
-                },
-                moveDocument(d, folder) {
-                  setItems((all) =>
-                    all.map((x) =>
-                      keyOf(x) === keyOf(d) ? { ...x, folder } : x,
-                    ),
-                  );
-                  if (keyOf(d) === key && "folder" in scope)
-                    setScope({ folder });
-                },
-                duplicateDocument(d) {
-                  const original = items.find((x) => keyOf(x) === keyOf(d))!;
-                  const copy = {
-                    ...original,
-                    title: t("menu.copy", { title: d.title }),
-                    autoTitle: false,
-                    id: Date.now(),
-                    date: "Just now",
-                    modified: new Date().toISOString(),
-                    group: "Today",
-                  };
-                  const src = keyOf(original),
-                    dest = keyOf(copy);
-                  if (d.kind === "drawing") {
-                    scenes.set(dest, structuredClone(scenes.get(src) ?? []));
-                    files.set(dest, structuredClone(files.get(src) ?? {}));
-                  } else
-                    setDrafts((all) => ({
-                      ...all,
-                      [dest]: all[src] ?? original.snippet,
-                    }));
-                  setItems((all) => [copy, ...all]);
-                  open(copy);
-                },
-                deleteDocument(d) {
-                  moveToTrash(d.folder, d);
-                },
-                restore(entry) {
-                  let folder = entry.folder;
-                  if (entry.kind === "folder") {
-                    let suffix = 2;
-                    while (groups.includes(folder))
-                      folder = entry.folder + " (" + suffix++ + ")";
-                  }
-                  if (!groups.includes(folder)) {
-                    setGroups((all) => [...all, folder]);
-                    setColors((old) => new Map(old).set(folder, entry.color));
-                  }
-                  setItems((all) => [
-                    ...entry.documents.map((d) => ({ ...d, folder })),
-                    ...all,
-                  ]);
-                  removeEntry(entry);
-                },
-                purge(entry) {
-                  const next = { ...drafts };
-                  for (const d of entry.documents) {
-                    const id = keyOf(d);
-                    scenes.delete(id);
-                    files.delete(id);
-                    delete next[id];
-                  }
-                  setDrafts(next);
-                  removeEntry(entry);
-                },
-                renameFolder(folder, name) {
-                  setGroups((all) => all.map((f) => (f === folder ? name : f)));
-                  setItems((all) =>
-                    all.map((d) =>
-                      d.folder === folder ? { ...d, folder: name } : d,
-                    ),
-                  );
-                  setColors((old) => {
-                    const next = new Map(old);
-                    next.set(name, old.get(folder) ?? "slate");
-                    next.delete(folder);
-                    return next;
-                  });
-                  if ("folder" in scope && scope.folder === folder)
-                    setScope({ folder: name });
-                },
-                changeColor(folder, color) {
-                  setColors((old) => new Map(old).set(folder, color));
-                },
-                deleteFolder(folder) {
-                  moveToTrash(folder);
-                  setGroups((all) => all.filter((f) => f !== folder));
-                  setColors((old) => {
-                    const next = new Map(old);
-                    next.delete(folder);
-                    return next;
-                  });
-                  if ("folder" in scope && scope.folder === folder)
-                    setScope({ collection: "All documents" });
-                },
-              }
-        }
-        onSignOut={() => login(false)}
-        username="Mira Patel"
-        status={load}
-        onRetry={() => {
-          setLoad(undefined);
-          open(docs[0]);
-        }}
-        startPane={pane ?? (query || !item ? "list" : "page")}
-        onStar={(d) =>
-          setItems((all) =>
-            all.map((x) =>
-              keyOf(x) === keyOf(d) ? { ...x, starred: !x.starred } : x,
-            ),
-          )
-        }
-        onCreate={(kind, title, folder) => {
-          const group = kind === "folder" ? title : folder!.trim();
-          if (!groups.includes(group)) setGroups([...groups, group]);
-          setScope({ folder: group });
-          find("");
-          if (kind === "folder") {
-            select("");
-            return;
-          }
-          const doc = {
-            kind,
-            title: title || t("library.untitled"),
-            autoTitle: kind === "note" && !title,
-            folder: group,
-            id: Date.now(),
-            date: "Just now",
-            group: "Today",
-            snippet: "",
-          };
-          setItems([doc, ...items]);
-          open(doc);
-        }}
-        tools={
-          item?.kind === "note" || state === "readonly" ? (
-            <SaveStatus state={state} />
-          ) : (
-            <DrawingTools state={state} onInsert={() => setInsert(true)} />
-          )
-        }
-      >
-        {!item ? null : item.kind === "drawing" ? (
-          <Drawing
-            viewModeEnabled={state === "readonly"}
-            key={key}
-            theme={theme}
-            initialData={{
-              elements: scenes.get(key) ?? [],
-              files: files.get(key),
-              scrollToContent: true,
-              appState: {
-                zoom: {
-                  value: (window.innerWidth < 780 ? 0.44 : 0.82) as ReturnType<
-                    ExcalidrawImperativeAPI["getAppState"]
-                  >["zoom"]["value"],
-                },
-              },
-            }}
-            excalidrawAPI={(a) => {
-              api.current = a;
-            }}
-            onChange={(elements, _, assets) => {
-              files.set(key, assets);
-              scenes.set(key, [...elements]);
-            }}
-          />
-        ) : (
-          <Note
-            key={key}
-            title={item.title}
-            source={source}
-            state={state}
-            created={intl.formatDate(
-              item.date === "Just now"
-                ? item.id
-                : Math.min(
-                    Date.parse(item.date),
-                    Date.parse("2026-12-16T18:00:00Z"),
+      {spaces?.page}
+      <div hidden={!!spaces?.page}>
+        <Library
+          workspaceControl={spaces?.control}
+          canPurge={canPurge}
+          onSettings={() => showSettings(true)}
+          documents={items.map((d) => ({
+            ...d,
+            searchText: drafts[keyOf(d)],
+            group:
+              d.group === "Today"
+                ? t("library.today")
+                : d.group === "Yesterday"
+                  ? t("library.yesterday")
+                  : t("library.week"),
+            date:
+              d.date === "Just now"
+                ? intl.formatRelativeTime(0, "second", { numeric: "auto" })
+                : intl.formatDate(
+                    d.date,
+                    d.group === "Past 7 days"
+                      ? { timeZone, month: "short", day: "numeric" }
+                      : { timeZone, hour: "numeric", minute: "2-digit" },
                   ),
-              {
-                timeZone,
-                dateStyle: "medium",
-              },
-            )}
-            modified={intl.formatDate(
-              item.modified ?? (item.date === "Just now" ? item.id : item.date),
-              { timeZone, dateStyle: "medium" },
-            )}
-            onChange={update}
-            onRetry={() => setState("saving")}
-            onCompare={() => showCompare(true)}
-            figure={(src) =>
-              src === "/drawings/7" && linkedDrawing
-                ? {
-                    label: linkedDrawing.title,
-                    previewURL: image,
-                    open: () => open(linkedDrawing),
-                  }
-                : undefined
+          }))}
+          folders={groups}
+          trash={trash}
+          scope={scope}
+          selected={item}
+          query={search}
+          onSearch={find}
+          onScope={setScope}
+          onSelect={open}
+          colors={colors}
+          actions={
+            initial === "readonly"
+              ? undefined
+              : {
+                  renameDocument(d, title) {
+                    setItems((all) =>
+                      all.map((x) =>
+                        keyOf(x) === keyOf(d)
+                          ? {
+                              ...x,
+                              title,
+                              autoTitle: false,
+                              modified: new Date().toISOString(),
+                            }
+                          : x,
+                      ),
+                    );
+                    if (keyOf(d) === key) markEdited();
+                  },
+                  moveDocument(d, folder) {
+                    setItems((all) =>
+                      all.map((x) =>
+                        keyOf(x) === keyOf(d) ? { ...x, folder } : x,
+                      ),
+                    );
+                    if (keyOf(d) === key && "folder" in scope)
+                      setScope({ folder });
+                  },
+                  duplicateDocument(d) {
+                    const original = items.find((x) => keyOf(x) === keyOf(d))!;
+                    const copy = {
+                      ...original,
+                      title: t("menu.copy", { title: d.title }),
+                      autoTitle: false,
+                      id: Date.now(),
+                      date: "Just now",
+                      modified: new Date().toISOString(),
+                      group: "Today",
+                    };
+                    const src = keyOf(original),
+                      dest = keyOf(copy);
+                    if (d.kind === "drawing") {
+                      scenes.set(dest, structuredClone(scenes.get(src) ?? []));
+                      files.set(dest, structuredClone(files.get(src) ?? {}));
+                    } else
+                      setDrafts((all) => ({
+                        ...all,
+                        [dest]: all[src] ?? original.snippet,
+                      }));
+                    setItems((all) => [copy, ...all]);
+                    open(copy);
+                  },
+                  deleteDocument(d) {
+                    moveToTrash(d.folder, d);
+                  },
+                  restore(entry) {
+                    let folder = entry.folder;
+                    if (entry.kind === "folder") {
+                      let suffix = 2;
+                      while (groups.includes(folder))
+                        folder = entry.folder + " (" + suffix++ + ")";
+                    }
+                    if (!groups.includes(folder)) {
+                      setGroups((all) => [...all, folder]);
+                      setColors((old) => new Map(old).set(folder, entry.color));
+                    }
+                    setItems((all) => [
+                      ...entry.documents.map((d) => ({ ...d, folder })),
+                      ...all,
+                    ]);
+                    removeEntry(entry);
+                  },
+                  purge(entry) {
+                    const next = { ...drafts };
+                    for (const d of entry.documents) {
+                      const id = keyOf(d);
+                      scenes.delete(id);
+                      files.delete(id);
+                      delete next[id];
+                    }
+                    setDrafts(next);
+                    removeEntry(entry);
+                  },
+                  renameFolder(folder, name) {
+                    setGroups((all) =>
+                      all.map((f) => (f === folder ? name : f)),
+                    );
+                    setItems((all) =>
+                      all.map((d) =>
+                        d.folder === folder ? { ...d, folder: name } : d,
+                      ),
+                    );
+                    setColors((old) => {
+                      const next = new Map(old);
+                      next.set(name, old.get(folder) ?? "slate");
+                      next.delete(folder);
+                      return next;
+                    });
+                    if ("folder" in scope && scope.folder === folder)
+                      setScope({ folder: name });
+                  },
+                  changeColor(folder, color) {
+                    setColors((old) => new Map(old).set(folder, color));
+                  },
+                  deleteFolder(folder) {
+                    moveToTrash(folder);
+                    setGroups((all) => all.filter((f) => f !== folder));
+                    setColors((old) => {
+                      const next = new Map(old);
+                      next.delete(folder);
+                      return next;
+                    });
+                    if ("folder" in scope && scope.folder === folder)
+                      setScope({ collection: "All documents" });
+                  },
+                }
+          }
+          onSignOut={() => login(false)}
+          username="Mira Patel"
+          status={load}
+          onRetry={() => {
+            setLoad(undefined);
+            open(docs[0]);
+          }}
+          startPane={pane ?? (query || !item ? "list" : "page")}
+          onStar={(d) =>
+            setItems((all) =>
+              all.map((x) =>
+                keyOf(x) === keyOf(d) ? { ...x, starred: !x.starred } : x,
+              ),
+            )
+          }
+          onCreate={(kind, title, folder) => {
+            const group = kind === "folder" ? title : folder!.trim();
+            if (!groups.includes(group)) setGroups([...groups, group]);
+            setScope({ folder: group });
+            find("");
+            if (kind === "folder") {
+              select("");
+              return;
             }
-            onImage={async (file) => {
-              const src = "/api/attachments/" + Date.now();
-              uploads.set(src, URL.createObjectURL(file));
-              return src;
+            const doc = {
+              kind,
+              title: title || t("library.untitled"),
+              autoTitle: kind === "note" && !title,
+              folder: group,
+              id: Date.now(),
+              date: "Just now",
+              group: "Today",
+              snippet: "",
+            };
+            setItems([doc, ...items]);
+            open(doc);
+          }}
+          tools={
+            item?.kind === "note" || state === "readonly" ? (
+              <SaveStatus state={state} />
+            ) : (
+              <DrawingTools state={state} onInsert={() => setInsert(true)} />
+            )
+          }
+        >
+          {!item ? null : item.kind === "drawing" ? (
+            <Drawing
+              viewModeEnabled={state === "readonly"}
+              key={key}
+              theme={theme}
+              initialData={{
+                elements: scenes.get(key) ?? [],
+                files: files.get(key),
+                scrollToContent: true,
+                appState: {
+                  zoom: {
+                    value: (window.innerWidth < 780
+                      ? 0.44
+                      : 0.82) as ReturnType<
+                      ExcalidrawImperativeAPI["getAppState"]
+                    >["zoom"]["value"],
+                  },
+                },
+              }}
+              excalidrawAPI={(a) => {
+                api.current = a;
+              }}
+              onChange={(elements, _, assets) => {
+                files.set(key, assets);
+                scenes.set(key, [...elements]);
+              }}
+            />
+          ) : (
+            <Note
+              key={key}
+              title={item.title}
+              source={source}
+              state={state}
+              created={intl.formatDate(
+                item.date === "Just now"
+                  ? item.id
+                  : Math.min(
+                      Date.parse(item.date),
+                      Date.parse("2026-12-16T18:00:00Z"),
+                    ),
+                {
+                  timeZone,
+                  dateStyle: "medium",
+                },
+              )}
+              modified={intl.formatDate(
+                item.modified ??
+                  (item.date === "Just now" ? item.id : item.date),
+                { timeZone, dateStyle: "medium" },
+              )}
+              onChange={update}
+              onRetry={() => setState("saving")}
+              onCompare={() => showCompare(true)}
+              figure={(src) =>
+                src === "/drawings/7" && linkedDrawing
+                  ? {
+                      label: linkedDrawing.title,
+                      previewURL: image,
+                      open: () => open(linkedDrawing),
+                    }
+                  : undefined
+              }
+              onImage={async (file) => {
+                const src = "/api/attachments/" + Date.now();
+                uploads.set(src, URL.createObjectURL(file));
+                return src;
+              }}
+              resolveImage={(src) =>
+                uploads.get(src) ??
+                (src.startsWith("/api/attachments/") ? src : "")
+              }
+            />
+          )}
+        </Library>
+        {recovery !== undefined && (
+          <DraftRecovery
+            onDownload={() => {
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(
+                new Blob([recovery], { type: "text/markdown" }),
+              );
+              a.download = "draft.md";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 1000);
             }}
-            resolveImage={(src) =>
-              uploads.get(src) ??
-              (src.startsWith("/api/attachments/") ? src : "")
-            }
+            onDiscard={() => recover(undefined)}
           />
         )}
-      </Library>
-      {recovery !== undefined && (
-        <DraftRecovery
-          onDownload={() => {
-            const a = document.createElement("a");
-            a.href = URL.createObjectURL(
-              new Blob([recovery], { type: "text/markdown" }),
-            );
-            a.download = "draft.md";
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-          }}
-          onDiscard={() => recover(undefined)}
-        />
-      )}
+      </div>
       {settings && (
         <Settings
           theme={theme}

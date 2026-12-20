@@ -471,7 +471,24 @@ function workspaceScenario(options: Scenario): Story {
   };
 }
 export const Workspaces = workspaceScenario({});
-export const WorkspaceDropdown = workspaceScenario({ panel: "list" });
+export const WorkspaceDropdown: Story = {
+  ...workspaceScenario({ panel: "list" }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const search = c.getByRole("searchbox", {
+      name: /Search workspaces|Buscar espacios/,
+    });
+    await userEvent.click(search);
+    await expect(getComputedStyle(search).outlineStyle).toBe("none");
+    await expect(
+      getComputedStyle(c.getByText("Northstar", { selector: "strong" }))
+        .fontWeight,
+    ).toBe(
+      getComputedStyle(c.getByText("Personal", { selector: "strong" }))
+        .fontWeight,
+    );
+  },
+};
 export const CreateWorkspace = workspaceScenario({ panel: "create" });
 export const WorkspaceSettings = workspaceScenario({ panel: "settings" });
 export const Members = workspaceScenario({ panel: "members" });

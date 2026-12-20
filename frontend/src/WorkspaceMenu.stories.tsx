@@ -6,7 +6,7 @@ const meta = {
   title: "MimePad/Workspaces/components/WorkspaceMenu",
   component: Spaces,
   args: { onlyMenu: true },
-  parameters: { layout: "padded" },
+  parameters: { layout: "fullscreen" },
   render: (args) => <Spaces {...args} />,
 } satisfies Meta<typeof Spaces>;
 export default meta;
@@ -62,7 +62,9 @@ export const SlugUnavailable: Story = {
   args: { panel: "settings" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const input = c.getByRole("textbox");
+    const input = c.getByRole("textbox", {
+      name: /Workspace URL|URL del espacio/,
+    });
     await userEvent.clear(input);
     await userEvent.type(input, "studio{Enter}");
     await expect(await c.findByRole("alert")).toBeVisible();
@@ -73,7 +75,9 @@ export const ChangeSlug: Story = {
   args: { panel: "settings" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    const input = c.getByRole("textbox");
+    const input = c.getByRole("textbox", {
+      name: /Workspace URL|URL del espacio/,
+    });
     await userEvent.clear(input);
     await userEvent.type(input, "-bad{Enter}");
     await expect(c.getByRole("alert")).toBeVisible();
@@ -138,17 +142,24 @@ export const Personal: Story = {
   args: { panel: "settings", start: "me" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Members$|^Miembros$/ }),
+    );
     await expect(
-      c.queryByRole("button", { name: /Members|Miembros/ }),
-    ).toBeNull();
-    await expect(c.getByRole("textbox")).toBeEnabled();
+      c.getByText(/personal workspace|espacio personal/i),
+    ).toBeVisible();
+    await expect(c.queryByRole("textbox")).toBeNull();
+    await expect(
+      c.getByRole("button", { name: /Create workspace|Crear espacio/ }),
+    ).toBeEnabled();
   },
 };
 export const Viewer: Story = {
   args: { panel: "settings", start: "view" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(c.queryByRole("textbox")).toBeNull();
+    for (const input of c.getAllByRole("textbox"))
+      await expect(input).toBeDisabled();
     await expect(
       c.queryByRole("button", { name: /Members|Miembros/ }),
     ).toBeNull();
@@ -171,8 +182,11 @@ export const RemoveMember: Story = {
     const c = within(canvasElement);
     const remove = () => c.getAllByRole("button", { name: /Remove|Quitar/ })[0];
     await userEvent.click(remove());
-    await expect(c.getByText(/sam/)).toBeVisible();
-    await userEvent.click(remove());
+    const dialog = within(c.getByRole("dialog"));
+    await expect(dialog.getByText(/sam/)).toBeVisible();
+    await userEvent.click(
+      dialog.getByRole("button", { name: /Remove|Quitar/ }),
+    );
     await waitFor(() => expect(c.queryByText("sam")).toBeNull());
   },
 };

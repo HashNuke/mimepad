@@ -9,9 +9,6 @@ import {
   Search,
   Settings2,
   UserRound,
-  LogOut,
-  Users,
-  Link2,
   Download,
 } from "lucide-react";
 import { Brand, Modal, Skeleton } from "./Controls";
@@ -33,32 +30,22 @@ export type Member = {
   protected?: boolean;
 };
 export type Invitation = { id: string; name: string; from: string; role: Role };
-export type Panel =
-  "list" | "create" | "settings" | "members" | "inbox" | "leave";
+export type Panel = "list" | "create" | "inbox";
 export type Request =
   | {
-      kind:
-        | "switch"
-        | "create"
-        | "slug"
-        | "accept"
-        | "decline"
-        | "remove"
-        | "revoke";
+      kind: "switch" | "create" | "accept" | "decline" | "remove" | "revoke";
       value: string;
     }
   | { kind: "role" | "invite"; value: string; role: Role }
-  | { kind: "leave" };
+  | { kind: "leave" }
+  | { kind: "general"; name: string; slug: string };
 export type Failure =
   "failed" | "failInvite" | "taken" | "saveFirst" | "failSwitch";
 export type MenuProps = {
   current: Space;
   spaces: Space[];
   invitations: Invitation[];
-  origin: string;
-  roster?: { members: Member[]; pending: Member[] };
-  canEditAddress: boolean;
-  canLeave: boolean;
+  onSettings: () => void;
   initialPanel?: Panel;
   loading?: boolean;
   onRequest: (request: Request, signal: AbortSignal) => Promise<Failure | void>;
@@ -70,41 +57,11 @@ function Badge({ space }: { space: Space }) {
     </span>
   );
 }
-function RoleSelect({
-  role,
-  label,
-  change,
-  disabled,
-}: {
-  role: Role;
-  label: string;
-  change: (role: Role) => void;
-  disabled: boolean;
-}) {
-  const t = useText();
-  return (
-    <select
-      aria-label={label}
-      value={role}
-      disabled={disabled}
-      onChange={(e) => change(e.target.value as Role)}
-    >
-      {(["viewer", "editor", "admin"] as const).map((r) => (
-        <option key={r} value={r}>
-          {t(`space.${r}`)}
-        </option>
-      ))}
-    </select>
-  );
-}
 export function WorkspaceMenu({
   current,
   spaces,
   invitations,
-  origin,
-  roster,
-  canEditAddress,
-  canLeave,
+  onSettings,
   initialPanel,
   loading,
   onRequest,
@@ -113,11 +70,7 @@ export function WorkspaceMenu({
   const [panel, setPanel] = useState<Panel | undefined>(initialPanel);
   const [query, filter] = useState("");
   const [name, rename] = useState("");
-  const [slug, edit] = useState(current.slug);
-  const [username, invite] = useState("");
-  const [role, choose] = useState<Role>("viewer");
-  const [remove, confirm] = useState<string>();
-  const [error, fail] = useState<Failure | "invalid" | "badSlug">();
+  const [error, fail] = useState<Failure | "invalid">();
   const [notice, notify] = useState<"invited" | "saved">();
   const [busy, wait] = useState(false);
   const task = useRef<AbortController | null>(null);
@@ -134,12 +87,8 @@ export function WorkspaceMenu({
     wait(false);
     fail(undefined);
     notify(undefined);
-    confirm(undefined);
     filter("");
     rename("");
-    edit(current.slug);
-    invite("");
-    choose("viewer");
     setPanel(next);
   }
   useEffect(() => () => task.current?.abort(), []);
@@ -173,28 +122,7 @@ export function WorkspaceMenu({
       switch (action.kind) {
         case "switch":
         case "create":
-        case "leave":
           show();
-          break;
-        case "role":
-          if (
-            roster?.members.some(
-              (m) => m.self && m.username === action.value,
-            ) &&
-            action.role !== "admin"
-          ) {
-            show();
-            break;
-          }
-          notify("saved");
-          break;
-        case "invite":
-          invite("");
-          notify("invited");
-          break;
-        case "remove":
-          confirm(undefined);
-          notify("saved");
           break;
         default:
           notify("saved");
@@ -218,15 +146,7 @@ export function WorkspaceMenu({
     </span>
   ) : null;
   const back = () => show();
-  const clean = slug.trim().toLowerCase();
-  const activeTitle =
-    panel === "leave"
-      ? "leave"
-      : panel === "inbox"
-        ? "inbox"
-        : panel === "create"
-          ? "create"
-          : "settings";
+  const activeTitle = panel === "inbox" ? "inbox" : "create";
   return (
     <div className={s.root}>
       <button
@@ -335,7 +255,13 @@ export function WorkspaceMenu({
                 <Plus />
                 {t("space.create")}
               </button>
-              <button disabled={busy} onClick={() => show("settings")}>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  back();
+                  onSettings();
+                }}
+              >
                 <Settings2 />
                 {t("space.settings")}
               </button>
@@ -416,232 +342,6 @@ export function WorkspaceMenu({
                   </div>
                 ))
               ))}
-            {panel === "leave" && (
-              <>
-                <p>{t("space.leaveDetail", { name: current.name })}</p>
-                <div className={s.line}>
-                  <button onClick={() => show("settings")}>
-                    {t("shared.cancel")}
-                  </button>
-                  <button
-                    className={s.danger}
-                    disabled={busy}
-                    onClick={() => send({ kind: "leave" })}
-                  >
-                    {t("space.leave")}
-                  </button>
-                </div>
-              </>
-            )}
-            {(panel === "settings" || panel === "members") && (
-              <>
-                <div className={s.summary}>
-                  <Badge space={current} />
-                  <strong>{display(current)}</strong>
-                  <small>{t(`space.${current.role}`)}</small>
-                </div>
-                {roster && (
-                  <div className={s.tabs}>
-                    <button
-                      aria-pressed={panel === "settings"}
-                      disabled={busy}
-                      onClick={() => show("settings")}
-                    >
-                      <Link2 />
-                      {t("space.address")}
-                    </button>
-                    <button
-                      aria-pressed={panel === "members"}
-                      disabled={busy}
-                      onClick={() => show("members")}
-                    >
-                      <Users />
-                      {t("space.members")}
-                    </button>
-                  </div>
-                )}
-                {panel === "settings" && (
-                  <>
-                    {current.personal && <p>{t("space.private")}</p>}
-                    {canEditAddress ? (
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (
-                            clean.length > 63 ||
-                            !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(clean)
-                          ) {
-                            fail("badSlug");
-                            return;
-                          }
-                          void send({ kind: "slug", value: clean });
-                        }}
-                      >
-                        <label>
-                          {t("space.address")}
-                          <input
-                            value={slug}
-                            disabled={busy}
-                            onChange={(e) => {
-                              edit(e.target.value);
-                              fail(undefined);
-                              notify(undefined);
-                            }}
-                          />
-                        </label>
-                        <div>
-                          <output>
-                            {origin}/w/{clean}
-                          </output>
-                          <small>{t("space.help")}</small>
-                        </div>
-                        <button
-                          className="primary"
-                          disabled={busy || clean === current.slug}
-                        >
-                          {t("shared.save")}
-                        </button>
-                      </form>
-                    ) : (
-                      <>
-                        <output>
-                          {origin}/w/{current.slug}
-                        </output>
-                        <p>{t(`space.${current.role}Hint`)}</p>
-                      </>
-                    )}
-                    {!current.personal &&
-                      (canLeave ? (
-                        <button
-                          disabled={busy}
-                          className={s.danger}
-                          onClick={() => show("leave")}
-                        >
-                          <LogOut />
-                          {t("space.leave")}
-                        </button>
-                      ) : (
-                        <p>{t("space.last")}</p>
-                      ))}
-                  </>
-                )}
-                {panel === "members" &&
-                  roster &&
-                  (remove ? (
-                    <>
-                      <p>{t("space.removeDetail", { name: remove })}</p>
-                      <div className={s.line}>
-                        <button
-                          disabled={busy}
-                          onClick={() => confirm(undefined)}
-                        >
-                          {t("shared.cancel")}
-                        </button>
-                        <button
-                          disabled={busy}
-                          className={s.danger}
-                          onClick={() =>
-                            send({ kind: "remove", value: remove })
-                          }
-                        >
-                          {t("space.remove")}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <form
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          if (username.trim())
-                            void send({
-                              kind: "invite",
-                              value: username.trim(),
-                              role,
-                            });
-                        }}
-                      >
-                        <label>
-                          {t("space.invite")}
-                          <input
-                            placeholder={t("space.user")}
-                            value={username}
-                            disabled={busy}
-                            onChange={(e) => {
-                              invite(e.target.value);
-                              fail(undefined);
-                              notify(undefined);
-                            }}
-                          />
-                        </label>
-                        <div className={s.line}>
-                          <RoleSelect
-                            role={role}
-                            label={t("space.role")}
-                            change={choose}
-                            disabled={busy}
-                          />
-                          <button
-                            className="primary"
-                            disabled={!username.trim() || busy}
-                          >
-                            {t("space.send")}
-                          </button>
-                        </div>
-                        <small>{t(`space.${role}Hint`)}</small>
-                      </form>
-                      <h3>{t("space.members")}</h3>
-                      {roster.members.map((m) => (
-                        <div key={m.username} className={s.line}>
-                          <strong>
-                            {m.username}
-                            {m.self && " · " + t("space.you")}
-                          </strong>
-                          <RoleSelect
-                            role={m.role}
-                            label={t("space.role") + " · " + m.username}
-                            disabled={busy || !!m.protected}
-                            change={(role) =>
-                              send({ kind: "role", value: m.username, role })
-                            }
-                          />
-                          {!m.self && (
-                            <button
-                              disabled={busy}
-                              className={s.danger}
-                              onClick={() => {
-                                fail(undefined);
-                                notify(undefined);
-                                confirm(m.username);
-                              }}
-                            >
-                              {t("space.remove")}
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                      {!canLeave && <small>{t("space.last")}</small>}
-                      {roster.pending.length > 0 && (
-                        <h3>{t("space.pending")}</h3>
-                      )}
-                      {roster.pending.map((m) => (
-                        <div key={m.username} className={s.line}>
-                          <strong>{m.username}</strong>
-                          <small>{t(`space.${m.role}`)}</small>
-                          <button
-                            disabled={busy}
-                            onClick={() =>
-                              send({ kind: "revoke", value: m.username })
-                            }
-                          >
-                            {t("space.revoke")}
-                          </button>
-                        </div>
-                      ))}
-                    </>
-                  ))}
-              </>
-            )}
             {status}
           </div>
         </Modal>

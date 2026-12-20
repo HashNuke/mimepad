@@ -131,6 +131,7 @@ export function Library({
       if (!(e.target as Element).closest(`.${styles.pop}`)) setMenu(undefined);
     };
     const key = (e: KeyboardEvent) => {
+      if (input.current?.closest("[hidden]")) return;
       if (e.key === "Escape") setMenu(undefined);
       if (
         !document.querySelector("dialog[open]") &&

@@ -13,16 +13,17 @@ const en = {
   "space.none": "No matching workspaces",
   "space.settings": "Workspace settings",
   "space.address": "Workspace URL",
+  "space.general": "General",
   "space.help":
-    "Use letters a–z, numbers and single hyphens. Old links will still work.",
+    "Changing the URL breaks old external links. Links between notes will keep working.",
   "space.invalid": "Choose a name other than Personal, up to 80 characters.",
   "space.badSlug":
-    "Use 1–63 characters. Start and end with a letter or number.",
+    "Use 1–63 letters (a–z) or digits, with single hyphens between words.",
   "space.taken": "This address is unavailable. Try another.",
   "space.intro":
     "You’ll be the first admin. Invite people from workspace settings.",
   "space.private":
-    "Only you can access Personal. Create a shared workspace to invite others.",
+    "This is your personal workspace. To share documents with others, create a separate workspace.",
   "space.members": "Members",
   "space.pending": "Pending invitations",
   "space.invite": "Invite by username",
@@ -229,17 +230,18 @@ const es: Record<Message, string> = {
   "space.none": "No hay espacios que coincidan",
   "space.settings": "Ajustes del espacio",
   "space.address": "URL del espacio",
+  "space.general": "General",
   "space.help":
-    "Usa letras a–z, números y guiones simples. Los enlaces anteriores seguirán funcionando.",
+    "Al cambiar la URL, los enlaces externos anteriores dejarán de funcionar. Los enlaces entre notas seguirán funcionando.",
   "space.invalid":
     "Elige un nombre distinto de Personal de hasta 80 caracteres.",
   "space.badSlug":
-    "Usa entre 1 y 63 caracteres. Empieza y termina con una letra o un número.",
+    "Usa entre 1 y 63 letras (a–z) o dígitos, con guiones simples entre palabras.",
   "space.taken": "Esta dirección no está disponible. Prueba otra.",
   "space.intro":
     "Serás el primer administrador. Invita a otras personas desde los ajustes del espacio.",
   "space.private":
-    "Solo tú puedes acceder a Personal. Crea un espacio compartido para invitar a otras personas.",
+    "Este es tu espacio personal. Para compartir documentos con otras personas, crea otro espacio.",
   "space.members": "Miembros",
   "space.pending": "Invitaciones pendientes",
   "space.invite": "Invitar por nombre de usuario",
