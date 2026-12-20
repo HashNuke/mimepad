@@ -167,3 +167,111 @@ async fn registration_claims_only_one_account_per_link() -> Result<()> {
     )?;
     Ok(())
 }
+
+#[tokio::test]
+async fn invitation_expiry_races_and_concurrent_slug_claims() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://notes.example/mcp")?)
+        .await?
+        .0;
+    crate::password::save(&repo, "alice", "test", true)?;
+    let owner = Spaces(&repo, 1);
+    let id = owner.apply(
+        1,
+        Action::Create {
+            value: "新".into()
+        },
+    )?["id"]
+        .as_i64()
+        .unwrap();
+    let issue = || -> Result<String> {
+        Ok(owner.apply(
+            id,
+            Action::Link {
+                role: "admin".into(),
+            },
+        )?["token"]
+            .as_str()
+            .unwrap()
+            .to_owned())
+    };
+    let token = issue()?;
+    repo.connect()?
+        .execute("INSERT OR REPLACE INTO invitations(token,workspace_id,sender,role,created) SELECT token,workspace_id,sender,role,unixepoch()-604800 FROM invitations", [])?;
+    assert!(preview(&repo, &token).is_err());
+    assert!(matches!(
+        owner
+            .apply(
+                id,
+                Action::Revoke {
+                    value: "missing".into()
+                }
+            )
+            .unwrap_err()
+            .downcast_ref::<rusqlite::Error>(),
+        Some(rusqlite::Error::QueryReturnedNoRows)
+    ));
+    let accept = |value| Spaces(&repo, 2).apply(0, Action::Accept { value });
+    assert!(accept(token).is_err());
+    assert!(
+        serde_json::from_value::<Action>(json!({"kind":"accept","value":"x","role":"admin"}))
+            .is_err()
+    );
+    let token = issue()?;
+    std::thread::scope(|s| {
+        let first = s.spawn(|| accept(token.clone()));
+        let second = s.spawn(|| {
+            owner.apply(
+                id,
+                Action::Revoke {
+                    value: token.clone(),
+                },
+            )
+        });
+        assert!(matches!(
+            race_error([first.join().unwrap(), second.join().unwrap()]),
+            rusqlite::Error::QueryReturnedNoRows
+        ));
+    });
+    if Spaces(&repo, 2).details(id).is_err() {
+        accept(issue()?)?;
+    }
+    std::thread::scope(|s| {
+        let first = s.spawn(|| owner.apply(id, Action::Leave));
+        let second = s.spawn(|| Spaces(&repo, 2).apply(id, Action::Leave));
+        assert_eq!(
+            race_error([first.join().unwrap(), second.join().unwrap()]).to_string(),
+            "last admin"
+        );
+    });
+    let claim = |user, slug: &str| {
+        Spaces(&repo, user).apply(
+            user,
+            Action::General {
+                name: "Personal".into(),
+                slug: slug.into(),
+            },
+        )
+    };
+    std::thread::scope(|s| {
+        let first = s.spawn(|| claim(1, "Team"));
+        let second = s.spawn(|| claim(2, "team"));
+        assert_eq!(
+            race_error([first.join().unwrap(), second.join().unwrap()]).to_string(),
+            "UNIQUE constraint failed: workspaces.slug"
+        );
+    });
+    assert!(claim(1, "personal-2").is_err());
+    Ok(())
+}
+
+fn race_error(outcomes: [Result<Value>; 2]) -> rusqlite::Error {
+    assert_eq!(outcomes.iter().filter(|x| x.is_ok()).count(), 1);
+    outcomes
+        .into_iter()
+        .find_map(Result::err)
+        .unwrap()
+        .downcast::<rusqlite::Error>()
+        .unwrap()
+}

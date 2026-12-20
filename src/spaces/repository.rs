@@ -77,7 +77,8 @@ impl Store<'_> {
             self.0.execute(
                 "DELETE FROM invitations WHERE token=? AND workspace_id=?",
                 params![token, self.2]
-            )? == 1
+            )? == 1,
+            rusqlite::Error::QueryReturnedNoRows
         );
         Ok(())
     }
