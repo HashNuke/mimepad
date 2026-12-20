@@ -139,6 +139,11 @@ export function Trash({
 }
 
 export type TrashPreview = {
+  count?: number;
+  browse?: (query: string, title: boolean) => void;
+  state?: "loading" | "error" | "more" | "end";
+  next?: () => void;
+  initialId?: string;
   initialOpen?: boolean;
   render: (doc: DocumentItem) => ReactNode;
   destination: (entry: TrashEntry) => string;
@@ -168,13 +173,14 @@ export function TrashBrowser({
   onList: () => void;
 }) {
   const t = useText();
-  const [chosen, select] = useState<string>();
+  const [chosen, select] = useState<string | undefined>(preview.initialId);
   const [pending, confirm] = useState<string>();
   const visible = entries.filter(
     (e): e is TrashEntry & { kind: "document" } => {
       if (e.kind !== "document") return false;
       const d = e.documents[0];
       return (
+        !!preview.browse ||
         !term ||
         d.title.toLowerCase().includes(term) ||
         (d.kind === "note" &&
@@ -182,7 +188,7 @@ export function TrashBrowser({
       );
     },
   );
-  if (byTitle)
+  if (!preview.browse && byTitle)
     visible.sort((a, b) =>
       a.documents[0].title.localeCompare(b.documents[0].title),
     );
@@ -196,7 +202,9 @@ export function TrashBrowser({
       <section className={lib.index} aria-label={t("trash.title")}>
         {header}
         <div className={lib.results}>
-          {!visible.length ? (
+          {!visible.length &&
+          (preview.state === "loading" ||
+            preview.state === "error") ? null : !visible.length ? (
             <div className={lib.empty} role="status">
               <Trash2 />
               {term ? t("library.none", { query: term }) : t("trash.empty")}
@@ -228,6 +236,15 @@ export function TrashBrowser({
               ))}
             </>
           )}
+          <div role="status">
+            {preview.state === "loading" ? (
+              t("library.load")
+            ) : preview.state === "more" || preview.state === "error" ? (
+              <button onClick={preview.next}>
+                {t(preview.state === "more" ? "library.more" : "shared.retry")}
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className={styles.keep}>{t("trash.keep")}</div>
       </section>

@@ -44,6 +44,7 @@ type Props = {
   canEdit: boolean;
   roster?: { members: Member[]; pending: PendingInvite[] };
   onBack: () => void;
+  onSection?: (section: Section) => void;
   onCreate: () => void;
   onRequest: MenuProps["onRequest"];
 };
@@ -89,6 +90,7 @@ export function WorkspaceSettings({
   canEdit,
   canLeave,
   onBack,
+  onSection,
   onCreate,
   onRequest,
 }: Props) {
@@ -194,6 +196,7 @@ export function WorkspaceSettings({
             disabled={busy}
             onClick={() => {
               select(false);
+              onSection?.("settings");
               clear();
             }}
           >
@@ -205,6 +208,7 @@ export function WorkspaceSettings({
               disabled={busy}
               onClick={() => {
                 select(true);
+                onSection?.("members");
                 clear();
               }}
             >

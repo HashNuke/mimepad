@@ -162,6 +162,10 @@ export function Library({
   const search = browsing ? searchTrash : onSearch;
   const order = browsing ? trashSort : sort;
   const term = filter.trim().toLowerCase();
+  const count = trashPreview?.count ?? trash.length;
+  useEffect(() => {
+    if (browsing) trashPreview?.browse?.(term, order === "Title");
+  }, [browsing, term, order]);
   const visible = browsing
     ? []
     : pagination
@@ -413,7 +417,7 @@ export function Library({
             >
               <Trash2 />
               {t("trash.title")}
-              {trash.length > 0 && <span>{trash.length}</span>}
+              {count > 0 && <span>{count}</span>}
             </button>
           )}
           <div className={"row " + styles.folders}>
