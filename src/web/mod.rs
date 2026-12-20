@@ -1,6 +1,8 @@
 mod assets;
+pub(crate) mod releases;
 mod repository;
 mod service;
+mod version;
 
 use crate::{issuer::hash, notes::Repository};
 use axum::{
@@ -139,8 +141,11 @@ async fn login(State(web): State<Web>, Json(data): Json<Login>) -> Http<Response
 }
 async fn profile(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::Value>> {
     let (_, username, zone) = web.user(&h).await?;
+    let repo = web.sessions.repo.clone();
+    let tag = blocking(move || repo.latest_release()).await.ok().flatten();
+    let release = releases::display(env!("CARGO_PKG_VERSION"), tag.as_deref());
     Ok(Json(
-        serde_json::json!({"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
+        serde_json::json!({"release":release,"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
     ))
 }
 async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {

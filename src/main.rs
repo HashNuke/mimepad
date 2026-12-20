@@ -116,6 +116,9 @@ async fn main() -> Result<()> {
         return password::prompt(&repo, &name, create);
     }
     let repo = Arc::new(repo);
+    if std::env::var("MIMEPAD_DISABLE_UPDATE_CHECK").as_deref() != Ok("1") {
+        tokio::spawn(web::releases::maintain((*repo).clone()));
+    }
     tokio::spawn(library::maintain(repo.clone()));
     let browser = web::router(repo.clone(), &resource, !oauth.external());
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;

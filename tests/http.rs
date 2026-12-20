@@ -101,6 +101,7 @@ async fn authenticated_note_workflow() -> Result<()> {
     )?;
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_mimepad"))
+            .env("MIMEPAD_DISABLE_UPDATE_CHECK", "1")
             .env("XDG_CONFIG_HOME", config_dir.parent().unwrap())
             .env("MIMEPAD_INTROSPECTION_SECRET", "secret")
             .stderr(Stdio::piped())

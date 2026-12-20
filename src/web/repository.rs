@@ -37,3 +37,32 @@ impl Repository {
         Ok(())
     }
 }
+
+impl Repository {
+    pub(super) fn claim_check(&self, now: i64) -> Result<bool> {
+        Ok(self.connect()?.execute(
+            "INSERT INTO release_cache(id, attempted) VALUES(1, ?1)
+             ON CONFLICT(id) DO UPDATE SET attempted=excluded.attempted
+             WHERE attempted <= ?1 - 86400",
+            [now],
+        )? == 1)
+    }
+
+    pub(super) fn store_release(&self, now: i64, tag: &str) -> Result<()> {
+        self.connect()?.execute(
+            "UPDATE release_cache SET tag=? WHERE attempted=?",
+            params![tag, now],
+        )?;
+        Ok(())
+    }
+
+    pub(super) fn latest_release(&self) -> Result<Option<String>> {
+        Ok(self
+            .connect()?
+            .query_row("SELECT tag FROM release_cache WHERE id=1", [], |row| {
+                row.get(0)
+            })
+            .optional()?
+            .flatten())
+    }
+}

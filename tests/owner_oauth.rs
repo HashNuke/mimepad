@@ -24,6 +24,7 @@ impl Drop for Server {
 fn start(config: &Path) -> Result<Server> {
     let mut server = Server(
         Command::new(env!("CARGO_BIN_EXE_mimepad"))
+            .env("MIMEPAD_DISABLE_UPDATE_CHECK", "1")
             .arg("--config")
             .arg(config)
             .env(
@@ -587,6 +588,26 @@ async fn notebook_browser_sessions() -> Result<()> {
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Strict"));
     let cookie = cookie.split(';').next().unwrap();
     let current = || profile().header("Cookie", cookie);
+    let cache = Connection::open(data.join("mimepad.sqlite3"))?;
+    assert!(!cache.prepare("SELECT 1 FROM release_cache")?.exists([])?);
+    cache.execute(
+        "INSERT INTO release_cache VALUES(1,unixepoch(),?)",
+        ["v999.0.0"],
+    )?;
+    let account = current().send().await?.json::<Value>().await?;
+    assert_eq!(account["release"]["current"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(
+        account["release"]["available"],
+        json!({"version":"999.0.0","changelog":"https://github.com/HashNuke/mimepad/releases/tag/v999.0.0"})
+    );
+    cache.execute(
+        "UPDATE release_cache SET tag=?",
+        [concat!("v", env!("CARGO_PKG_VERSION"))],
+    )?;
+    assert_eq!(
+        current().send().await?.json::<Value>().await?["release"],
+        json!({"current":env!("CARGO_PKG_VERSION")})
+    );
     assert_eq!(
         current().send().await?.json::<Value>().await?["username"],
         "owner"
