@@ -22,12 +22,30 @@ See the [sample configuration](../config.example.toml) for a server behind an HT
 
 ### Browser notebook
 
-Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
+Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/invite`, `/w/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
 
 - Open the account menu and choose **Settings** to change the time zone. Search checks note titles and Markdown bodies, plus drawing titles.
 - Type directly into a note or switch to source. Images pasted or selected in the editor are stored in SQLite. PNG, JPEG, WebP and GIF uploads are limited to 8 MiB each and must pass decoder size checks.
-- To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the owning account.
-- Moving a folder to Trash includes its contents. Restore it within 30 days. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
+- To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the workspace.
+- Deleting a folder moves its documents to Trash individually. Restore each document within 30 days. Its original folder is recreated if necessary, with a suffix if the name is taken. Empty folders cannot be restored. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
+
+#### Workspaces and invitations
+
+Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. MCP tools always use Personal.
+
+Open **Workspace settings** to manage the workspace. Admins can change its name or URL independently. Personal has a fixed name. Changing a URL retires the old address, so share fresh links after a change. Copy an open document’s address from your browser. The recipient must already have access.
+
+In a shared workspace, open **Members** to invite someone by username or generate a one-time link. Choose their role before sending the invitation. Share links privately. An untargeted link allows anyone holding it to join. Invitations expire after seven days. Recipients can sign in or register from the link and must explicitly accept. Existing users can also open **Invitations** from their account menu.
+
+| Role | Access |
+| --- | --- |
+| Viewer | Browse, search, read and manage personal favorites |
+| Editor | Viewer access plus editing, organizing, uploading, moving documents to Trash and restoring them |
+| Admin | Editor access plus permanent deletion, workspace settings and membership management |
+
+Roles apply separately in each workspace. The last Admin must appoint another Admin before leaving. Leaving removes your favorites in that workspace and keeps shared documents in place.
+
+Lists load 50 summaries at a time. Scroll or choose **Load more** to continue. Open a row to fetch its contents. Search covers the entire workspace. Open **Trash** to search deleted documents separately.
 
 #### Markdown tables
 
@@ -87,7 +105,7 @@ Builds with update notices show the running version in the account menu. For old
 4. Restart the service with its existing config. Reload the notebook, sign in, verify the running version in the account menu if available and open an existing note.
 
 
-Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 8 to version 9 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Version 8 installations retain their existing account ownership. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 10 to version 11 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords and grants keep working.
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 

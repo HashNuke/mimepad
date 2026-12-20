@@ -32,13 +32,13 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
    The defaults use `~/projects` for checkouts and `~/.mimepad` for data.
 
-   Upgrading an existing installation? [Back up the database and config before first startup](docs/guide.md#accounts-and-upgrades). The Laravel Rust build migrates existing notes to the owner account. With built-in OAuth, `mimepad add-user alice` creates a separate notebook with private folders.
+   Upgrading an existing installation? [Back up the database and config before first startup](docs/guide.md#accounts-and-upgrades). Each account keeps its existing notebook in Personal. With built-in OAuth, `mimepad add-user alice` creates an account with its own Personal workspace.
 
 3. Add `http://127.0.0.1:8467/mcp` to an OAuth-capable MCP client on the same machine. Approve **Notes** and try: *“Save a note titled First run in my work folder.”* For ChatGPT, use a reachable HTTPS URL. [Connection and agent setup guide](docs/guide.md)
 
 ## Open the browser notebook
 
-With built-in authentication, visit [the local server](http://127.0.0.1:8467/) and sign in with your MimePad username and password. Choose **New** to create a Markdown note or an Excalidraw drawing. Browser and MCP edits use the same SQLite database. The executable includes the editor and its fonts. See the [notebook guide](docs/guide.md#browser-notebook) for hosting, attachments and backups.
+With built-in authentication, visit [the local server](http://127.0.0.1:8467/) and sign in with your MimePad username and password. Choose **New** to create a Markdown note or an Excalidraw drawing. Use the switcher below **New** to create a [shared workspace](docs/guide.md#workspaces-and-invitations). MCP tools always use your private Personal workspace. The executable includes the editor and its fonts. See the [notebook guide](docs/guide.md#browser-notebook) for hosting, attachments and backups.
 
 ## Tools your assistant can use
 
