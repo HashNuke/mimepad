@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.1 - 2026-12-20
+
+- MimePad now uses Laravel Rust models and database connections for SQLite access. Schema version 12, the browser UI, MCP tool contracts and revision checks are unchanged from 1.4.0.
+- Browser and MCP actions share document writes. Opening linked notes and drawings now looks up references in batches. Listing connected clients no longer loads each grant separately.
+- **Upgrading from before 1.4.0?** Stop MimePad and back up your database and configuration first. Review the [1.4.0 migration and MCP changes](https://github.com/HashNuke/mimepad/releases/tag/v1.4.0), including workspace selection and required note revisions.
+
 ## 1.4.0 - 2026-12-20
 
 - **Back up the database and configuration before upgrading.** Starting MimePad or running an account command migrates SQLite to version 12. Earlier binaries require the previous backup.
