@@ -61,6 +61,12 @@ export const Dropdown: Story = {
     const c = within(canvasElement);
     await expect(c.getByText(/Local time|Hora local/).tagName).toBe("SMALL");
     await expect(c.getByRole("combobox").tagName).toBe("BUTTON");
+    const trigger = c.getByRole("combobox");
+    const width = trigger.getBoundingClientRect().width;
+    const formWidth = trigger.closest("form")!.getBoundingClientRect().width;
+    await expect(width / formWidth).toBeCloseTo(
+      window.innerWidth > 850 ? 0.65 : 1,
+    );
     await expect(c.queryByRole("listbox")).toBeNull();
     await userEvent.click(c.getByRole("combobox"));
     await c.findByRole("listbox");

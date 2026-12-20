@@ -30,6 +30,11 @@
   gap: 8px;
   min-width: 0;
 }
+@media (width > 850px) {
+  main .field {
+    width: 65%;
+  }
+}
 .search {
   position: relative;
 }
