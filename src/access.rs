@@ -1,6 +1,6 @@
 //! Grant checks and folder visibility share the document transaction snapshot.
 use crate::storage::Session;
-use crate::storage::bind;
+mod repository;
 use crate::{
     auth::ToolAccess,
     library::policy::{Denied, Permission},
@@ -19,14 +19,7 @@ impl Repository {
 
     pub fn discovery(&self, access: &ToolAccess) -> Result<Value> {
         let db = self.connect()?;
-        let rows = db
-            .all::<(i64, String, String)>(
-                "SELECT workspace_id,name,slug FROM permitted_workspaces
-          WHERE user_id=?1 AND connection_id=?2
-          UNION ALL SELECT id,name,slug FROM workspaces WHERE ?2 IS NULL AND personal_owner=?1
-          ORDER BY 1",
-                bind![access.user_id, access.connection_id],
-            )?
+        let rows = repository::workspaces(&db, access)?
             .into_iter()
             .map(|(id, name, slug)| json!({"workspace_id":id,"name":name,"slug":slug}))
             .collect::<Vec<_>>();
@@ -36,37 +29,17 @@ impl Repository {
 
 impl Notebook {
     pub(crate) fn restrict(&self, db: &Session) -> Result<(String, String)> {
-        let mut restriction = None;
-        let membership = if let Some(access) = &self.access {
-            if let Some(id) = &access.connection_id {
-                let (grant, all, role, slug): (i64, bool, String, String) = db
-                    .optional(
-                        "SELECT grant_id,all_folders,role,slug FROM permitted_workspaces
-                WHERE user_id=? AND workspace_id=? AND connection_id=?",
-                        bind![self.actor, self.workspace_id, id],
-                    )?
-                    .ok_or(Denied)?;
-                if !all {
-                    restriction = Some(grant);
-                }
-                (role, slug)
-            } else {
-                db.optional("SELECT role,slug FROM workspaces w JOIN memberships m ON m.workspace_id=w.id AND m.user_id=w.personal_owner WHERE w.id=? AND w.personal_owner=?",bind![self.workspace_id,self.actor])?.ok_or(Denied)?
-            }
+        let (membership, restriction) = if let Some(access) = &self.access {
+            ensure!(access.user_id == self.actor, Denied);
+            let scope = repository::role(db, access, self.workspace_id)?.ok_or(Denied)?;
+            ((scope.role, scope.slug), scope.restriction)
         } else {
-            crate::spaces::access(db, self.actor, self.workspace_id)?
+            (
+                crate::spaces::access(db, self.actor, self.workspace_id)?,
+                None,
+            )
         };
-        // Every operation uses a new connection. The view tracks folders created in this transaction too.
-        db.batch(
-            "CREATE TEMP TABLE folder_limit(grant_id INTEGER PRIMARY KEY);
-        CREATE TEMP VIEW visible_folders AS SELECT f.* FROM main.folders f
-          WHERE NOT EXISTS(SELECT 1 FROM folder_limit)
-          OR EXISTS(SELECT 1 FROM grant_folders s JOIN folder_limit l USING(grant_id)
-                    WHERE s.workspace_id=f.workspace_id AND s.identity=f.identity)",
-        )?;
-        if let Some(id) = restriction {
-            db.execute("INSERT INTO folder_limit VALUES(?)", bind![id])?;
-        }
+        repository::install(db, restriction)?;
         Ok(membership)
     }
 
@@ -83,29 +56,42 @@ impl Notebook {
     }
     pub fn upload_destination(&self, db: &Session) -> Result<()> {
         ensure!(
-            Self::unrestricted(db)?
-                || db.exists(
-                    "SELECT 1 FROM visible_folders WHERE workspace_id=?",
-                    bind![self.workspace_id]
-                )?,
+            Self::unrestricted(db)? || repository::visible(db, self.workspace_id, None)?,
             Denied
         );
         Ok(())
     }
-
     pub(crate) fn unrestricted(db: &Session) -> Result<bool> {
-        Ok(!db.exists("SELECT 1 FROM folder_limit", [])?)
+        Ok(repository::unrestricted(db)?)
     }
-
     pub(crate) fn allow_destination(&self, db: &Session, folder: &str) -> Result<()> {
         ensure!(
-            Self::unrestricted(db)?
-                || db.exists(
-                    "SELECT 1 FROM visible_folders WHERE workspace_id=? AND name=?",
-                    bind![self.workspace_id, folder]
-                )?,
+            Self::unrestricted(db)? || repository::visible(db, self.workspace_id, Some(folder))?,
             Denied
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn workspace_projection_is_scoped_to_the_current_grant() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo = Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+        .await?
+        .0;
+    let db = repo.connect()?;
+    let external = ToolAccess {
+        user_id: 1,
+        connection_id: None,
+    };
+    let revoked = ToolAccess {
+        user_id: 1,
+        connection_id: Some("missing".into()),
+    };
+    assert_eq!(repository::workspaces(&db, &external)?.len(), 1);
+    assert!(repository::workspaces(&db, &revoked)?.is_empty());
+    assert!(repository::role(&db, &revoked, 1)?.is_none());
+    Ok(())
 }
