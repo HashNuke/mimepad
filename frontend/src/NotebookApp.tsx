@@ -120,7 +120,6 @@ export function NotebookApp(props: {
   user: User;
   expired: boolean;
   theme: Theme;
-  onThemeChange: (theme: Theme) => void;
   onLogout: () => Promise<void>;
 }) {
   const t = useText();

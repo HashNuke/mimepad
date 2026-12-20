@@ -1,4 +1,5 @@
 mod assets;
+mod connections;
 pub(crate) mod releases;
 mod repository;
 mod service;
@@ -20,6 +21,8 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 struct Web {
+    endpoint: String,
+    client: Option<String>,
     sessions: Sessions,
     origin: String,
     host: String,
@@ -28,14 +31,21 @@ struct Web {
 
 type Http<T> = Result<T, StatusCode>;
 
-pub fn router(repo: Arc<Repository>, resource: &url::Url, enabled: bool) -> Router {
+pub fn router(repo: Arc<Repository>, resource: &url::Url, oauth: &crate::auth::OAuth) -> Router {
     let web = Web {
-        sessions: Sessions::new(repo, enabled),
+        endpoint: oauth.resource.clone(),
+        client: oauth.client_metadata_url.clone(),
+        sessions: Sessions::new(repo, !oauth.external()),
         origin: resource.origin().ascii_serialization(),
         host: resource[url::Position::BeforeHost..url::Position::AfterPort].to_owned(),
         secure: resource.scheme() == "https",
     };
     Router::new()
+        .route("/api/connections", get(connections::list))
+        .route(
+            "/api/connections/{id}",
+            axum::routing::delete(connections::revoke),
+        )
         .route("/api/session", get(profile).post(login).delete(logout))
         .route("/api/workspaces", get(spaces::list))
         .route(
@@ -169,7 +179,7 @@ async fn profile(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::
     let tag = blocking(move || repo.latest_release()).await.ok().flatten();
     let release = releases::display(env!("CARGO_PKG_VERSION"), tag.as_deref());
     Ok(Json(
-        serde_json::json!({"release":release,"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
+        serde_json::json!({"endpoint":web.endpoint,"release":release,"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
     ))
 }
 async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {

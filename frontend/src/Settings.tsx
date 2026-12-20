@@ -12,13 +12,13 @@ import {
   UserRound,
   ChevronsUpDown,
 } from "lucide-react";
-import { Brand, Modal, Skeleton } from "./Controls";
+import { Brand, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import styles from "./Settings.module.css";
 
 export type Theme = "light" | "dark";
 type Props = {
-  account?: Account;
+  account: Account;
   section?: "general" | "mcp";
   onSection?: (section: "general" | "mcp") => void;
   theme?: Theme;
@@ -145,7 +145,8 @@ export function Settings({
   const value =
     zones.find((z) => z.id === selected) ??
     zones.find((z) => z.aliases.includes(selected));
-  const [tab, change] = useState(section);
+  const [local, change] = useState(section);
+  const tab = onSection ? section : local;
   const form = (
     <form
       aria-busy={busy}
@@ -249,12 +250,6 @@ export function Settings({
       </div>
     </form>
   );
-  if (!account)
-    return (
-      <Modal title={t("account.settings")} onClose={onClose}>
-        {form}
-      </Modal>
-    );
   return (
     <div className={layout.layout}>
       <aside className={layout.rail}>
@@ -276,6 +271,7 @@ export function Settings({
           {(["general", "mcp"] as const).map((key) => (
             <button
               key={key}
+              disabled={busy}
               aria-current={key === tab ? "page" : undefined}
               onClick={() => {
                 change(key);

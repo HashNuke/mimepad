@@ -6,6 +6,7 @@ import { Skeleton } from "./Controls";
 import { setSession, request, RequestError, type User } from "./api";
 import "./style.css";
 import type { Theme } from "./Settings";
+import { AccountPage } from "./AccountPage";
 import { NotebookApp, Join } from "./NotebookApp";
 
 Object.assign(window, { EXCALIDRAW_ASSET_PATH: location.origin + "/" });
@@ -85,23 +86,33 @@ function App({
     return <Join user={expired ? null : user} profile={profile} />;
   return (
     <>
-      {user && (
-        <NotebookApp
-          key={user.username}
-          user={user}
-          expired={expired}
-          theme={theme}
-          onThemeChange={(value) => {
-            try {
-              localStorage.setItem("mimepad-theme:" + user.username, value);
-            } catch {
-              /* Theme still applies for this session. */
-            }
-            setTheme(value);
-          }}
-          onLogout={logout}
-        />
-      )}
+      {user &&
+        (location.pathname === "/settings" ||
+        location.pathname === "/settings/mcp" ? (
+          !expired && (
+            <AccountPage
+              key={user.session}
+              user={user}
+              theme={theme}
+              onThemeChange={(value) => {
+                try {
+                  localStorage.setItem("mimepad-theme:" + user.username, value);
+                } catch {
+                  /* Theme still applies for this session. */
+                }
+                setTheme(value);
+              }}
+            />
+          )
+        ) : (
+          <NotebookApp
+            user={user}
+            theme={theme}
+            expired={expired}
+            key={user.username}
+            onLogout={logout}
+          />
+        ))}
       {(!user || expired) && (
         <SignIn onSubmit={login} busy={busy} error={failed} />
       )}

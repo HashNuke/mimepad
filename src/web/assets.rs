@@ -12,6 +12,8 @@ pub(super) fn routes() -> Router {
     Router::new()
         .route("/", get(page))
         .route("/invite", get(page))
+        .route("/settings", get(page))
+        .route("/settings/mcp", get(page))
         .route("/assets/{*path}", get(asset))
         .route("/fonts/{*path}", get(asset))
 }

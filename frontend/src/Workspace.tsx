@@ -10,7 +10,7 @@ import {
 import { useIntl } from "react-intl";
 import { Library } from "./Library";
 import { Note, CompareVersions } from "./Note";
-import { Settings, type Theme } from "./Settings";
+import { type Theme } from "./Settings";
 import { DraftRecovery, MissingPage, type Space } from "./WorkspaceMenu";
 import { Skeleton, SaveStatus } from "./Controls";
 import { drawingIds, DrawingTools } from "./drawings";
@@ -50,7 +50,6 @@ export function Workspace({
   expired,
   onLogout,
   theme,
-  onThemeChange,
 }: {
   user: User;
   onRole: (role: Snapshot["role"]) => void;
@@ -63,7 +62,6 @@ export function Workspace({
   inbox: { label: string; count: number; open: () => void };
   beforeLeave: RefObject<() => Promise<boolean>>;
   theme: Theme;
-  onThemeChange: (theme: Theme) => void;
   expired: boolean;
   onLogout: () => Promise<void>;
 }) {
@@ -112,15 +110,11 @@ export function Workspace({
   suspended.current = expired || checking;
   const readonly = useRef(viewer);
   readonly.current = viewer;
-  const [settings, showSettings] = useState(false);
-  const [zone, setZone] = useState(
+  const zone =
     user.timeZone ??
-      Intl.DateTimeFormat()
-        .resolvedOptions()
-        .timeZone.replace(/^UTC$/, "Etc/UTC"),
-  );
-  const [savingZone, saveZone] = useState(false);
-  const [zoneError, setZoneError] = useState(false);
+    Intl.DateTimeFormat()
+      .resolvedOptions()
+      .timeZone.replace(/^UTC$/, "Etc/UTC");
   const [latest, compare] = useState<DocumentRecord>();
   const [insert, showInsert] = useState(false);
   const drafts = useRef(new Map<string, Draft>()).current;
@@ -700,8 +694,11 @@ export function Workspace({
           void refresh();
         }}
         onSettings={() => {
-          setZoneError(false);
-          showSettings(true);
+          void flush()
+            .then((ok) => {
+              if (ok && !suspended.current) location.assign("/settings");
+            })
+            .catch(() => fail(true));
         }}
         onSignOut={() =>
           void flush()
@@ -831,29 +828,6 @@ export function Workspace({
           )
         ) : null}
       </Library>
-      {settings && (
-        <Settings
-          theme={theme}
-          timeZone={zone}
-          busy={savingZone}
-          failed={zoneError}
-          onClose={() => showSettings(false)}
-          onSave={async (next, appearance) => {
-            saveZone(true);
-            setZoneError(false);
-            try {
-              if (next !== zone) await execute("timeZone", { zone: next });
-              onThemeChange(appearance);
-              setZone(next);
-              showSettings(false);
-            } catch {
-              setZoneError(true);
-            } finally {
-              saveZone(false);
-            }
-          }}
-        />
-      )}
       {latest && keyOf(latest) === selected && draft && (
         <CompareVersions
           draft={draft.content}

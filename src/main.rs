@@ -157,7 +157,7 @@ async fn main() -> Result<()> {
         tokio::spawn(web::releases::maintain((*repo).clone()));
     }
     tokio::spawn(library::maintain(repo.clone()));
-    let browser = web::router(repo.clone(), &resource, !oauth.external());
+    let browser = web::router(repo.clone(), &resource, &oauth);
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
     let listener = tokio::net::TcpListener::bind(
         config

@@ -85,3 +85,72 @@ impl Repository {
         })
     }
 }
+
+impl Repository {
+    pub(super) fn delete_connection(
+        &self,
+        user: i64,
+        id: &str,
+        endpoint: &str,
+        client: Option<&str>,
+    ) -> Result<bool> {
+        Ok(self.connect()?.execute(
+            "DELETE FROM oauth_grants WHERE user_id=?1 AND connection_id=?2 AND resource=?3 AND (?4 IS NULL OR client=?4)",
+            params![user, id,endpoint,client],
+        )? == 1)
+    }
+    pub(super) fn connections(
+        &self,
+        user: i64,
+        endpoint: &str,
+        client: Option<&str>,
+    ) -> Result<Vec<serde_json::Value>> {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+        use serde_json::{Value, json};
+        let mut db = self.connect()?;
+        let tx = db.transaction()?;
+        let mut grants=tx.prepare("SELECT id,connection_id,client,connected_at*1000,access_mode,logo FROM oauth_grants g
+          WHERE user_id=?1 AND resource=?2 AND (?3 IS NULL OR client=?3) AND exchanged=1 AND instr(' '||scope||' ',' notes ')>0
+          AND EXISTS(SELECT 1 FROM oauth_tokens WHERE grant_id=g.id AND used=0 AND expires>unixepoch())
+          ORDER BY connected_at DESC,id DESC")?;
+        let mut rows = grants.query(params![user, endpoint, client])?;
+        let mut result = vec![];
+        while let Some(row) = rows.next()? {
+            let grant: i64 = row.get(0)?;
+            let client: String = row.get(2)?;
+            let mode: String = row.get(4)?;
+            let mut spaces = vec![];
+            let mut workspaces=tx.prepare("SELECT w.id,w.name,w.personal_owner IS NOT NULL,coalesce(s.all_folders,1),m.user_id IS NULL
+              FROM workspaces w LEFT JOIN grant_workspaces s ON s.workspace_id=w.id AND s.grant_id=?1
+              LEFT JOIN memberships m ON m.workspace_id=w.id AND m.user_id=?2
+              WHERE (?3='all' AND m.user_id IS NOT NULL) OR (?3='personal' AND w.personal_owner=?2) OR (?3='selected' AND s.workspace_id IS NOT NULL)
+              ORDER BY w.personal_owner IS NULL,w.name,w.id")?;
+            let mut ws = workspaces.query(params![grant, user, mode])?;
+            while let Some(w) = ws.next()? {
+                let id: i64 = w.get(0)?;
+                let unavailable = w.get::<_, bool>(4)?;
+                let folders = if unavailable {
+                    json!([])
+                } else if w.get::<_, bool>(3)? {
+                    json!("all")
+                } else {
+                    let mut q=tx.prepare("SELECT f.name FROM grant_folders s JOIN folders f USING(workspace_id,identity)
+                       WHERE s.grant_id=? AND s.workspace_id=? ORDER BY f.name")?;
+                    Value::from(
+                        q.query_map([grant, id], |r| r.get::<_, String>(0))?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    )
+                };
+                spaces.push(json!({"personal":w.get::<_,bool>(2)?,"name":if unavailable{String::new()}else{w.get(1)?},"folders":folders,"unavailable":unavailable}));
+            }
+            let name = url::Url::parse(&client)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_owned))
+                .unwrap_or_else(|| client.clone());
+            result.push(json!({"id":row.get::<_,String>(1)?,"clientId":client,"name":name,
+                "connected":row.get::<_,Option<i64>>(3)?,"future":mode=="all","spaces":spaces,
+                "logo":row.get::<_,Option<Vec<u8>>>(5)?.map(|b|format!("data:image/png;base64,{}",STANDARD.encode(b)))}));
+        }
+        Ok(result)
+    }
+}

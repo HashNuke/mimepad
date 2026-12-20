@@ -586,7 +586,84 @@ async fn notebook_browser_sessions() -> Result<()> {
     assert!(cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"));
     let cookie = cookie.split(';').next().unwrap();
     let current = || profile().header("Cookie", cookie);
+    for path in ["/settings", "/settings/mcp"] {
+        let response = client.get(format!("{origin}{path}")).send().await?;
+        assert_eq!(response.status(), 200);
+        assert!(response.text().await?.contains("id=\"root\""));
+    }
+    let connections = format!("{origin}/api/connections");
+    assert_eq!(client.get(&connections).send().await?.status(), 401);
+    let list_connections = || client.get(&connections).header("Cookie", cookie).send();
     let cache = Connection::open(data.join("mimepad.sqlite3"))?;
+    cache.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
+        VALUES(1,'https://client.test/meta','url','callback','challenge','not-for-the-ui',999,1);
+        INSERT INTO oauth_tokens VALUES('hidden-refresh',1,'refresh',unixepoch()+3600,0);")?;
+    assert_eq!(
+        list_connections().await?.json::<Value>().await?["grants"],
+        json!([])
+    );
+    cache.execute(
+        "UPDATE oauth_grants SET resource=?",
+        [format!("{origin}/mcp")],
+    )?;
+    let identifier: String =
+        cache.query_row("SELECT connection_id FROM oauth_grants", [], |r| r.get(0))?;
+    cache.execute("UPDATE oauth_grants SET resource='unavailable'", [])?;
+    assert_eq!(
+        client
+            .delete(format!("{connections}/{identifier}"))
+            .header("Cookie", cookie)
+            .header("Origin", &origin)
+            .send()
+            .await?
+            .status(),
+        404
+    );
+    cache.execute(
+        "UPDATE oauth_grants SET resource=?",
+        [format!("{origin}/mcp")],
+    )?;
+    let data1 = list_connections().await?.json::<Value>().await?;
+    assert_eq!(data1["endpoint"], format!("{origin}/mcp"));
+    assert_eq!(data1["grants"][0]["spaces"][0]["name"], "Personal");
+    assert_eq!(data1["grants"][0]["spaces"][0]["folders"], "all");
+    assert!(
+        !data1.to_string().contains("hidden-refresh")
+            && !data1.to_string().contains("not-for-the-ui")
+    );
+    let revoke_url = format!(
+        "{connections}/{}",
+        data1["grants"][0]["id"].as_str().unwrap()
+    );
+    let revoke = || client.delete(&revoke_url).header("Cookie", cookie);
+    assert_eq!(revoke().send().await?.status(), 403);
+    assert_eq!(
+        revoke().header("Origin", &origin).send().await?.status(),
+        204
+    );
+    assert_eq!(
+        list_connections().await?.json::<Value>().await?["grants"],
+        json!([])
+    );
+    assert_eq!(
+        cache.query_row("SELECT count(*) FROM oauth_tokens", [], |r| r
+            .get::<_, i64>(0))?,
+        0
+    );
+    cache.execute_batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged)
+        VALUES(1,'https://client.test/meta','url','callback','challenge','replacement',999,1);")?;
+    cache.execute_batch("UPDATE oauth_grants SET access_mode='all'; INSERT INTO oauth_tokens VALUES('second-refresh',1,'refresh',unixepoch()+3600,0);")?;
+    cache.execute(
+        "UPDATE oauth_grants SET resource=?",
+        [format!("{origin}/mcp")],
+    )?;
+    assert_eq!(
+        revoke().header("Origin", &origin).send().await?.status(),
+        404
+    );
+    let future = list_connections().await?.json::<Value>().await?;
+    assert_eq!(future["grants"][0]["future"], true);
+    assert_eq!(future["grants"][0]["spaces"][0]["name"], "Personal");
     assert!(!cache.prepare("SELECT 1 FROM release_cache")?.exists([])?);
     cache.execute(
         "INSERT INTO release_cache VALUES(1,unixepoch(),?)",
@@ -635,6 +712,9 @@ async fn notebook_browser_sessions() -> Result<()> {
         .json::<Value>()
         .await?;
     let id = created["id"].as_i64().unwrap();
+    let updated = list_connections().await?.json::<Value>().await?;
+    assert_eq!(updated["grants"][0]["spaces"].as_array().unwrap().len(), 2);
+    cache.execute("DELETE FROM oauth_grants", [])?;
     let link = send(id, json!({"kind":"link","role":"editor"}))
         .await?
         .json::<Value>()
@@ -652,6 +732,53 @@ async fn notebook_browser_sessions() -> Result<()> {
         .split(';')
         .next()
         .unwrap();
+    for i in 0..2 {
+        cache.execute("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,exchanged,access_mode)
+       VALUES(1,'https://client.test/meta',?,'callback','challenge',?,999,1,'selected')",rusqlite::params![format!("{origin}/mcp"),format!("grant{i}")])?;
+        let grant = cache.last_insert_rowid();
+        cache.execute("INSERT INTO grant_workspaces VALUES(?,?,1)", [grant, id])?;
+        cache.execute(
+            "INSERT INTO oauth_tokens VALUES(?,?,'access',unixepoch()+3600,0)",
+            rusqlite::params![format!("token{i}"), grant],
+        )?;
+    }
+    let mine = list_connections().await?.json::<Value>().await?;
+    assert_eq!(mine["grants"].as_array().unwrap().len(), 2);
+    assert_eq!(mine["grants"][0]["spaces"][0]["name"], "First team");
+    assert_eq!(
+        client
+            .get(&connections)
+            .header("Cookie", account)
+            .send()
+            .await?
+            .json::<Value>()
+            .await?["grants"],
+        json!([])
+    );
+    let target = format!(
+        "{connections}/{}",
+        mine["grants"][0]["id"].as_str().unwrap()
+    );
+    for (actor, expected) in [(account, 404), (cookie, 204)] {
+        assert_eq!(
+            client
+                .delete(&target)
+                .header("Cookie", actor)
+                .header("Origin", &origin)
+                .send()
+                .await?
+                .status(),
+            expected
+        );
+    }
+    assert_eq!(
+        list_connections().await?.json::<Value>().await?["grants"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    cache.execute("DELETE FROM oauth_grants", [])?;
     let join = || {
         client
             .post(format!("{spaces}/0"))

@@ -24,7 +24,7 @@ pub struct OAuth {
     issuer: Option<String>,
     introspection_url: Option<String>,
     client_id: Option<String>,
-    client_metadata_url: Option<String>,
+    pub(crate) client_metadata_url: Option<String>,
     pub owner_password_hash: Option<String>,
 }
 #[derive(Clone)]

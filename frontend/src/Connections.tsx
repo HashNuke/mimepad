@@ -109,6 +109,9 @@ export function Connections({ account }: { account: Account }) {
   const [grant, confirm] = useState<Grant>();
   const [busy, wait] = useState(false),
     [error, fail] = useState(false);
+  useEffect(() => {
+    if (!busy && grant && !grants.some((g) => g.id === grant.id)) confirm(undefined);
+  }, [busy, grant, grants]);
   const commands = [
     endpoint,
     "codex mcp add mimepad --url " +

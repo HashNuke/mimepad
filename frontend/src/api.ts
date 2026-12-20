@@ -16,6 +16,7 @@ export function captureSession() {
   };
 }
 export type User = {
+  endpoint: string;
   release: NonNullable<LibraryProps["release"]>;
   session: string;
   username: string;
