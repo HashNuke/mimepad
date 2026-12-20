@@ -1,6 +1,6 @@
 import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, userEvent, within, waitFor } from "storybook/test";
 import { Consent } from "./Consent";
 import { access, client } from "./mcp.fixture";
 const meta = {
@@ -33,6 +33,9 @@ export const SelectedFolders: Story = {
     await userEvent.click(c.getByText(/Select folders|Elegir carpetas/));
     await userEvent.click(c.getByText("Specs"));
     await userEvent.click(c.getByText("Engineering"));
+    await expect(c.queryByText(/Review access|Revisar acceso/)).toBeNull();
+    await expect(canvasElement).not.toHaveTextContent(client.clientId);
+    await expect(canvasElement).not.toHaveTextContent(client.endpoint);
     await expect(
       c.getByRole("button", { name: /Allow access|Permitir acceso/ }),
     ).toBeEnabled();
@@ -42,7 +45,7 @@ export const AllWorkspaces: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(
       within(canvasElement).getByText(
-        /All current|Todos los espacios actuales/,
+        /All current and future workspaces|Todos los espacios actuales/,
       ),
     );
   },
@@ -51,6 +54,38 @@ export const SignIn: Story = {
   args: { user: undefined },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).queryByText("Engineering")).toBeNull();
+    const c = within(canvasElement);
+    await expect(c.queryByText(client.clientId)).toBeNull();
+    const info = c.getByRole("button", { name: /chatgpt.com/ });
+    await userEvent.hover(info);
+    const tip = await c.findByRole("tooltip");
+    await waitFor(async () => {
+      const box = info.getBoundingClientRect();
+      const popup = tip.getBoundingClientRect();
+      const x = box.x + box.width / 2,
+        y = box.y + box.height / 2;
+      const hit =
+        popup.left >= box.right - 1
+          ? document.elementFromPoint(box.right + 2, y)
+          : document.elementFromPoint(
+              x,
+              popup.top >= box.bottom - 1 ? box.bottom + 2 : box.top - 2,
+            );
+      await expect(tip.contains(hit)).toBe(true);
+    });
+    await userEvent.hover(tip);
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    await expect(tip).toBeInTheDocument();
+    await expect(tip).toHaveTextContent(client.clientId);
+    await expect(tip).toHaveTextContent(client.endpoint);
+    await expect(tip).toHaveTextContent(
+      /Client identity document|Documento de identidad/,
+    );
+    await expect(tip).toHaveTextContent(
+      /MimePad MCP server|Servidor MCP de MimePad/,
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(c.queryByRole("tooltip")).toBeNull();
   },
 };
 export const Rejected: Story = { args: { user: undefined, error: "signin" } };
@@ -94,48 +129,45 @@ export const Denied: Story = {
   },
 };
 export const RestrictFutureAccess: Story = {
+  name: "Approve all workspaces",
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement);
+    await userEvent.click(c.getByText("Design"));
     await userEvent.click(
-      c.getByText(/All current|Todos los espacios actuales/),
-    );
-    await userEvent.click(
-      within(c.getByRole("region", { name: "Design" })).getByText(
-        /Select folders|Elegir carpetas/,
+      c.getByText(
+        /All current and future workspaces|Todos los espacios actuales/,
       ),
     );
-    await userEvent.click(c.getByText("Specs"));
+    await expect(c.queryAllByRole("checkbox")).toHaveLength(0);
+    await expect(c.queryByText("Design")).toBeNull();
     await userEvent.click(
       c.getByRole("button", { name: /Allow access|Permitir acceso/ }),
     );
-    await expect(args.onAllow).toHaveBeenCalledWith({
-      future: true,
-      selection: { 1: "all", 2: ["1-0"], 3: "all" },
-    });
+    await expect(args.onAllow).toHaveBeenCalledWith({ future: true });
   },
 };
 export const SwitchModes: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement);
-    const all = c.getByText(/All current|Todos los espacios actuales/);
-    await userEvent.click(all);
+    await userEvent.click(c.getByText("Design"));
+    await userEvent.click(c.getByText(/Select folders|Elegir carpetas/));
+    await userEvent.click(c.getByText("Specs"));
     await userEvent.click(
-      within(c.getByRole("region", { name: "Design" })).getByText(
-        /Select folders|Elegir carpetas/,
+      c.getByText(
+        /All current and future workspaces|Todos los espacios actuales/,
       ),
     );
-    await userEvent.click(c.getByText("Specs"));
+    await expect(c.queryAllByRole("checkbox")).toHaveLength(0);
     await userEvent.click(
       c.getByText(/Selected workspaces|Espacios seleccionados/),
     );
-    await userEvent.click(all);
     await expect(c.getByRole("checkbox", { name: "Specs" })).toBeChecked();
     await userEvent.click(
       c.getByRole("button", { name: /Allow access|Permitir acceso/ }),
     );
     await expect(args.onAllow).toHaveBeenCalledWith({
-      future: true,
-      selection: { 1: "all", 2: ["1-0"], 3: "all" },
+      future: false,
+      selection: { 2: ["1-0"] },
     });
   },
 };

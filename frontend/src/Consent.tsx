@@ -1,3 +1,4 @@
+import { DetailTip } from "./DetailTip";
 import { useState } from "react";
 import { Boxes, Folder, UserRound } from "lucide-react";
 import { Brand, ClientIcon, Skeleton } from "./Controls";
@@ -18,7 +19,9 @@ type Props = {
   error?: "signin" | "expired" | "changed";
   loading?: boolean;
   busy?: boolean;
-  onAllow: (choice: { future: boolean; selection: Selection }) => void;
+  onAllow: (
+    choice: { future: true } | { future: false; selection: Selection },
+  ) => void;
   onDeny: () => void;
   onSignIn: (username: string, password: string) => void;
 };
@@ -57,12 +60,13 @@ function ConsentForm(props: Props) {
   const ready = !!user && !loading && error !== "expired";
   const chosen = workspaces.filter((w) => choices[w.id]);
   const valid =
-    chosen.length > 0 &&
-    chosen.every(
-      (w) =>
-        choices[w.id] === "all" ||
-        w.folders.some((f) => choices[w.id].includes(f.id)),
-    );
+    future ||
+    (chosen.length > 0 &&
+      chosen.every(
+        (w) =>
+          choices[w.id] === "all" ||
+          w.folders.some((f) => choices[w.id].includes(f.id)),
+      ));
   return (
     <div className={s.page}>
       <div className={s.wrap}>
@@ -79,14 +83,19 @@ function ConsentForm(props: Props) {
           <h1>{t(user ? "mcp.title" : "mcp.signin")}</h1>
           <div className={s.client}>
             <ClientIcon src={props.logo} />
-            <div>
-              <strong>{new URL(clientId).host}</strong>
-              <small>{clientId}</small>
-            </div>
+            <strong>{new URL(clientId).host}</strong>
+            <DetailTip
+              label={t("mcp.details", { client: new URL(clientId).host })}
+              detail={
+                <span className={s.detailsTip}>
+                  <span>{t("mcp.document")}</span>
+                  <bdi>{clientId}</bdi>
+                  <span>{t("mcp.target")}</span>
+                  <bdi>{endpoint}</bdi>
+                </span>
+              }
+            />
           </div>
-          <small>
-            {t("mcp.target")} · {endpoint}
-          </small>
           {error && (
             <p role="alert">
               {t(
@@ -150,116 +159,95 @@ function ConsentForm(props: Props) {
                             type="radio"
                             name="coverage"
                             checked={future === all}
-                            onChange={() => {
-                              if (all) {
-                                set(
-                                  Object.fromEntries(
-                                    workspaces.map((w) => [
-                                      w.id,
-                                      choices[w.id] ?? "all",
-                                    ]),
-                                  ),
-                                );
-                              }
-                              setFuture(all);
-                            }}
+                            onChange={() => setFuture(all)}
                           />
                           {t(all ? "mcp.all" : "mcp.some")}
                         </label>
                       ))}
                     </div>
-                    {future && <p>{t("mcp.future")}</p>}
-                    <div className={s.rows}>
-                      {workspaces.map((w) => {
-                        const value = choices[w.id];
-                        return (
-                          <section key={w.id} aria-label={w.name}>
-                            <label>
-                              <input
-                                type="checkbox"
-                                checked={!!value}
-                                disabled={future}
-                                onChange={() =>
-                                  update(w.id, value ? undefined : "all")
-                                }
-                              />
-                              <Boxes />
-                              {w.name}
-                            </label>
-                            {value && (
-                              <div className={s.details}>
-                                <div className={s.mode}>
-                                  {["every", "pick"].map((key, i) => (
-                                    <label key={key}>
-                                      <input
-                                        type="radio"
-                                        name={"folder" + w.id}
-                                        checked={
-                                          i === 0
-                                            ? value === "all"
-                                            : value !== "all"
-                                        }
-                                        onChange={() =>
-                                          update(w.id, i === 0 ? "all" : [])
-                                        }
-                                      />
-                                      {t(i === 0 ? "mcp.every" : "mcp.pick")}
-                                    </label>
-                                  ))}
-                                </div>
-                                {value !== "all" && (
-                                  <div className={s.folders}>
-                                    {w.folders.length
-                                      ? w.folders.map((f) => (
-                                          <label key={f.id}>
-                                            <input
-                                              type="checkbox"
-                                              checked={value.includes(f.id)}
-                                              onChange={(e) =>
-                                                update(
-                                                  w.id,
-                                                  e.target.checked
-                                                    ? [...value, f.id]
-                                                    : value.filter(
-                                                        (id) => id !== f.id,
-                                                      ),
-                                                )
-                                              }
-                                            />
-                                            <Folder />
-                                            {f.name}
-                                          </label>
-                                        ))
-                                      : t("mcp.none")}
+                    {future ? (
+                      <p role="status">{t("mcp.future")}</p>
+                    ) : (
+                      <>
+                        <div className={s.rows}>
+                          {workspaces.map((w) => {
+                            const value = choices[w.id];
+                            return (
+                              <section key={w.id} aria-label={w.name}>
+                                <label>
+                                  <input
+                                    type="checkbox"
+                                    checked={!!value}
+
+                                    onChange={() =>
+                                      update(w.id, value ? undefined : "all")
+                                    }
+                                  />
+                                  <Boxes />
+                                  {w.name}
+                                </label>
+                                {value && (
+                                  <div className={s.details}>
+                                    <div className={s.mode}>
+                                      {["every", "pick"].map((key, i) => (
+                                        <label key={key}>
+                                          <input
+                                            type="radio"
+                                            name={"folder" + w.id}
+                                            checked={
+                                              i === 0
+                                                ? value === "all"
+                                                : value !== "all"
+                                            }
+                                            onChange={() =>
+                                              update(w.id, i === 0 ? "all" : [])
+                                            }
+                                          />
+                                          {t(
+                                            i === 0 ? "mcp.every" : "mcp.pick",
+                                          )}
+                                        </label>
+                                      ))}
+                                    </div>
+                                    {value !== "all" && (
+                                      <div className={s.folders}>
+                                        {w.folders.length
+                                          ? w.folders.map((f) => (
+                                              <label key={f.id}>
+                                                <input
+                                                  type="checkbox"
+                                                  checked={value.includes(f.id)}
+                                                  onChange={(e) =>
+                                                    update(
+                                                      w.id,
+                                                      e.target.checked
+                                                        ? [...value, f.id]
+                                                        : value.filter(
+                                                            (id) => id !== f.id,
+                                                          ),
+                                                    )
+                                                  }
+                                                />
+                                                <Folder />
+                                                {f.name}
+                                              </label>
+                                            ))
+                                          : t("mcp.none")}
+                                      </div>
+                                    )}
                                   </div>
                                 )}
-                              </div>
-                            )}
-                          </section>
-                        );
-                      })}
-                    </div>
-                    <div className={s.summary} role="status">
-                      {valid ? (
-                        <>
-                          <strong>{t("mcp.summary")}</strong>
-                          {future && <div>{t("mcp.all")}</div>}
-                          {chosen.map((w) => (
-                            <div key={w.id}>
-                              {w.name} ·{" "}
-                              {choices[w.id] === "all"
-                                ? t("mcp.every")
-                                : w.folders
-                                    .filter((f) => choices[w.id].includes(f.id))
-                                    .map((f) => f.name)
-                                    .join(", ")}
-                            </div>
-                          ))}
-                        </>
-                      ) : (
-                        t(chosen.length ? "mcp.missing" : "mcp.hint")
-                      )}
-                    </div>
+                              </section>
+                            );
+                          })}
+                        </div>
+                        {!valid && (
+                          <p role="status">
+                            {t(chosen.length ? "mcp.missing" : "mcp.hint")}
+                          </p>
+                        )}
+                      </>
+                    )}
                   </fieldset>
                 )}
                 <footer>
@@ -269,7 +257,13 @@ function ConsentForm(props: Props) {
                   <button
                     className="primary"
                     disabled={busy || !ready || !valid}
-                    onClick={() => onAllow({ future, selection: choices })}
+                    onClick={() =>
+                      onAllow(
+                        future
+                          ? { future: true }
+                          : { future: false, selection: choices },
+                      )
+                    }
                   >
                     {t(busy ? "mcp.busy" : "mcp.allow")}
                   </button>
