@@ -33,27 +33,6 @@ pub struct Grant {
     pub user_id: i64,
 }
 
-#[laravel::model::model(table = "users")]
-struct Account {
-    pub id: i64,
-    pub username: String,
-    #[serde(skip)]
-    pub password_hash: Option<String>,
-}
-
-async fn account(name: &str) -> laravel::Result<Option<Account>> {
-    let candidates = Account::query()
-        .filter(
-            Account::password_hash.is_not_null()
-                & (Account::username.eq(name) | Account::id.eq(1_i64)),
-        )
-        .get()
-        .await?;
-    Ok(candidates
-        .into_iter()
-        .max_by_key(|user| user.username == name))
-}
-
 const ACCESS_LIFETIME: i64 = 3600;
 const REFRESH_LIFETIME: i64 = 30 * 24 * 3600;
 
@@ -442,28 +421,20 @@ async fn consent(
                 }
                 attempts.push_back(std::time::Instant::now());
             }
-            // Check a real hash even for an unknown username, without allowing fallback login.
-            let name = form.username.as_deref().unwrap_or_default();
-            let Ok(Some(Account {
-                id: user_id,
-                username,
-                password_hash: Some(encoded),
-                ..
-            })) = account(name).await
-            else {
-                return unavailable();
-            };
-            let known = username == name;
-            let verified = tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                let valid = crate::password::matches(&encoded, &form.password.unwrap_or_default());
-                (valid && known).then_some(encoded)
-            })
-            .await;
-            let encoded = match verified {
-                Ok(Some(hash)) => hash,
-                Ok(None) => return failure(StatusCode::FORBIDDEN, "access_denied"),
-                Err(_) => return unavailable(),
+            let username = form.username.unwrap_or_default();
+            let (user_id, encoded) = match crate::accounts::authenticate(
+                &s.repo,
+                &username,
+                form.password.unwrap_or_default(),
+                permit,
+            )
+            .await
+            {
+                Ok(crate::accounts::Authentication::Verified(id, encoded)) => (id, encoded),
+                Ok(crate::accounts::Authentication::Invalid) => {
+                    return failure(StatusCode::FORBIDDEN, "access_denied");
+                }
+                _ => return unavailable(),
             };
             let Ok(workspaces) = s
                 .database(move |db| approval::workspaces(db, user_id))
@@ -718,30 +689,4 @@ mod tests {
             assert!(public_address(addr.parse().unwrap()), "{addr}");
         }
     }
-}
-
-#[tokio::test]
-async fn account_model_prioritizes_named_users_and_omits_hashes() -> anyhow::Result<()> {
-    std::fs::create_dir_all("tmp")?;
-    let dir = tempfile::tempdir_in("tmp")?;
-    let (repo, app) =
-        crate::notes::Repository::open(dir.path(), &Url::parse("https://example.com/mcp")?).await?;
-    let db = repo.connect()?;
-    db.execute(
-        "UPDATE users SET username='owner',password_hash='fallback' WHERE id=1",
-        [],
-    )?;
-    crate::password::insert(&db, "alex", "fixture")?;
-    app.scope(async || -> anyhow::Result<()> {
-        let user = account("alex").await.unwrap().unwrap();
-        assert_eq!(user.username, "alex");
-        assert_eq!(user.password_hash.as_deref(), Some("fixture"));
-        assert_eq!(
-            serde_json::to_value(&user)?,
-            serde_json::json!({"id":user.id, "username":"alex"})
-        );
-        assert_eq!(account("unknown").await.unwrap().unwrap().username, "owner");
-        Ok(())
-    })
-    .await
 }

@@ -207,6 +207,15 @@ fn resource_error(error: anyhow::Error, fallback: StatusCode) -> StatusCode {
     if error.is::<crate::library::policy::Denied>() {
         return StatusCode::NOT_FOUND;
     }
+    if let Some(error) = error.downcast_ref::<crate::storage::Error>() {
+        use crate::storage::Error;
+        return match error {
+            Error::Missing => StatusCode::NOT_FOUND,
+            Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Error::Constraint => fallback,
+            Error::Database => StatusCode::INTERNAL_SERVER_ERROR,
+        };
+    }
     match error.downcast_ref::<Error>() {
         Some(Error::QueryReturnedNoRows) => StatusCode::NOT_FOUND,
         Some(Error::SqliteFailure(e, _))
@@ -337,6 +346,18 @@ async fn image(State(web): State<Web>, h: HeaderMap, path: Params) -> Http<Respo
 
 #[test]
 fn resource_errors_keep_storage_failures_distinct() {
+    use crate::storage::Error;
+    for (error, status) in [
+        (Error::Missing, StatusCode::NOT_FOUND),
+        (Error::Busy, StatusCode::SERVICE_UNAVAILABLE),
+        (Error::Database, StatusCode::INTERNAL_SERVER_ERROR),
+        (Error::Constraint, StatusCode::BAD_REQUEST),
+    ] {
+        assert_eq!(
+            resource_error(error.into(), StatusCode::BAD_REQUEST),
+            status
+        );
+    }
     assert_eq!(
         resource_error(
             tokio::sync::TryAcquireError::NoPermits.into(),

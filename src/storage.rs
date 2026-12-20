@@ -95,6 +95,8 @@ impl Session {
         config.max_lifetime = None;
         let manager = db::DatabaseManager::new(&Default::default(), ".");
         let db = manager.connect(config)?;
+        #[cfg(test)]
+        db.listen(|_| QUERIES.set(QUERIES.get() + 1));
         Ok(Self {
             db,
             tx: RefCell::new(None),
@@ -185,4 +187,15 @@ impl Drop for Session {
             let _ = run(tx.rollback());
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static QUERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+#[cfg(test)]
+pub fn count_queries<T>(action: impl FnOnce() -> T) -> (T, usize) {
+    QUERIES.set(0);
+    let result = action();
+    (result, QUERIES.get())
 }

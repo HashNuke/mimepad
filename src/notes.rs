@@ -10,6 +10,7 @@ use std::{
 
 #[derive(Clone)]
 pub struct Repository {
+    pub(crate) application: laravel::Application,
     path: PathBuf,
     origin: String,
 }
@@ -87,11 +88,7 @@ impl Repository {
         }
         let lock = fs::File::open(&root)?;
         lock.lock()?;
-        let repo = Self {
-            path,
-            origin: resource.origin().ascii_serialization(),
-        };
-        let mut db = repo.connect()?;
+        let mut db = Self::open_file(&path)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         let app: i64 = tx.query_row("PRAGMA application_id", [], |row| row.get(0))?;
@@ -134,7 +131,12 @@ impl Repository {
             );
         }
         tx.commit()?;
-        let app = crate::app::boot(&repo.path, resource).await?;
+        let app = crate::app::boot(&path, resource).await?;
+        let repo = Self {
+            path,
+            origin: resource.origin().ascii_serialization(),
+            application: app.clone(),
+        };
         ensure!(
             db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? == 12,
             "incomplete migrations"
@@ -203,9 +205,17 @@ impl Repository {
         })
     }
 
+    pub(crate) fn database(&self) -> Result<crate::storage::Session> {
+        Ok(crate::storage::Session::open(&self.path)?)
+    }
+
     pub fn connect(&self) -> Result<Connection> {
+        Self::open_file(&self.path)
+    }
+
+    fn open_file(path: &Path) -> Result<Connection> {
         let db = Connection::open_with_flags(
-            &self.path,
+            path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         db.busy_timeout(Duration::from_secs(5))?;

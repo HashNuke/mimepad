@@ -73,15 +73,13 @@ impl Sessions {
             return Ok(None);
         }
         let permit = self.permit(&self.attempts)?;
+        let crate::accounts::Authentication::Verified(id, encoded) =
+            crate::accounts::authenticate(&self.repo, &name, password, permit).await?
+        else {
+            return Ok(None);
+        };
         let repo = self.repo.clone();
         tokio::task::spawn_blocking(move || {
-            let _permit = permit;
-            let Some((id, encoded, known)) = repo.credentials(&name)? else {
-                return Ok(None);
-            };
-            if !password::matches(&encoded, &password) || !known {
-                return Ok(None);
-            }
             let token = secret()?;
             Ok(repo
                 .issue_session(id, &encoded, &hash(&token))?

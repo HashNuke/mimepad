@@ -1,4 +1,5 @@
 mod access;
+mod accounts;
 mod app;
 mod auth;
 mod images;
@@ -10,6 +11,7 @@ mod password;
 mod patch;
 mod search;
 mod spaces;
+mod storage;
 mod tools;
 mod web;
 
