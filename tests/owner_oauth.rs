@@ -91,6 +91,8 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     drop(socket);
     let first = start(&config)?;
     let http = Client::builder()
+        // The test replaces the server on this address several times.
+        .pool_max_idle_per_host(0)
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let metadata: Value = http
