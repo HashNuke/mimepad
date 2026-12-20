@@ -4,17 +4,19 @@
 
 1. Set up an HTTPS reverse proxy that preserves the public Host header and forwards `/mcp`, `/.well-known/*`, and `/oauth/*` to MimePad. The configured resource URL must match the one entered in ChatGPT.
 2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. MimePad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
-3. On your MimePad domain, enter your owner password and choose **Notes** before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+3. On your MimePad domain, enter your MimePad username and password and choose **Notes** before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
 For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and set the tunnel client's `mcp.oauth_trusted_origins` and `harpoon.oauth_forward_origins` to lists containing that exact origin. The first permits metadata discovery. The second registers the OAuth targets that ChatGPT accesses through the tunnel. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
 
 ## Configuration
 
+[Setup instructions for 1.2.0](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
+
 On Linux and macOS the default config is `~/.config/mimepad/config.toml`, or `$XDG_CONFIG_HOME/mimepad/config.toml` when `XDG_CONFIG_HOME` is absolute. For a custom location, pass the same `--config` path to all three commands:
 
 ```sh
 mimepad --config ./mimepad.toml init
-mimepad --config ./mimepad.toml password
+mimepad --config ./mimepad.toml adduser alex
 mimepad --config ./mimepad.toml
 ```
 
@@ -109,15 +111,29 @@ Stop the old service before starting the new binary or running its account comma
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 
-With built-in OAuth, run these commands locally as the service operator. Each prompts for a password.
+### Create an account
+
+After `mimepad init`, choose a username and run this command in your terminal.
 
 ```sh
-mimepad password
-mimepad add-user alice
-mimepad password alice
+mimepad adduser alex
 ```
 
-The first command sets the owner password. The second creates a user with a private notebook. The third resets that user's password. Resetting a password revokes that user's existing grants. Start or restart the server after initial owner setup. Other users can sign in by replacing `owner` on the approval form and choosing **Notes**.
+Enter the password twice. Both entries are hidden. If they differ, run the command again. Start or restart MimePad after creating the first account and sign in with the username you chose.
+
+Use the same command for each additional account. Everyone starts with a private Personal workspace and can create more workspaces or join by invitation. Existing accounts keep their names and data. The older `add-user` spelling still works.
+
+To reset an existing password, run `mimepad password alex`. This revokes that account’s OAuth grants.
+
+If an older notebook has no configured password, recover it with `mimepad password owner` before adding accounts. This keeps the original notebook separate from new users.
+
+### Scripted setup
+
+```sh
+mimepad adduser alex --password-stdin < /run/secrets/mimepad-password
+```
+
+Supply one nonempty UTF-8 password of at most 4096 bytes from a protected file or pipe. The command reads through EOF, preserves spaces and removes one optional final LF or CRLF. It skips both prompts. Empty input, additional lines and duplicate usernames fail without overwriting an account. Keep passwords out of command arguments and shell history.
 
 External introspection retains single-owner behavior. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
 

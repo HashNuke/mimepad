@@ -1,4 +1,4 @@
-# Copy to ~/.config/mimepad/config.toml and run mimepad password.
+# Copy to ~/.config/mimepad/config.toml and follow the account setup guide for your release.
 listen = "127.0.0.1:8467"
 
 # Optional absolute path for data.
