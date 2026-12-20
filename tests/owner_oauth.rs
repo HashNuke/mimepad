@@ -56,7 +56,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let client_id = format!("http://{}/client.json", listener.local_addr()?);
     let callback = "https://client.example/callback";
-    let doc = json!({"client_id":client_id,"redirect_uris":[callback],
+    let doc = json!({"client_id":client_id,"application_type":"native","redirect_uris":[callback,"http://127.0.0.1/callback"],"logo_uri":"http://127.0.0.1/logo",
         "token_endpoint_auth_method":"private_key_jwt","token_endpoint_auth_methods_supported":["none","private_key_jwt"]});
     tokio::spawn(async move {
         axum::serve(
@@ -113,6 +113,19 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         ("scope", "notes"),
         ("state", "from-client"),
     ]);
+    for (uri, status) in [
+        ("http://127.0.0.1:5349/callback", 200),
+        ("http://127.0.0.1:5349/other", 400),
+        ("https://client.example:5349/callback", 400),
+    ] {
+        let mut native = Url::parse(auth)?;
+        for (k, v) in request.query_pairs() {
+            native
+                .query_pairs_mut()
+                .append_pair(&k, if k == "redirect_uri" { uri } else { &v });
+        }
+        assert_eq!(http.get(native).send().await?.status(), status);
+    }
     let invalid = request.as_str().replace("client.example", "wrong.example");
     assert_eq!(http.get(invalid).send().await?.status(), 400);
     assert!(
@@ -121,7 +134,7 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?
             .text()
             .await?
-            .contains("Allow access")
+            .contains("MimePad access")
     );
     assert!(
         !http
@@ -132,31 +145,105 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?
             .contains("value=\"owner\"")
     );
-    let approve = |decision, owner| {
-        http.post(request.clone()).header("origin", &origin).form(&[
-            ("decision", decision),
-            ("username", "owner"),
-            ("owner_secret", owner),
-            ("notes", "allow"),
+    let signin = |url: Url, name: &str, password: &str| {
+        http.post(url).header("origin", &origin).form(&[
+            ("decision", "signin"),
+            ("username", name),
+            ("password", password),
         ])
     };
-    assert_eq!(approve("allow", "incorrect").send().await?.status(), 403);
+    let confirm = |url: Url, ticket: &str, choice: Value| {
+        http.post(url).header("origin", &origin).form(&[
+            ("decision", "allow"),
+            ("ticket", ticket),
+            ("choice", choice.to_string().as_str()),
+        ])
+    };
     assert_eq!(
-        http.post(request.clone())
-            .form(&[("decision", "allow"), ("owner_secret", OWNER)])
+        signin(request.clone(), "owner", "incorrect")
             .send()
             .await?
             .status(),
         403
     );
-    let denied = approve("deny", "").send().await?;
+    let review = async |url: Url, name: &str| -> Result<Value> {
+        Ok(signin(url, name, OWNER)
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?)
+    };
+    let choice = json!({"future":false,"selection":{"1":"all"}});
+    for invalid in [
+        json!({"future":false,"selection":{}}),
+        json!({"future":true,"selection":{"1":"all"}}),
+        json!({"future":false,"selection":{"1":[]}}),
+        json!({"future":false,"selection":{"1":["missing"]}}),
+        json!({"future":false,"selection":{"500":"all"}}),
+    ] {
+        let page = review(request.clone(), "owner").await?;
+        assert_eq!(page["workspaces"][0]["name"], "Personal");
+        let ticket = page["ticket"].as_str().unwrap();
+        assert_eq!(
+            confirm(request.clone(), ticket, invalid)
+                .send()
+                .await?
+                .status(),
+            400
+        );
+        assert_eq!(
+            confirm(request.clone(), ticket, choice.clone())
+                .send()
+                .await?
+                .status(),
+            410
+        );
+    }
+    let ticket = review(request.clone(), "owner").await?;
+    let mut changed = request.clone();
+    changed.set_query(Some(
+        &request.query().unwrap().replace("from-client", "different"),
+    ));
+    assert_eq!(
+        confirm(changed, ticket["ticket"].as_str().unwrap(), choice.clone())
+            .send()
+            .await?
+            .status(),
+        410
+    );
+    assert_eq!(
+        http.post(request.clone())
+            .form(&[("decision", "signin"), ("password", OWNER)])
+            .send()
+            .await?
+            .status(),
+        403
+    );
+    let denied = http
+        .post(request.clone())
+        .header("origin", &origin)
+        .form(&[("decision", "deny")])
+        .send()
+        .await?;
     assert!(
         denied.headers()["location"]
             .to_str()?
             .contains("error=access_denied")
     );
     let authorize = async || -> Result<String> {
-        let response = approve("allow", OWNER).send().await?;
+        let page = review(request.clone(), "owner").await?;
+        let ticket = page["ticket"].as_str().unwrap();
+        let response = confirm(request.clone(), ticket, choice.clone())
+            .send()
+            .await?;
+        assert_eq!(
+            confirm(request.clone(), ticket, choice.clone())
+                .send()
+                .await?
+                .status(),
+            410
+        );
         assert_eq!(response.status(), 303);
         let location = Url::parse(response.headers()["location"].to_str()?)?;
         assert!(location.as_str().starts_with(callback));
@@ -242,16 +329,15 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
         "INSERT INTO users(username,password_hash) VALUES('alice',?)",
         [&owner_hash],
     )?;
-    let user_consent = |permission| {
-        http.post(request.clone()).header("origin", &origin).form(&[
-            ("decision", "allow"),
-            ("username", "alice"),
-            ("owner_secret", OWNER),
-            (permission, "allow"),
-        ])
-    };
-    assert_eq!(user_consent("agents").send().await?.status(), 422);
-    let response = user_consent("notes").send().await?;
+    let alice_review = review(request.clone(), "alice").await?;
+    let response = confirm(
+        request.clone(),
+        alice_review["ticket"].as_str().unwrap(),
+        json!({"future":true}),
+    )
+    .send()
+    .await?;
+    assert_eq!(response.status(), 303);
     let location = Url::parse(response.headers()["location"].to_str()?)?;
     let alice_code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
     let issued: Value = redeem(&alice_code, &verifier)
@@ -297,7 +383,13 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
     db.execute("UPDATE users SET password_hash=NULL WHERE id=1", [])?;
     let locked = start(&config)?;
     assert_eq!(http.get(request.clone()).send().await?.status(), 503);
-    assert_eq!(approve("allow", OWNER).send().await?.status(), 503);
+    assert_eq!(
+        signin(request.clone(), "owner", OWNER)
+            .send()
+            .await?
+            .status(),
+        503
+    );
     assert_eq!(refresh(original_refresh).send().await?.status(), 503);
     assert_eq!(mcp(access, "ping", json!({})).send().await?.status(), 401);
     drop(locked);
@@ -416,37 +508,24 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .replace("scope=notes", "scope=notes+agents"),
     )?;
     let html = http.get(request.clone()).send().await?.text().await?;
-    assert!(html.contains(r#"name="notes" value="allow"> Notes</label>"#));
+    assert!(html.contains("/oauth/authorize?asset=script"));
     assert!(!html.contains("Agents"));
-    for (url, choices, expected) in [
-        (request.clone(), vec![], None),
-        (request.clone(), vec!["agents"], None),
-        (combined, vec!["notes"], None),
-        (unscoped.clone(), vec!["notes", "agents"], None),
-        (unscoped, vec!["notes"], Some("notes")),
-    ] {
-        let rejected_status = if choices.contains(&"agents") {
-            422
-        } else {
-            400
-        };
-        let mut fields = vec![
-            ("decision", "allow"),
-            ("username", "owner"),
-            ("owner_secret", OWNER),
-        ];
-        fields.extend(choices.into_iter().map(|name| (name, "allow")));
-        let response = http
-            .post(url)
+    assert_eq!(signin(combined, "owner", OWNER).send().await?.status(), 400);
+    assert_eq!(
+        http.post(request.clone())
             .header("origin", &origin)
-            .form(&fields)
+            .form(&[("decision", "allow"), ("agents", "allow")])
+            .send()
+            .await?
+            .status(),
+        422
+    );
+    {
+        let page = review(unscoped.clone(), "owner").await?;
+        let response = confirm(unscoped, page["ticket"].as_str().unwrap(), choice.clone())
             .send()
             .await?;
-        let Some(expected) = expected else {
-            assert_eq!(response.status(), rejected_status);
-            assert!(response.headers().get("location").is_none());
-            continue;
-        };
+        let expected = "notes";
         let location = Url::parse(response.headers()["location"].to_str()?)?;
         let code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
         // A client may repeat its original request at code exchange.
@@ -467,6 +546,167 @@ async fn owner_consent_and_persistent_grants() -> Result<()> {
             .await?;
         assert_eq!(tokens["scope"], expected);
     }
+    // Identical display names must not make two different approval targets ambiguous.
+    db.execute_batch("INSERT INTO workspaces(id,name,slug) VALUES(8,'Design','design'),(9,'Design','design-studio'),(10,'Design (design)','studio');
+        INSERT INTO memberships VALUES(8,1,'admin'),(9,1,'editor'),(10,1,'editor');
+        INSERT INTO folders(workspace_id,name) VALUES(8,'Specs'),(8,'Private');")?;
+    let first = review(request.clone(), "owner").await?;
+    assert_eq!(first["workspaces"][3]["name"], "Design (design) (studio)");
+    assert_eq!(first["workspaces"][1]["name"], "Design (design)");
+    assert_eq!(first["workspaces"][2]["name"], "Design (design-studio)");
+    db.execute(
+        "DELETE FROM memberships WHERE workspace_id=9 AND user_id=1",
+        [],
+    )?;
+    let changed = confirm(
+        request.clone(),
+        first["ticket"].as_str().unwrap(),
+        json!({"future":true}),
+    )
+    .send()
+    .await?;
+    assert_eq!(changed.status(), 409);
+    let next = changed.json::<Value>().await?;
+    assert_eq!(next["user"], "owner");
+    assert_eq!(next["workspaces"].as_array().unwrap().len(), 3);
+    let identity = &next["workspaces"][1]["folders"][1]["id"];
+    let mixed = json!({"future":false,"selection":{"1":"all","8":[identity]}});
+    let approved = confirm(request.clone(), next["ticket"].as_str().unwrap(), mixed)
+        .send()
+        .await?;
+    assert_eq!(approved.status(), 303);
+    let location = Url::parse(approved.headers()["location"].to_str()?)?;
+    let code = location.query_pairs().find(|(k, _)| k == "code").unwrap().1;
+    let issued = redeem(&code, &verifier)
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let rotated = refresh(issued["refresh_token"].as_str().unwrap())
+        .send()
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let filtered = mcp(
+        rotated["access_token"].as_str().unwrap(),
+        "tools/call",
+        json!({"name":"list_folders","arguments":{"workspace_id":8}}),
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    assert_eq!(
+        filtered["result"]["structuredContent"]["folders"],
+        json!(["Specs"])
+    );
+    db.execute(
+        "INSERT INTO folders(workspace_id,name) VALUES(1,'Later')",
+        [],
+    )?;
+    let access = rotated["access_token"].as_str().unwrap();
+    let discovery = mcp(
+        access,
+        "tools/call",
+        json!({"name":"list_workspaces","arguments":{}}),
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    let ids = discovery["result"]["structuredContent"]["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["workspace_id"].as_i64().unwrap())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(ids, std::collections::BTreeSet::from([1, 8]));
+    let personal = mcp(
+        access,
+        "tools/call",
+        json!({"name":"list_folders","arguments":{"workspace_id":1}}),
+    )
+    .send()
+    .await?
+    .json::<Value>()
+    .await?;
+    assert!(
+        personal["result"]["structuredContent"]["folders"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("Later"))
+    );
+    // Whichever writer wins, the revoked grant cannot leave a usable token.
+    let login = http
+        .post(format!("{origin}/api/session"))
+        .header("Origin", &origin)
+        .json(&json!({"username":"owner","password":OWNER}))
+        .send()
+        .await?
+        .error_for_status()?;
+    let cookie = login.headers()["set-cookie"]
+        .to_str()?
+        .split(';')
+        .next()
+        .unwrap();
+    let connection:String=db.query_row("SELECT g.connection_id FROM oauth_grants g JOIN oauth_tokens t ON g.id=t.grant_id WHERE t.hash=?",[digest(rotated["access_token"].as_str().unwrap())],|row|row.get(0))?;
+    let remove = http
+        .delete(format!("{origin}/api/connections/{connection}"))
+        .header("Origin", &origin)
+        .header("Cookie", cookie);
+    let (deleted, new_pair) = tokio::join!(
+        remove.send(),
+        refresh(rotated["refresh_token"].as_str().unwrap()).send()
+    );
+    assert_eq!(deleted?.status(), 204);
+    let new_pair = new_pair?;
+    if new_pair.status() == 200 {
+        let keys = new_pair.json::<Value>().await?;
+        assert_eq!(
+            mcp(keys["access_token"].as_str().unwrap(), "ping", json!({}))
+                .send()
+                .await?
+                .status(),
+            401
+        );
+        assert_eq!(
+            refresh(keys["refresh_token"].as_str().unwrap())
+                .send()
+                .await?
+                .status(),
+            400
+        );
+    } else {
+        assert_eq!(new_pair.status(), 400);
+    }
+    assert_eq!(
+        mcp(rotated["access_token"].as_str().unwrap(), "ping", json!({}))
+            .send()
+            .await?
+            .status(),
+        401
+    );
+    db.execute_batch("WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<900) INSERT INTO folders(workspace_id,name) SELECT 8,printf('Folder %d',i) FROM n;")?;
+    let large = review(request.clone(), "owner").await?;
+    let ids = large["workspaces"][1]["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| &f["id"])
+        .collect::<Vec<_>>();
+    assert_eq!(
+        confirm(
+            request.clone(),
+            large["ticket"].as_str().unwrap(),
+            json!({"future":false,"selection":{"8":ids}})
+        )
+        .send()
+        .await?
+        .status(),
+        303
+    );
     Ok(())
 }
 
@@ -744,7 +984,13 @@ async fn notebook_browser_sessions() -> Result<()> {
     }
     let mine = list_connections().await?.json::<Value>().await?;
     assert_eq!(mine["grants"].as_array().unwrap().len(), 2);
-    assert_eq!(mine["grants"][0]["spaces"][0]["name"], "First team");
+    let slug: String = cache.query_row("SELECT slug FROM workspaces WHERE id=?", [id], |row| {
+        row.get(0)
+    })?;
+    assert_eq!(
+        mine["grants"][0]["spaces"][0]["name"],
+        format!("First team ({slug})")
+    );
     assert_eq!(
         client
             .get(&connections)

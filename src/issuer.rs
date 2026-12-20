@@ -1,3 +1,5 @@
+mod approval;
+mod logo;
 use crate::{auth::endpoint, notes::Repository};
 use anyhow::Context;
 use anyhow::{Result, ensure};
@@ -57,6 +59,7 @@ pub struct Issuer {
     resource: String,
     metadata_url: Option<String>,
     attempts: Arc<std::sync::Mutex<std::collections::VecDeque<std::time::Instant>>>,
+    pending: approval::Reviews,
     password_checks: Arc<Semaphore>,
 }
 
@@ -162,16 +165,22 @@ impl Issuer {
             resource,
             metadata_url,
             attempts: Default::default(),
+            pending: Default::default(),
             password_checks: Arc::new(Semaphore::new(2)),
         })
     }
     pub fn routes(self) -> Router {
         Router::new()
             .route("/.well-known/oauth-authorization-server", get(discovery))
-            .route("/oauth/authorize", get(authorize).post(consent))
             .route("/oauth/token", post(token))
             .route("/oauth/revoke", post(revoke))
             .layer(DefaultBodyLimit::max(32 * 1024))
+            .route(
+                "/oauth/authorize",
+                get(authorize)
+                    .post(consent)
+                    .layer(DefaultBodyLimit::max(2 * 1024 * 1024)),
+            )
             .with_state(self)
     }
     async fn database<T: Send + 'static>(
@@ -207,7 +216,7 @@ async fn discovery(State(s): State<Issuer>) -> Json<Value> {
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq)]
 struct Request {
     client_id: String,
     redirect_uri: String,
@@ -220,13 +229,15 @@ struct Request {
 }
 #[derive(Deserialize)]
 struct ClientDocument {
+    application_type: Option<String>,
+    logo_uri: Option<String>,
     client_id: String,
     redirect_uris: Vec<String>,
     token_endpoint_auth_method: Option<String>,
     token_endpoint_auth_methods_supported: Option<Vec<String>>,
 }
 impl Issuer {
-    async fn valid_request(&self, q: &Request) -> Result<()> {
+    async fn valid_request(&self, q: &Request) -> Result<Option<String>> {
         ensure!(
             self.metadata_url
                 .as_ref()
@@ -243,7 +254,11 @@ impl Issuer {
             "expected code flow with S256"
         );
         ensure!(grant_scope(q.scope.as_deref()).is_some(), "unknown scope");
-        endpoint(&q.redirect_uri)?;
+        let mut callback = endpoint(&q.redirect_uri)?;
+        // Native clients bind a free loopback port after registration.
+        let native = callback.scheme() == "http"
+            && callback.port().is_some()
+            && callback.set_port(None).is_ok();
         let client = match &self.metadata_url {
             Some(_) => self.client.clone(),
             None => public_metadata_client(&q.client_id).await?,
@@ -259,7 +274,11 @@ impl Issuer {
         }
         let doc: ClientDocument = serde_json::from_slice(&bytes)?;
         ensure!(
-            doc.client_id == q.client_id && doc.redirect_uris.contains(&q.redirect_uri),
+            doc.client_id == q.client_id
+                && (doc.redirect_uris.contains(&q.redirect_uri)
+                    || (native
+                        && doc.application_type.as_deref() == Some("native")
+                        && doc.redirect_uris.iter().any(|uri| uri == callback.as_str()))),
             "unregistered redirect URI"
         );
         let public = match doc.token_endpoint_auth_methods_supported {
@@ -267,7 +286,7 @@ impl Issuer {
             None => doc.token_endpoint_auth_method.as_deref() == Some("none"),
         };
         ensure!(public, "public client authentication unavailable");
-        Ok(())
+        Ok(doc.logo_uri)
     }
 }
 
@@ -296,34 +315,42 @@ fn grant_scope(scope: Option<&str>) -> Option<&'static str> {
     (scope.unwrap_or("notes").trim() == "notes").then_some("notes")
 }
 
-async fn authorize(State(s): State<Issuer>, Query(q): Query<Request>) -> Response {
-    if s.valid_request(&q).await.is_err() {
-        return bad("invalid_request");
+async fn authorize(
+    State(s): State<Issuer>,
+    axum::extract::OriginalUri(uri): axum::extract::OriginalUri,
+) -> Response {
+    match uri.query() {
+        Some("asset=script") => return crate::web::consent_asset("consent/authorize.js"),
+        Some("asset=style") => return crate::web::consent_asset("consent/authorize.css"),
+        _ => (),
     }
-    consent_page(&q, StatusCode::OK, "")
-}
-
-fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
-    // Submit to this same URL, retaining the validated OAuth query. Check it again on POST.
+    let Ok(Query(q)) = Query::<Request>::try_from_uri(&uri) else {
+        return bad("invalid_request");
+    };
+    let Ok(icon) = s.valid_request(&q).await else {
+        return bad("invalid_request");
+    };
+    let logo = logo::load(icon)
+        .await
+        .map(|bytes| {
+            format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        })
+        .unwrap_or_default();
     let html = format!(
         r#"<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Authorize MimePad</title></head>
-<body><main><h1>Allow access to MimePad?</h1>
-<p>The client at <strong>{}</strong> is requesting access.</p>
-<form method="post">
-<fieldset><legend>Choose at least one permission</legend>
-<p><label><input type="checkbox" name="notes" value="allow"> Notes</label></p>
-</fieldset>{}
-<label>Username <input name="username" autocomplete="username"></label>
-<label>Password <input name="owner_secret" type="password" autocomplete="current-password"></label>
-<p><button name="decision" value="allow">Allow access</button>
-<button name="decision" value="deny">Deny</button></p>
-</form></main></body></html>"#,
+<title>MimePad access</title><link rel="stylesheet" href="/oauth/authorize?asset=style"></head>
+<body><div id="root" data-client="{}" data-endpoint="{}" data-logo="{}"></div>
+<script type="module" src="/oauth/authorize?asset=script"></script></body></html>"#,
         escape(&q.client_id),
-        message,
+        escape(&q.resource),
+        logo
     );
+    let status = StatusCode::OK;
     (
         status,
         [
@@ -331,7 +358,7 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
             (header::REFERRER_POLICY, "same-origin"),
             (
                 header::CONTENT_SECURITY_POLICY,
-                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'",
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src data: 'self'; connect-src 'self'; form-action 'self'",
             ),
         ],
         Html(html),
@@ -343,8 +370,29 @@ fn consent_page(q: &Request, status: StatusCode, message: &str) -> Response {
 struct Decision {
     username: Option<String>,
     decision: String,
-    owner_secret: Option<String>,
-    notes: Option<String>,
+    password: Option<String>,
+    ticket: Option<String>,
+    choice: Option<String>,
+}
+fn review_response(
+    pending: &approval::Reviews,
+    review: approval::Review,
+    workspaces: Vec<Value>,
+    status: StatusCode,
+) -> Response {
+    let Ok(ticket) = secret() else {
+        return unavailable();
+    };
+    let user = review.username.clone();
+    if !pending.insert(ticket.clone(), review) {
+        return unavailable();
+    }
+    (
+        status,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(json!({"ticket":ticket,"user":user,"workspaces":workspaces})),
+    )
+        .into_response()
 }
 async fn consent(
     State(s): State<Issuer>,
@@ -355,9 +403,16 @@ async fn consent(
     if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok()) != Some(s.origin.as_str()) {
         return failure(StatusCode::FORBIDDEN, "access_denied");
     }
-    if s.valid_request(&q).await.is_err() {
+    let Ok(icon) = s.valid_request(&q).await else {
         return bad("invalid_request");
-    }
+    };
+    let pending = match form.ticket.as_deref() {
+        Some(key) => match s.pending.consume(key, &q) {
+            Some(r) => Some(r),
+            None => return failure(StatusCode::GONE, "expired"),
+        },
+        None => None,
+    };
     let mut redirect = Url::parse(&q.redirect_uri).expect("validated redirect");
     redirect.query_pairs_mut().append_pair("iss", &s.origin);
     if let Some(state) = &q.state {
@@ -369,18 +424,7 @@ async fn consent(
                 .query_pairs_mut()
                 .append_pair("error", "access_denied");
         }
-        "allow" => {
-            let scope = match form.notes.as_deref() {
-                Some("allow") => "notes",
-                None => {
-                    return consent_page(
-                        &q,
-                        StatusCode::BAD_REQUEST,
-                        r#"<p role="alert">Select at least one permission to authorize.</p>"#,
-                    );
-                }
-                _ => return bad("invalid_scope"),
-            };
+        "signin" if pending.is_none() => {
             let Ok(permit) = s.password_checks.clone().try_acquire_owned() else {
                 return failure(StatusCode::TOO_MANY_REQUESTS, "temporarily_unavailable");
             };
@@ -403,7 +447,7 @@ async fn consent(
                 let _permit = permit;
                 let valid = crate::password::matches(
                     &user.password_hash,
-                    &form.owner_secret.unwrap_or_default(),
+                    &form.password.unwrap_or_default(),
                 );
                 (valid && known).then_some(user)
             })
@@ -411,34 +455,63 @@ async fn consent(
             let Account {
                 id: user_id,
                 password_hash: encoded,
+                username,
                 ..
             } = match verified {
                 Ok(Some(user)) => user,
                 Ok(None) => return failure(StatusCode::FORBIDDEN, "access_denied"),
                 Err(_) => return unavailable(),
             };
-            let code = s.database(move |db| {
-                let code = secret()?;
-                let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-                // A password reset between verification and grant issuance invalidates this consent.
-                let current = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND password_hash=?)",
-                    params![user_id,encoded], |r|r.get::<_,bool>(0)
-                )?;
-                ensure!(current,"password changed");
-                tx.execute("DELETE FROM oauth_grants WHERE code_exp<=unixepoch() AND NOT EXISTS(
-                        SELECT 1 FROM oauth_tokens WHERE grant_id=oauth_grants.id AND expires>unixepoch()
-                    )", [])?;
-                tx.execute("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,scope,code_exp)
-                    VALUES(?,?,?,?,?,?,?,unixepoch()+300)",
-                    params![user_id,q.client_id,q.resource,q.redirect_uri,q.code_challenge,hash(&code),scope])?;
-                tx.commit()?;
-                Ok(code)
-            }).await;
-            let Ok(code) = code else { return unavailable() };
+            let Ok(workspaces) = s
+                .database(move |db| approval::workspaces(db, user_id))
+                .await
+            else {
+                return unavailable();
+            };
+            let review = approval::Review {
+                request: q,
+                username,
+                user: user_id,
+                credential: hash(&encoded),
+                snapshot: hash(&serde_json::to_string(&workspaces).unwrap()),
+                started: std::time::Instant::now(),
+            };
+            return review_response(&s.pending, review, workspaces, StatusCode::OK);
+        }
+        "allow" => {
+            let Some(r) = pending else {
+                return failure(StatusCode::GONE, "expired");
+            };
+            let Ok(choice) = serde_json::from_str(form.choice.as_deref().unwrap_or_default())
+            else {
+                return bad("invalid_choice");
+            };
+            let logo = logo::load(icon).await;
+            let code = match s
+                .database(move |db| approval::issue(db, r, choice, logo))
+                .await
+            {
+                Ok(approval::Outcome::Granted(code)) => code,
+                Ok(approval::Outcome::Changed(review, spaces)) => {
+                    return review_response(&s.pending, *review, spaces, StatusCode::CONFLICT);
+                }
+                Ok(approval::Outcome::Expired) => return failure(StatusCode::GONE, "expired"),
+                Ok(approval::Outcome::Invalid) => return bad("invalid_choice"),
+                Err(_) => return unavailable(),
+            };
             redirect.query_pairs_mut().append_pair("code", &code);
         }
         _ => return bad("invalid_request"),
+    }
+    if headers
+        .get(header::ACCEPT)
+        .is_some_and(|v| v == "application/json")
+    {
+        return (
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({"redirect":redirect.as_str()})),
+        )
+            .into_response();
     }
     (
         [

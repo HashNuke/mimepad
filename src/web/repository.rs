@@ -120,7 +120,7 @@ impl Repository {
             let client: String = row.get(2)?;
             let mode: String = row.get(4)?;
             let mut spaces = vec![];
-            let mut workspaces=tx.prepare("SELECT w.id,w.name,w.personal_owner IS NOT NULL,coalesce(s.all_folders,1),m.user_id IS NULL
+            let mut workspaces=tx.prepare("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,w.personal_owner IS NOT NULL,coalesce(s.all_folders,1),m.user_id IS NULL
               FROM workspaces w LEFT JOIN grant_workspaces s ON s.workspace_id=w.id AND s.grant_id=?1
               LEFT JOIN memberships m ON m.workspace_id=w.id AND m.user_id=?2
               WHERE (?3='all' AND m.user_id IS NOT NULL) OR (?3='personal' AND w.personal_owner=?2) OR (?3='selected' AND s.workspace_id IS NOT NULL)

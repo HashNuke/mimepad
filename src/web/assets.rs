@@ -35,7 +35,7 @@ async fn asset(OriginalUri(uri): OriginalUri) -> Response {
     }
     response
 }
-fn serve(name: &str) -> Response {
+pub(crate) fn serve(name: &str) -> Response {
     let Some((_, bytes)) = ASSETS.iter().find(|(path, _)| *path == name) else {
         return StatusCode::NOT_FOUND.into_response();
     };

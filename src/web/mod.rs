@@ -1,4 +1,5 @@
 mod assets;
+pub(crate) use assets::serve as consent_asset;
 mod connections;
 pub(crate) mod releases;
 mod repository;
