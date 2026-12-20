@@ -4,9 +4,25 @@
 
 1. Set up an HTTPS reverse proxy that preserves the public Host header and forwards `/mcp`, `/.well-known/*`, and `/oauth/*` to MimePad. The configured resource URL must match the one entered in ChatGPT.
 2. In ChatGPT Plugins choose **+ → Add custom MCP server**, enter the public URL ending in `/mcp`, and choose OAuth with CIMD. MimePad fetches ChatGPT’s published client metadata and validates the redirect URI. It supports the public-client method `none` with authorization code and S256 PKCE. [OpenAI OAuth setup](https://developers.openai.com/plugins/build/auth)
-3. On your MimePad domain, enter your MimePad username and password and choose **Notes** before selecting **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
+3. On your MimePad domain, sign in with your MimePad account, choose the workspaces and folders to share and select **Allow access**. Start a chat, select MimePad, and ask it to list your folders. [OpenAI connection guide](https://developers.openai.com/plugins/deploy/connect-chatgpt)
 
 For a private MCP connection, select **Tunnel** in ChatGPT and point the tunnel client at the loopback MCP listener. Keep the HTTPS origin from `oauth.resource` reachable from your browser and set the tunnel client's `mcp.oauth_trusted_origins` and `harpoon.oauth_forward_origins` to lists containing that exact origin. The first permits metadata discovery. The second registers the OAuth targets that ChatGPT accesses through the tunnel. On that public host, forward only `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, `/.well-known/oauth-authorization-server`, `/.well-known/oauth-protected-resource`, and `/.well-known/oauth-protected-resource/mcp`. Return 404 for all other paths, including `/mcp`. [OpenAI Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels)
+
+## Connect a coding client
+
+Open **Settings → MCP** and choose your client to copy commands with your server URL. Replace the example URL below with the one from Settings.
+
+| Client | Setup |
+| --- | --- |
+| [Codex](https://developers.openai.com/codex/mcp/) | Run `codex mcp add mimepad --url https://notes.example.com/mcp`. If the browser does not open, run `codex mcp login mimepad --scopes notes`. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | Run `claude mcp add --transport http mimepad https://notes.example.com/mcp`. In Claude Code, enter `/mcp`, choose **mimepad**, then **Authenticate**. |
+| [OpenCode CLI](https://opencode.ai/docs/mcp-servers/) | Run `opencode mcp add mimepad --url https://notes.example.com/mcp`, then `opencode mcp auth mimepad`. |
+
+Check the requesting client and the MimePad address in your browser. The info icon shows the client ID and server URL. Sign in with your MimePad credentials. Choose **Selected workspaces** to share individual folders or all current and future folders in each selected workspace. **All current and future workspaces** also includes every folder in workspaces you join later. Choose **Allow access**, then ask the client to list your workspaces and the folders of one approved workspace.
+
+Each connection follows your current permissions. Leaving a workspace suspends access. Rejoining restores only what you approved. Deleting a folder suspends explicit access to it. Restoring the original folder can restore that access during the 31-day recovery period. A replacement folder with the same name receives no explicit permission.
+
+Use **Settings → MCP → Connected clients** to inspect and revoke individual connections. Hover over the connection time or focus it to see the UTC timestamp. Revoking a connection invalidates its tokens immediately. To change the selection, revoke the existing connection first, then reconnect. Approving a new connection leaves every earlier grant active.
 
 ## Configuration
 
@@ -24,7 +40,7 @@ See the [sample configuration](../config.example.toml) for a server behind an HT
 
 ### Browser notebook
 
-Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/invite`, `/w/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
+Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/invite`, `/settings`, `/settings/mcp`, `/w/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
 
 - Open the account menu and choose **Settings** to change the time zone. Search checks note titles and Markdown bodies, plus drawing titles.
 - Type directly into a note or switch to source. Images pasted or selected in the editor are stored in SQLite. PNG, JPEG, WebP and GIF uploads are limited to 8 MiB each and must pass decoder size checks.
@@ -135,11 +151,11 @@ mimepad adduser alex --password-stdin < /run/secrets/mimepad-password
 
 Supply one nonempty UTF-8 password of at most 4096 bytes from a protected file or pipe. The command reads through EOF, preserves spaces and removes one optional final LF or CRLF. It skips both prompts. Empty input, additional lines and duplicate usernames fail without overwriting an account. Keep passwords out of command arguments and shell history.
 
-External introspection retains single-owner behavior. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
+External introspection retains single-owner behavior. Manage revocation at the external provider. External access is limited to Personal. Every accepted external token acts for the owner within its granted scopes. Local account sign-in is unavailable in this mode.
 
 #### MCP client changes in 1.3.0
 
-Refresh your client’s tool list after upgrading. If you maintain scripts or saved calls, use `list_workspaces` without arguments to discover accessible workspaces. Pass the numeric `workspace_id` as the first argument to every other tool. Switching workspaces in the browser has no effect on a tool call.
+Existing notebook connections stay limited to Personal and may have no recorded connection date. Revoke the old connection before reconnecting to choose other workspaces. Refresh your client’s tool list after upgrading. If you maintain scripts or saved calls, use `list_workspaces` without arguments to discover accessible workspaces. Pass the numeric `workspace_id` as the first argument to every other tool. Switching workspaces in the browser has no effect on a tool call.
 
 Remove calls to `create_thread`, `list_threads`, `read_thread`, and `send_to_thread`. These four tools are no longer available.
 
@@ -151,7 +167,7 @@ Keep the data directory private. The database contains both notes and OAuth gran
 
 Both note timestamps start at creation. Content changes update `updated_at`.
 
-Approval codes expire after five minutes. Access tokens last one hour. Refresh tokens rotate on use and expire after 30 days. SQLite stores only hashes of the codes and tokens. A client can revoke its grant at `/oauth/revoke`. By default any public OAuth client can request approval using its HTTPS client metadata document as its client ID. MimePad verifies that the document identifies the client and lists the requested callback. The consent screen shows the exact client ID. Each grant belongs to the client you approve. Setting `oauth.client_metadata_url` explicitly restricts the server to that one client. Remove that optional setting to accept new clients without changing the config.
+Approval codes expire after five minutes. Access tokens last one hour. Refresh tokens rotate on use and expire after 30 days. SQLite stores only hashes of the codes and tokens. A client can revoke its grant at `/oauth/revoke`. By default any public OAuth client can request approval using its HTTPS client metadata document as its client ID. MimePad verifies that the document identifies the client and lists the requested callback. For native clients with a registered portless HTTP loopback callback, the local port may vary. The consent screen shows the exact client ID in the info tooltip. Each grant belongs to the client you approve. Setting `oauth.client_metadata_url` explicitly restricts the server to that one client. Remove that optional setting to accept new clients without changing the config.
 
 ### Existing external OAuth providers
 
