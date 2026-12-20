@@ -158,7 +158,7 @@ impl Repository {
             !db.exists("PRAGMA foreign_key_check", [])?,
             "invalid foreign keys"
         );
-        let tx = db.write()?;
+        let tx = repo.connect()?.write()?;
         // Only a brand-new local database can offer the seed notebook for setup.
         // An empty username is outside the set accepted by every sign-in and creation flow.
         if reserve_legacy_identity

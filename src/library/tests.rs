@@ -969,3 +969,30 @@ async fn scoped_models_respect_folder_identity_and_drawing_lifecycle() -> Result
     assert!(!tx.orm(async { Drawing::active(1).filter(Drawing::id.eq(id)).exists().await })?);
     Ok(())
 }
+
+#[tokio::test]
+async fn attachment_associations_batch_without_claiming_unresolved_ids() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    let db = repo.connect()?;
+    db.batch("WITH RECURSIVE seq(id) AS (VALUES(1) UNION ALL SELECT id+1 FROM seq WHERE id<16)
+        INSERT INTO attachments(workspace_id,digest,mime_type,bytes) SELECT 1,randomblob(16),'image/png',X'01' FROM seq")?;
+    let body = (1..=17)
+        .map(|id| format!("![{id}](/api/w/1/attachments/{id})"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let (created, queries) = crate::storage::count_queries(|| lib.0.create("work", None, &body));
+    let id = created?["note_id"].as_i64().unwrap();
+    assert_eq!(
+        db.one::<i64>(
+            "SELECT count(*) FROM note_attachments WHERE note_id=?",
+            bind![id]
+        )?,
+        16
+    );
+    assert!(
+        queries <= 11,
+        "association writes took {queries} statements"
+    );
+    Ok(())
+}

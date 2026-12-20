@@ -1,4 +1,4 @@
-use crate::storage::bind;
+use crate::library::policy::Permission;
 mod repository;
 use crate::notes::Notebook;
 use anyhow::{Context, Result, ensure};
@@ -45,12 +45,22 @@ pub fn upload(repo: &Notebook, bytes: Vec<u8>, declared: Option<&str>) -> Result
         digest.update(crate::issuer::secret()?.as_bytes());
     }
     digest.update(&bytes);
-    let id = repository::store(repo, &digest.finalize(), mime, &bytes)?;
+    let tx = repo.connect()?.write()?;
+    repo.authorize(&tx, Permission::Edit)?;
+    repo.upload_destination(&tx)?;
+    let id = repository::store(&tx, repo, &digest.finalize(), mime, &bytes)?;
+    repository::check_references(repo, &tx, &[id].into(), true)?;
+    tx.commit()?;
     Ok(metadata(repo, id, mime, bytes.len()))
 }
 
 pub fn read(repo: &Notebook, id: i64) -> Result<(String, Vec<u8>)> {
-    repository::fetch(repo, id)
+    let tx = repo.connect()?.transaction()?;
+    let (role, _) = repo.authorize(&tx, Permission::Read)?;
+    if role == Permission::Read || repo.access.is_some() {
+        repository::check_references(repo, &tx, &[id].into(), role >= Permission::Edit)?;
+    }
+    repository::fetch(&tx, repo.workspace_id, id)
 }
 
 pub async fn download(raw: &str) -> Result<Vec<u8>> {
@@ -75,9 +85,7 @@ pub fn new_note_refs(
     source: &str,
 ) -> Result<()> {
     let ids = references(source, repo.workspace_id, repo.origin());
-    for attachment in &ids {
-        repository::check_reference(repo, db, *attachment, true)?;
-    }
+    repository::check_references(repo, db, &ids, true)?;
     repository::add_note_refs(db, repo.workspace_id, id, &ids)
 }
 
@@ -94,14 +102,12 @@ pub fn note_refs(
     let mut ids = references(source, user, origin);
     if let Some((repo, previous)) = tool {
         let old = references(previous, user, origin);
-        for attachment in ids.clone() {
-            if old.contains(&attachment) && !db.exists("SELECT 1 FROM note_attachments WHERE workspace_id=? AND note_id=? AND attachment_id=?",bind![user,id,attachment])?{
-                // Preserve unresolved Markdown as text. Never create an association implicitly.
-                ids.remove(&attachment);
-                continue;
-            }
-            repository::check_reference(repo, db, attachment, true)?;
+        if !ids.is_disjoint(&old) {
+            // Preserve unresolved Markdown as text instead of claiming later uploads.
+            let attached = repository::attached(db, user, id)?;
+            ids.retain(|id| !old.contains(id) || attached.contains(id));
         }
+        repository::check_references(repo, db, &ids, true)?;
     }
     repository::note_refs(db, user, id, &ids)
 }
@@ -143,7 +149,7 @@ pub fn drawing_refs(
         let attachment = scene["attachments"][file]
             .as_i64()
             .context("missing image mapping")?;
-        repository::check_reference(repo, db, attachment, true)?;
+
         files.insert(file, attachment);
     }
     ensure!(
@@ -152,5 +158,6 @@ pub fn drawing_refs(
             .is_none_or(|a| a.as_object().is_some_and(|m| m.len() == files.len())),
         "unused image mapping"
     );
+    repository::check_references(repo, db, &files.values().copied().collect(), true)?;
     repository::drawing_refs(db, user, id, &files)
 }
