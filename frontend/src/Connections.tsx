@@ -8,8 +8,8 @@ import {
   useFloating,
 } from "@floating-ui/react-dom";
 import { Tabs } from "@base-ui/react/tabs";
-import { Check, Copy, Plug } from "lucide-react";
-import { Modal, Skeleton } from "./Controls";
+import { Building2, Check, Copy, UserRound } from "lucide-react";
+import { ClientIcon, Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import s from "./Settings.module.css";
 import layout from "./WorkspaceSettings.module.css";
@@ -17,9 +17,15 @@ type Grant = {
   id: string;
   name: string;
   clientId: string;
+  logo?: string;
   connected: number | null;
   future: boolean;
-  spaces: { name: string; folders: string[] | "all"; unavailable?: boolean }[];
+  spaces: {
+    personal?: boolean;
+    name: string;
+    folders: string[] | "all";
+    unavailable?: boolean;
+  }[];
 };
 export type Account = {
   username: string;
@@ -181,7 +187,7 @@ export function Connections({ account }: { account: Account }) {
         grants.map((g) => (
           <section className={s.grant} key={g.id}>
             <div className={s.name}>
-              <Plug />
+              <ClientIcon src={g.logo} />
               <strong>{g.name}</strong>
               <button
                 className={s.revoke}
@@ -202,14 +208,29 @@ export function Connections({ account }: { account: Account }) {
               )}
             </small>
             {g.future && <div>{t("mcp.all")}</div>}
-            {g.spaces.map((space) => (
-              <div key={space.name}>
-                <b>{space.name}</b> ·{" "}
-                {space.unavailable
-                  ? t("mcp.unavailable")
-                  : space.folders === "all"
-                    ? t("mcp.every")
-                    : space.folders.join(", ")}
+            {g.spaces.map((space, index) => (
+              <div className={s.scope} key={index}>
+                <h3>
+                  {space.personal ? (
+                    <UserRound aria-hidden />
+                  ) : (
+                    <Building2 aria-hidden />
+                  )}
+                  {space.name}
+                </h3>
+                {space.unavailable ? (
+                  <small>{t("mcp.unavailable")}</small>
+                ) : space.folders === "all" ? (
+                  <small>{t("mcp.every")}</small>
+                ) : space.folders.length ? (
+                  <ul aria-label={space.name}>
+                    {space.folders.map((folder) => (
+                      <li key={folder}>{folder}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <small>{t("mcp.none")}</small>
+                )}
               </div>
             ))}
           </section>

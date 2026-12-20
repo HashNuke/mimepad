@@ -1,5 +1,8 @@
+// From logo_uri in https://chatgpt.com/oauth/client.json. Storybook only.
+import logo from "./chatgpt.fixture.png";
 export const client = {
-  clientId: "https://chatgpt.com/.well-known/oauth-client",
+  clientId: "https://chatgpt.com/oauth/client.json",
+  logo,
   endpoint: "https://notes.example.com/mcp",
 };
 export const access = ["Personal", "Design", "Engineering"].map((name, i) => ({
@@ -23,11 +26,15 @@ export const account: Account = {
       id: "a",
       name: "ChatGPT",
       clientId: client.clientId,
+      logo,
       connected: Date.UTC(2026, 11, 20, 10),
       future: false,
       spaces: [
         { name: "Design", folders: ["Specs", "Brand"] },
-        { name: "Engineering", folders: "all" },
+        {
+          name: "Engineering",
+          folders: ["Roadmap", "Architecture", "Releases"],
+        },
       ],
     },
     {
@@ -36,7 +43,11 @@ export const account: Account = {
       clientId: "https://codex.example.com/client.json",
       connected: Date.UTC(2026, 11, 16, 10),
       future: true,
-      spaces: [],
+      spaces: access.map((w) => ({
+        name: w.name,
+        personal: w.id === 1,
+        folders: "all",
+      })),
     },
   ],
 };

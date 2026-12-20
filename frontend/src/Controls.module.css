@@ -41,3 +41,20 @@
     transform: rotate(360deg);
   }
 }
+.clientIcon {
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--light);
+  color: var(--accent);
+}
+.clientIcon img {
+  display: block;
+  object-fit: contain;
+  background: white;
+  padding: 2px;
+}

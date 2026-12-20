@@ -44,15 +44,6 @@
   margin: 22px 0 6px;
   gap: 14px;
 }
-:global(.mp) .client > svg {
-  width: 42px;
-  height: 42px;
-  padding: 10px;
-  border-radius: 12px;
-  background: var(--light);
-  color: var(--accent);
-  flex: none;
-}
 .client strong {
   font-size: 16px;
 }

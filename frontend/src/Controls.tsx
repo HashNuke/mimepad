@@ -2,6 +2,7 @@ import styles from "./Controls.module.css";
 import { useText } from "./i18n";
 import {
   createContext,
+  useState,
   useLayoutEffect,
   useRef,
   type PropsWithChildren,
@@ -9,6 +10,7 @@ import {
 } from "react";
 import {
   X,
+  Plug,
   LoaderCircle,
   CloudCheck,
   AlertCircle,
@@ -132,3 +134,28 @@ export function Skeleton({
 }
 
 export const DocumentActionSlot = createContext<HTMLElement | null>(null);
+
+// The container supplies a local image URL, never the client's raw logo_uri.
+export function ClientIcon({ src }: { src?: string }) {
+  const [failed, setFailed] = useState<string>();
+  const local =
+    src &&
+    (src.startsWith("data:image/") ||
+      (URL.canParse(src, document.baseURI) &&
+        new URL(src, document.baseURI).origin === location.origin));
+  return (
+    <span className={styles.clientIcon} aria-hidden>
+      {local && failed !== src ? (
+        <img
+          src={src}
+          width={28}
+          height={28}
+          alt=""
+          onError={() => setFailed(src)}
+        />
+      ) : (
+        <Plug />
+      )}
+    </span>
+  );
+}

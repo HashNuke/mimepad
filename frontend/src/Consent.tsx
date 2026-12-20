@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { Boxes, Folder, ShieldCheck, UserRound } from "lucide-react";
-import { Brand, Skeleton } from "./Controls";
+import { Boxes, Folder, UserRound } from "lucide-react";
+import { Brand, ClientIcon, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import s from "./Consent.module.css";
 type Workspace = {
@@ -11,6 +11,7 @@ type Workspace = {
 type Selection = Record<number, string[] | "all">;
 type Props = {
   clientId: string;
+  logo?: string;
   endpoint: string;
   user?: string;
   workspaces: Workspace[];
@@ -77,7 +78,7 @@ function ConsentForm(props: Props) {
         <main className={s.card}>
           <h1>{t(user ? "mcp.title" : "mcp.signin")}</h1>
           <div className={s.client}>
-            <ShieldCheck />
+            <ClientIcon src={props.logo} />
             <div>
               <strong>{new URL(clientId).host}</strong>
               <small>{clientId}</small>

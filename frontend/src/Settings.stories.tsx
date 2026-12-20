@@ -70,6 +70,16 @@ export const Connections: Story = {
   args: { section: "mcp" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await waitFor(() =>
+      expect(
+        canvasElement.querySelector("section img")?.getBoundingClientRect()
+          .width,
+      ).toBe(28),
+    );
+    const folders = within(c.getByRole("list", { name: "Design" }));
+    await expect(
+      folders.getAllByRole("listitem").map((item) => item.textContent),
+    ).toEqual(["Specs", "Brand"]);
     await userEvent.click(c.getByRole("tab", { name: "Codex" }));
     await c.findByText(/codex mcp login/);
     await userEvent.click(c.getByRole("tab", { name: "Claude Code" }));

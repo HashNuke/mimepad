@@ -165,9 +165,6 @@
 .grant small + small {
   margin-bottom: 12px;
 }
-.grant b {
-  font-weight: 550;
-}
 .name strong {
   font-size: 16px;
 }
@@ -208,4 +205,42 @@
     font-size: 12px;
     padding-inline: 0;
   }
+}
+.scope {
+  margin: 16px 0 2px;
+}
+.scope h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 580;
+  color: var(--ink);
+  margin-bottom: 7px;
+}
+.scope h3 svg {
+  color: var(--sub);
+  flex: none;
+}
+.scope ul {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  list-style: none;
+  gap: 6px;
+}
+.scope li {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1.55;
+  border-radius: 6px;
+  padding: 3px 9px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.scope li {
+  background: var(--light);
+  color: var(--accent);
+  font-weight: 520;
 }
