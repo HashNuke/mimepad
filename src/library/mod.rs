@@ -389,6 +389,18 @@ impl Notebook {
         })
     }
 
+    pub(crate) fn visit_notes(
+        &self,
+        folder: Option<&str>,
+        mut visit: impl FnMut(&str, repository::Note),
+    ) -> Result<()> {
+        let (db, address) = self.tool_read()?;
+        if let Some(name) = folder {
+            validate_folder(name)?;
+        }
+        self.store(&db)
+            .each_note(folder, |note| visit(&address, note))
+    }
     pub fn edit(&self, note_id: i64, revision: i64, patch: &str) -> Result<Value> {
         let hunks = crate::patch::parse(patch)?;
         self.mutate(Permission::Edit, |store, address| {

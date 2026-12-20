@@ -1,6 +1,5 @@
-use crate::notes::{Notebook, validate_folder};
-use crate::storage::bind;
-use anyhow::{Result, ensure};
+use crate::notes::Notebook;
+use anyhow::Result;
 use clap::Parser;
 use ignore::overrides::OverrideBuilder;
 use regex::RegexBuilder;
@@ -40,17 +39,6 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let regex = RegexBuilder::new(&pattern)
         .case_insensitive(opts.ignore_case)
         .build()?;
-    let (db, address) = repo.tool_read()?;
-    if let Some(name) = folder_filter {
-        validate_folder(name)?;
-        ensure!(
-            db.one::<bool>(
-                "SELECT EXISTS(SELECT 1 FROM visible_folders WHERE name=? AND workspace_id=?)",
-                bind![name, repo.workspace_id]
-            )?,
-            "unknown folder"
-        );
-    }
     let base = Path::new("/");
     let mut overrides = OverrideBuilder::new(base);
     for glob in &opts.globs {
@@ -61,8 +49,8 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
     let before = opts.before_context.or(opts.context).unwrap_or(default);
     let after = opts.after_context.or(opts.context).unwrap_or(default);
     let mut hits = Vec::new();
-    db.each(
-        "SELECT folder,id,content,title FROM notes WHERE workspace_id=?2 AND trash_id IS NULL AND folder IN (SELECT name FROM visible_folders WHERE workspace_id=?2) AND (?1 IS NULL OR folder=?1) ORDER BY folder,id",bind![folder_filter,repo.workspace_id], |(folder,note_id,source,title):(String,i64,String,String)| {
+    repo.visit_notes(folder_filter,|address,note| {
+        let (folder,note_id,source,title)=(note.folder,note.id,note.content,note.title);
         if (!opts.note_ids.is_empty() && !opts.note_ids.contains(&note_id))
             || overrides.matched(base.join(&title), false).is_ignore()
         {
@@ -98,4 +86,25 @@ pub fn grep(repo: &Notebook, folder_filter: Option<&str>, args: Vec<String>) -> 
         }
     })?;
     Ok(json!({"lines":hits}))
+}
+
+#[tokio::test]
+async fn model_cursor_keeps_literal_filter_and_note_order() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let repo =
+        crate::notes::Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+            .await?
+            .0;
+    let notebook = repo.for_user(1)?;
+    notebook.create("other", None, "hidden")?;
+    notebook.create("résumé_%", None, "first")?;
+    notebook.create("résumé_%", None, "second")?;
+    let mut notes = Vec::new();
+    notebook.visit_notes(Some("résumé_%"), |_, note| {
+        notes.push((note.id, note.content))
+    })?;
+    assert_eq!(notes, vec![(2, "first".into()), (3, "second".into())]);
+    assert!(notebook.visit_notes(Some("résumé_X"), |_, _| {}).is_err());
+    Ok(())
 }

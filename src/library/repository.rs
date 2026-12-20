@@ -30,7 +30,7 @@ use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 
 #[laravel::model::model(table = "notes")]
-pub(super) struct Note {
+pub(crate) struct Note {
     pub workspace_id: i64,
     pub auto_title: bool,
     pub trash_id: Option<i64>,
@@ -140,6 +140,35 @@ impl Store<'_> {
                 .pluck("name")
                 .await
         })?)
+    }
+    pub fn each_note(&self, folder: Option<&str>, mut visit: impl FnMut(Note)) -> Result<()> {
+        use laravel::stream::TryStreamExt;
+        if let Some(name) = folder {
+            ensure!(
+                self.tx.orm(async {
+                    visible_folders(self.workspace)
+                        .filter(col("name").eq(name))
+                        .exists()
+                        .await
+                })?,
+                "unknown folder"
+            );
+        }
+        self.tx.orm(async {
+            let mut query = Note::active(self.workspace);
+            if let Some(name) = folder {
+                query = query.filter(Note::folder.eq(name));
+            }
+            let mut rows = query
+                .order_by(Note::folder.asc())
+                .order_by(Note::id.asc())
+                .cursor();
+            while let Some(note) = rows.try_next().await? {
+                visit(note);
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
     pub fn note(&self, id: i64) -> Result<Note> {
         self.tx
