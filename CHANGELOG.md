@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.0 - 2026-12-20
+
+- **Stop the service and back up your database and configuration before upgrading.** Starting MimePad or running an account command upgrades the database to schema version 11. To roll back, restore the previous database, config and binary together.
+- Share notebooks through workspaces with Admin, Editor and Viewer roles. Invite people by username or a one-time link. Your existing notebook stays in Personal, which is also where MCP tools operate.
+- Search an entire workspace and scroll through 50 summaries at a time. Open a note or drawing to load its contents. Use workspace links to share documents with members.
+- Preview and restore individual documents from Trash for 30 days, including documents from deleted folders.
+- Edit Markdown tables directly in the notebook. Read and write with bundled DM Sans and DM Mono on all platforms.
+- See the running version and available updates in the account menu. The server checks GitHub daily. Set `MIMEPAD_DISABLE_UPDATE_CHECK=1` to disable checks. Upgrades remain manual.
+
 ## 1.1.0 - 2026-12-19
 
 - **Back up the database and configuration before upgrading.** Starting MimePad or running an account command upgrades supported databases to SQLite schema version 9. Restore the backup to roll back.

@@ -20,7 +20,7 @@ Download mimepad from https://github.com/HashNuke/mimepad and set it up in this 
 
 ### Manual setup
 
-1. Download the **Linux x86-64** or **macOS Apple Silicon** archive from [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest). Verify its checksum, extract it and put the `mimepad` executable on your PATH. MimePad 1.1.0 ships on GitHub only. You can also [build from source](docs/guide.md#building-the-browser-notebook).
+1. Download the **Linux x86-64** or **macOS Apple Silicon** archive from [GitHub Releases](https://github.com/HashNuke/mimepad/releases/latest). Verify its checksum, extract it and put the `mimepad` executable on your PATH. MimePad 1.2.0 ships on GitHub only. You can also [build from source](docs/guide.md#building-the-browser-notebook).
 
 2. Run the setup wizard, set your owner password, and start the server:
 
