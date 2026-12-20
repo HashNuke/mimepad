@@ -79,6 +79,9 @@ pub(super) fn add_note_refs(
     id: i64,
     ids: &std::collections::BTreeSet<i64>,
 ) -> Result<()> {
+    if ids.is_empty() {
+        return Ok(());
+    }
     let add = "INSERT INTO note_attachments(workspace_id,note_id,attachment_id)
  SELECT workspace_id,?1,id FROM attachments WHERE workspace_id=?2 AND id=?3";
     for attachment in ids {
@@ -101,6 +104,9 @@ pub(super) fn drawing_refs(
         "DELETE FROM drawing_attachments WHERE workspace_id=? AND drawing_id=?",
         bind![user, id],
     )?;
+    if files.is_empty() {
+        return Ok(());
+    }
     for (file, attachment) in files {
         db.execute(
             "DELETE FROM grant_uploads WHERE workspace_id=? AND attachment_id=?",

@@ -177,7 +177,7 @@ async fn drawing_links_and_endpoints_only_resolve_active_targets() -> Result<()>
         )
     });
     assert_eq!(saved?["url"], board["url"]);
-    assert!((1..=8).contains(&statements), "drawing edit {statements}");
+    assert!((1..=7).contains(&statements), "drawing edit {statements}");
     let result = get(false)?;
     assert!(result["elements"][0]["from"].is_null());
     assert!(result["elements"][1]["note_id"].is_null());
@@ -317,7 +317,7 @@ async fn browser_and_mcp_share_content_revisions() -> Result<()> {
     let (edited, tool_queries) = crate::storage::count_queries(|| agent.edit(id, 2, patch));
     assert_eq!(edited?["revision"], 3);
     assert!(
-        (1..=8).contains(&web_queries) && (1..=8).contains(&tool_queries),
+        (1..=7).contains(&web_queries) && (1..=7).contains(&tool_queries),
         "web {web_queries}, tool {tool_queries}"
     );
     assert!(command(&browser, save(2)).unwrap_err().is::<Conflict>());
@@ -796,7 +796,7 @@ async fn create_note_preserves_transport_defaults_without_reloading() -> Result<
     assert_eq!(browser["revision"], 1);
     assert_ne!(browser["url"], note["url"]);
     assert!(
-        (1..=8).contains(&statements),
+        (1..=7).contains(&statements),
         "plain note creation {statements}"
     );
     Ok(())
