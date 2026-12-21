@@ -20,6 +20,7 @@ export type FolderTreeProps = {
   branches: Branches;
   initialOpen?: string[];
   selected?: string;
+  exclude?: string;
   onLoad: (id: string) => void;
   onSelect: (id: string) => void;
 };
@@ -27,16 +28,28 @@ export function FolderTree({
   roots,
   branches,
   selected,
+  exclude,
   onLoad,
   onSelect,
   initialOpen,
 }: FolderTreeProps) {
   const t = useText();
   const [expanded, setExpanded] = useState(() => new Set(initialOpen));
+  const visible = (nodes: FolderNode[]) =>
+    exclude === undefined ? nodes : nodes.filter((node) => node.id !== exclude);
+  const visibleRoots = visible(roots);
   function rows(nodes: FolderNode[], depth: number): React.ReactNode {
     return nodes.map(({ id, name, color, hasChildren }) => {
-      const children = branches[id];
-      const open = !!hasChildren && expanded.has(id);
+      const branch = branches[id];
+      const children = Array.isArray(branch) ? visible(branch) : branch;
+      const expandable =
+        hasChildren &&
+        !(
+          exclude !== undefined &&
+          Array.isArray(children) &&
+          children.length === 0
+        );
+      const open = !!expandable && expanded.has(id);
       const Icon = open ? FolderOpen : FolderClosed;
       return (
         <li key={id}>
@@ -45,8 +58,9 @@ export function FolderTree({
             style={{ paddingInlineStart: Math.min(depth, 4) * 14 }}
             data-current={selected === id}
           >
-            {hasChildren ? (
+            {expandable ? (
               <button
+                type="button"
                 className={"icon " + s.toggle}
                 aria-expanded={open}
                 aria-label={t(open ? "tree.close" : "tree.open", { name })}
@@ -66,6 +80,7 @@ export function FolderTree({
               <span className={s.space} />
             )}
             <button
+              type="button"
               className={s.label}
               aria-current={selected === id}
               title={name}
@@ -79,7 +94,9 @@ export function FolderTree({
             (children === "error" ? (
               <div className={s.error} role="alert">
                 {t("tree.failed")}
-                <button onClick={() => onLoad(id)}>{t("library.retry")}</button>
+                <button type="button" onClick={() => onLoad(id)}>
+                  {t("library.retry")}
+                </button>
               </div>
             ) : !children || children === "loading" ? (
               <div className={s.pending}>
@@ -96,8 +113,8 @@ export function FolderTree({
       );
     });
   }
-  return roots.length ? (
-    <ul className={s.tree}>{rows(roots, 0)}</ul>
+  return visibleRoots.length ? (
+    <ul className={s.tree}>{rows(visibleRoots, 0)}</ul>
   ) : (
     <div role="status" className={s.pending}>
       {t("tree.none")}

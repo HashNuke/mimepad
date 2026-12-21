@@ -1,0 +1,50 @@
+.path,
+.chosen {
+  color: var(--sub);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.path {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.locations {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px;
+  margin: 0;
+}
+.locations legend {
+  font-weight: 550;
+  font-size: 13px;
+  padding: 0 6px;
+}
+.scroll {
+  overflow: auto;
+  max-height: min(35dvh, 290px);
+  padding: 3px;
+}
+.chosen {
+  border-top: 1px solid var(--line);
+  padding: 10px 6px 2px;
+}
+:global(.mp) .locations button.root {
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 0 10px;
+}
+.warning {
+  font-size: 14px;
+  line-height: 1.6;
+}
+:global(.mp) button.danger {
+  background: #b03245;
+  color: white;
+  padding: 0 14px;
+}
+:global(.mp) button.danger:hover {
+  background: #8c2635;
+}
