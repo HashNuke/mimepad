@@ -36,7 +36,7 @@ def lookup(db, term, indexed):
     return rows
 
 
-bodies = [p.read_text() for p in sorted((HERE / "notes").glob("*.md"))]
+bodies = [p.read_text() for p in sorted((HERE / "samples").glob("*.md"))]
 
 
 def run(path):

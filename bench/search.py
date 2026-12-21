@@ -43,7 +43,7 @@ def scan(db, term, limit):
 
 def run(path, total, steps=False):
     prefix = "wide-" if total == 100000 else ""
-    notes = [p.read_text() for p in sorted((HERE / "notes").glob("*.md"))]
+    notes = [p.read_text() for p in sorted((HERE / "samples").glob("*.md"))]
     assert len(notes) == 10 and sum(HIT in text.lower() for text in notes) == 1
     assert all(MISSING not in text.lower() for text in notes)
     db = sqlite3.connect(path)
