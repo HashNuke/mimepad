@@ -70,3 +70,18 @@ Run `python3 -B bench/scoped.py` from the project root for the longer experiment
 **Slow paths at 1M.** Two single requests with the hybrid policy exceeded one second. A two-character miss took 16.73 seconds and a longer miss composed of common trigrams took 15.62 seconds. In the latter case the probe overflowed and the scan read the full scope. For comparison, disabling FTS entirely gave 17.05 seconds for the ordinary missing term and 14.75 seconds for the selective title. A frequently matched note body took 8.31 ms median with scanning alone. This baseline includes ancestor checks, nonsequential edit order and snippet creation, so compare with the scoped rows in this experiment.
 
 **Other costs at 1M.** Four concurrent readers measured 179.38 ms p95. Selective Markdown reached 420.60 ms median after per-file eviction hints. Moving a note took 1.30 ms median. Title replacement with reindexing took 2.10 ms median and 18.46 ms p95. The data supports testing a different overflow strategy and explicit short-query handling before any interactive latency promise.
+
+### Document pages with breadcrumbs
+
+Run `python3 -B bench/paths.py` for the [breadcrumb timings](results/paths.csv) and [root plan](results/paths-plan.txt). This uses the same million documents, 100,000 folders and four descendant levels as the large depth test. An in-memory test traces a single statement, checks siblings and stops the visible path at a hidden ancestor. The query materializes one authorized page, finds its distinct containing folders and walks their visible parents. It returns an ordered JSON array of ID and name pairs with each document. The test compares all other fields against the original page and independently reconstructs each expected path.
+
+After three warm-ups, 20 timed SQLite calls per scope gave these median latencies for the first page in edit order.
+
+| Scope | Traversal | Rows including lookahead | Median | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Root | Check ancestors of recent candidates | 51 | 0.83 ms | 0.89 ms |
+| Depth-two branch | Enumerate subtree | 51 | 2.51 ms | 2.96 ms |
+| Leaf | Enumerate subtree | 10 | 0.07 ms | 0.09 ms |
+| Root comparison | Enumerate subtree | 51 | 211.96 ms | 258.63 ms |
+
+The breadcrumb joins start at the limited page and use indexed folder and grant lookups. The root comparison shows the cost of enumerating all folders. The fixture has one large root and full grants for timing. The recent-first path can scan much further with sparse grants or a small subtree. These isolated results exclude HTTP, browser rendering and parsing the returned JSON.

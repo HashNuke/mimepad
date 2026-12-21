@@ -29,8 +29,7 @@ def parent(i, total):
     return 111 + ((i - 1111) * 1000) // (total - 1111)
 
 
-def run(path, total, writer):
-    db = open_db(path)
+def seed(db, total):
     db.executescript(SCHEMA)
     db.executemany(
         "INSERT INTO folders VALUES(1,?,?,?)",
@@ -54,6 +53,20 @@ def run(path, total, writer):
     db.commit()
     db.execute("ANALYZE")
     db.commit()
+
+
+def add_recent_indexes(db):
+    for table in TABLES:
+        db.execute(
+            f"""CREATE INDEX {table}_recent ON {table}(w,edited DESC,id DESC,folder) WHERE trash IS NULL"""
+        )
+    db.execute("ANALYZE")
+    db.commit()
+
+
+def run(path, total, writer):
+    db = open_db(path)
+    seed(db, total)
     expected = {}
     for depth, root in enumerate([0, 1, 11, 111, 1111]):
         children, times = sample(db, CHILDREN, params(root), 40)
@@ -75,12 +88,7 @@ def run(path, total, writer):
             total, depth, len(children), len(rows), sum(times) / len(times), flush=True
         )
     before = path.stat().st_size
-    for table in TABLES:
-        db.execute(
-            f"""CREATE INDEX {table}_recent ON {table}(w,edited DESC,id DESC,folder) WHERE trash IS NULL"""
-        )
-    db.execute("ANALYZE")
-    db.commit()
+    add_recent_indexes(db)
     print(
         "bytes before and after recent indexes", before, path.stat().st_size, flush=True
     )
