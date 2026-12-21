@@ -1,0 +1,17 @@
+SQLite 3.46.1
+SCAN d
+LIST SUBQUERY 6
+MATERIALIZE permitted
+MATERIALIZE tree
+SETUP
+SEARCH folders USING COVERING INDEX sqlite_autoindex_folders_1 (w=? AND id=?)
+RECURSIVE STEP
+SCAN t
+SEARCH f USING COVERING INDEX children (w=? AND parent=?)
+SCAN tree
+SCALAR SUBQUERY 4
+SEARCH allowed USING COVERING INDEX sqlite_autoindex_allowed_1 (w=? AND actor=? AND folder=?)
+CORRELATED SCALAR SUBQUERY 3
+SEARCH allowed USING COVERING INDEX sqlite_autoindex_allowed_1 (w=? AND actor=? AND folder=?)
+SCAN permitted
+SEARCH b USING INTEGER PRIMARY KEY (rowid=?) LEFT-JOIN

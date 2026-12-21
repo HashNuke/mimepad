@@ -1,0 +1,1 @@
+SQLite 3.46.1, 100000 docs, 2646016 bytes before loading FTS, 93990912 bytes after, 30.059 seconds to index.
