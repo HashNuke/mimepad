@@ -596,3 +596,8 @@
   color: var(--bg);
   font-weight: 400;
 }
+:global(.mp) .indexHead .separator {
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}

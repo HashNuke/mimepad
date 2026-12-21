@@ -267,6 +267,11 @@ export function Library({
   const invalid = invalidFolder((create === "folder" ? name : folder).trim());
   const duplicate = create === "folder" && folders.includes(name.trim());
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
+  const folderPath =
+    tree && !browsing && !term && "folder" in scope
+      ? tree.path(scope.folder)
+      : [];
+  const documentPath = tree && selected ? tree.path(selected.folder) : [];
   const header = (
     <div className={styles.indexHead}>
       <div className="row">
@@ -280,15 +285,23 @@ export function Library({
         >
           <Menu />
         </IconButton>
+        {folderPath.length > 1 && (
+          <>
+            <DetailTip
+              label={t("tree.folderPath")}
+              triggerContent="…"
+              detail={folderPath.join(" / ")}
+            />
+            <ChevronRight className={styles.separator} aria-hidden />
+          </>
+        )}
         <h2 className="truncate">
           {browsing
             ? t("trash.title")
             : term
               ? t("library.results")
               : "folder" in scope
-                ? tree
-                  ? tree.path(scope.folder).at(-1)
-                  : scope.folder
+                ? (folderPath.at(-1) ?? scope.folder)
                 : labels[scope.collection]}
         </h2>
         <div className={styles.pop}>
@@ -720,11 +733,7 @@ export function Library({
                               <EntryContent
                                 document={d}
                                 term={term}
-                                location={
-                                  tree
-                                    ? tree.path(d.folder).join(" › ")
-                                    : undefined
-                                }
+                                location={tree?.path(d.folder)}
                               />
                             </button>
                           </ItemMenu>
@@ -786,16 +795,15 @@ export function Library({
               {selected && (
                 <>
                   <div className={styles.crumb}>
-                    {tree && tree.path(selected.folder).length > 1 ? (
+                    {documentPath.length > 1 ? (
                       <>
                         <div className={styles.path}>
                           <DetailTip
                             label={t("tree.path")}
                             triggerContent="…"
-                            detail={[
-                              ...tree.path(selected.folder),
-                              selected.title,
-                            ].join(" / ")}
+                            detail={[...documentPath, selected.title].join(
+                              " / ",
+                            )}
                           />
                         </div>
                         <ChevronRight />
@@ -807,9 +815,7 @@ export function Library({
                       className="truncate"
                       onClick={() => go({ folder: selected.folder })}
                     >
-                      {tree
-                        ? tree.path(selected.folder).at(-1)
-                        : selected.folder}
+                      {documentPath.at(-1) ?? selected.folder}
                     </button>
                     <ChevronRight />
                     {selected.kind === "note" && actions ? (

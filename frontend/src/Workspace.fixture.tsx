@@ -1,4 +1,11 @@
-import { roots, loaded, nestedDocs } from "./folders.fixture";
+import {
+  roots,
+  loaded,
+  nestedDocs,
+  deepFolder,
+  deepBranches,
+  deepDocs,
+} from "./folders.fixture";
 import type { Branches } from "./FolderTree";
 import { DraftRecovery } from "./WorkspaceMenu";
 import { firstLineTitle } from "./noteTitle";
@@ -50,7 +57,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
   };
 });
 export type Demo = {
-  nested?: "collapsed" | "expanded" | "loading" | "error";
+  nested?: "deep" | "collapsed" | "expanded" | "loading" | "error";
   paginated?: boolean;
   deleted?: "mixed" | "collision";
   initialTrash?: boolean;
@@ -120,11 +127,13 @@ export function Workspace({
     "more",
   );
   const [branches, updateBranches] = useState<Branches>(() =>
-    nested === "expanded"
-      ? loaded
-      : nested === "loading" || nested === "error"
-        ? { Engineering: nested }
-        : {},
+    nested === "deep"
+      ? deepBranches
+      : nested === "expanded"
+        ? loaded
+        : nested === "loading" || nested === "error"
+          ? { Engineering: nested }
+          : {},
   );
   function loadChildren(id: string) {
     updateBranches((previous) => ({ ...previous, [id]: "loading" }));
@@ -137,19 +146,21 @@ export function Workspace({
   const saved = memory?.snapshot;
   const [items, setItems] = useState(
     saved?.items ??
-      (nested
-        ? nestedDocs
-        : paginated
-          ? Array.from({ length: 2000 }, (_, i) => ({
-              ...docs[0],
-              id: i + 1,
-              title: "Document " + (i + 1),
-            }))
-          : empty
-            ? []
-            : deleted
-              ? docs.slice(5)
-              : docs),
+      (nested === "deep"
+        ? deepDocs
+        : nested
+          ? nestedDocs
+          : paginated
+            ? Array.from({ length: 2000 }, (_, i) => ({
+                ...docs[0],
+                id: i + 1,
+                title: "Document " + (i + 1),
+              }))
+            : empty
+              ? []
+              : deleted
+                ? docs.slice(5)
+                : docs),
   );
   const [trash, setTrash] = useState<TrashEntry[]>(
     saved?.trash ?? (deleted ? sampleTrash : []),
@@ -181,7 +192,9 @@ export function Workspace({
       new Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>(),
   );
   const [scope, setScope] = useState<Scope>(
-    nested ? { folder: "Engineering" } : { collection: "All documents" },
+    nested
+      ? { folder: nested === "deep" ? deepFolder : "Engineering" }
+      : { collection: "All documents" },
   );
   const [search, find] = useState(query);
   const [titleSort, sortByTitle] = useState(false);

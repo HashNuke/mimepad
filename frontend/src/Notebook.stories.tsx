@@ -1039,3 +1039,100 @@ export const SelectBranch: Story = {
     ).toBeNull();
   },
 };
+
+export const ExpandOneLevel: Story = {
+  args: LazyFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const toggle = (name: string) =>
+      c.getByRole("button", {
+        name: new RegExp("(Expand|Expandir) " + name + "$"),
+      });
+    const label = (name: string) =>
+      c.queryByText(name, { selector: "nav li button span" });
+    await expect(label("Mobile")).toBeNull();
+    await userEvent.click(toggle("Engineering"));
+    await expect(
+      c.getByText(/Loading folders|Cargando carpetas/),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(label("Mobile")).toBeVisible(), {
+      timeout: 2500,
+    });
+    await expect(label("Sync")).toBeNull();
+    toggle("Mobile").focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => expect(label("Sync")).toBeVisible(), { timeout: 2500 });
+  },
+};
+export const ClosedBranchDocuments: Story = {
+  args: LazyFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByText("Engineering", { selector: "nav li button span" }),
+    );
+    await waitFor(() =>
+      expect(canvasElement.querySelectorAll("strong span")).toHaveLength(4),
+    );
+    for (const location of [
+      "Engineering",
+      "Engineering › Mobile",
+      "Engineering › Web",
+      "Engineering › Mobile › Sync",
+    ]) {
+      await expect(
+        c.getByText(location, { selector: "small span" }),
+      ).toBeVisible();
+    }
+    await expect(
+      c.queryByText("Mobile", { selector: "nav li button span" }),
+    ).toBeNull();
+  },
+};
+export const DeepFolders: Story = {
+  args: { ...NestedFolders.args, nested: "deep" },
+};
+export const DeepFolderPath: Story = {
+  args: { ...DeepFolders.args, pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const row = c.getByRole("button", {
+      name: /Engineering › Mobile › Sync › Offline mode › Protocols/,
+    });
+    await expect(
+      within(row).getByText("… › Offline mode › Protocols"),
+    ).toBeVisible();
+    const tip = c.getByRole("button", {
+      name: /Full folder path|Ruta completa de la carpeta/,
+    });
+    await userEvent.hover(tip);
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(
+      "Engineering / Mobile / Sync / Offline mode / Protocols",
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(c.queryByRole("tooltip")).toBeNull();
+  },
+};
+export const DeepNotePath: Story = {
+  args: { ...DeepFolders.args, pane: "page" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const tip = c.getByRole("button", { name: /^(Full path|Ruta completa)$/ });
+    await userEvent.hover(tip);
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(
+      "Engineering / Mobile / Sync / Offline mode / Protocols / Offline sync strategy",
+    );
+  },
+};
+export const NestedDrawing: Story = {
+  args: { ...NestedPath.args, drawing: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Full path|Ruta completa)$/ }),
+    );
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(
+      "Engineering / Mobile / Sync architecture",
+    );
+  },
+};

@@ -36,3 +36,20 @@ export const nestedDocs = docs.map((d, i) => ({
   ...d,
   folder: paths[i] ?? d.folder,
 }));
+
+const sync = "Engineering/Mobile/Sync";
+const offline = sync + "/Offline mode";
+export const deepFolder = offline + "/Protocols";
+export const deepBranches: Branches = {
+  ...loaded,
+  "Engineering/Mobile": [
+    { id: sync, name: "Sync", color: "violet", hasChildren: true },
+  ],
+  [sync]: [
+    { id: offline, name: "Offline mode", color: "teal", hasChildren: true },
+  ],
+  [offline]: [{ id: deepFolder, name: "Protocols", color: "orange" }],
+};
+export const deepDocs = nestedDocs.map((doc, i) =>
+  i === 0 ? { ...doc, folder: deepFolder } : doc,
+);
