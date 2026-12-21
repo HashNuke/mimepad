@@ -1074,15 +1074,15 @@ export const ClosedBranchDocuments: Story = {
     await waitFor(() =>
       expect(canvasElement.querySelectorAll("strong span")).toHaveLength(4),
     );
-    for (const location of [
-      "Engineering",
-      "Engineering › Mobile",
-      "Engineering › Web",
-      "Engineering › Mobile › Sync",
+    for (const [path, label] of [
+      ["Engineering", "Engineering"],
+      ["Engineering › Mobile", "… › Mobile"],
+      ["Engineering › Web", "… › Web"],
+      ["Engineering › Mobile › Sync", "… › Sync"],
     ]) {
-      await expect(
-        c.getByText(location, { selector: "small span" }),
-      ).toBeVisible();
+      const location = c.getByText(label, { selector: "small span" });
+      await expect(location).toBeVisible();
+      await expect(location.closest("[title]")).toHaveAttribute("title", path);
     }
     await expect(
       c.queryByText("Mobile", { selector: "nav li button span" }),
@@ -1099,9 +1099,7 @@ export const DeepFolderPath: Story = {
     const row = c.getByRole("button", {
       name: /Engineering › Mobile › Sync › Offline mode › Protocols/,
     });
-    await expect(
-      within(row).getByText("… › Offline mode › Protocols"),
-    ).toBeVisible();
+    await expect(within(row).getByText("… › Protocols")).toBeVisible();
     const tip = c.getByRole("button", {
       name: /Full folder path|Ruta completa de la carpeta/,
     });

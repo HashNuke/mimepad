@@ -48,10 +48,10 @@ export function EntryContent({
         {remaining ?? d.date}
         <span>·</span>
         <span className="truncate" title={path}>
-          {location && location.length > 3 ? (
+          {location && location.length > 1 ? (
             <>
               <span className="sr">{path}</span>
-              <span aria-hidden>… › {location.slice(-2).join(" › ")}</span>
+              <span aria-hidden>… › {location.at(-1)}</span>
             </>
           ) : (
             (path ?? d.folder)
