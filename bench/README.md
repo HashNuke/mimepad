@@ -34,3 +34,39 @@ The [ten Markdown fixtures](notes/) total 116,934 bytes. Each is copied 1,000 ti
 The contentless FTS5 table uses `tokenize='trigram case_sensitive 1'`, `detail=none` and `columnsize=0`. Lowercase both sides consistently. Bind an AND expression of quoted, distinct three-character fragments. Verify candidates against the title and note body separately to reject out-of-order and cross-field matches. Queries under three characters fall back to a scan. See [SQLite trigram tokenizer](https://www.sqlite.org/fts5.html#the_trigram_tokenizer). The benchmark checks the same ordered first 51 IDs for both methods. Scan has three timed runs and the indexed path has twenty. Treat maxima and percentiles from small samples as descriptive.
 
 The median missing term fell from 446.97 ms to 1.49 ms. A substring within words fell from 2.80 to 0.86 ms. A very common note title rose from 0.026 to 0.61 ms. Building the index added 91,344,896 bytes in 30.06 s, excluding the source bodies. The repeated vocabulary makes storage extrapolation unreliable. Before adopting this design measure varied text, index maintenance, short queries, sparse grants and combined scope plus search on the SQLite build shipped with MimePad.
+
+## Scoped FTS5 benchmark
+
+Run `python3 -B bench/scoped.py` from the project root for the longer experiment. Allow several minutes, at least 1.5 GiB of free space and SQLite with FTS5 trigram and dbstat support. The script creates only disposable databases and the `scoped-*` reports. Do not run these timings alongside other benchmarks. The original 100k trial used a snapshot while the separate 1M build continued. After exploratory runs restored edited rows, the recorded 100k snapshot contained previously updated FTS segments. The reproduction script makes a clean snapshot and runs serially. The 1M file grew from the original unedited 100k checkpoint.
+
+### Fixture and timing
+
+- SQLite holds 100,000 folders with four levels below the root. Both datasets have 90% notes and 10% drawings. Synthetic IDs stand in for unique search keys. The edit order differs from insertion order. Each note references one of 1,000 deterministic variations of the ten source notes, with a review number and a short generated paragraph. Each note has one FTS entry containing its full normalized title and Markdown separated by a newline. Only titles enter the index for drawings.
+- To fit disk limits, source bodies share a pool of about 12 MB. Each folder repeats the same kind and body template every 100,000 documents. Vocabulary and source I/O are consequently much less diverse than in production. Read index storage as the sum of `terms_*` object sizes. Database file size includes other indexes, metadata and unused pages. [Build timings](results/scoped-build.csv) cover one 100k batch per row. The load and index columns include their respective commits in 5,000-row groups. They exclude fixture generation, initial schema setup and ANALYZE.
+- A search issues one SQL statement. For terms of at least three characters the statement probes up to 4,097 trigram candidates. With at most 4,096 candidates it checks their workspace, active state, requested folder grant, actual folder grant and ancestor chain. Above this experimental cutoff it streams the permitted scope in recent order. At the root this checks ancestors of recent candidates. Subfolders use recursive enumeration and the folder index. Short strings skip the probe. Consequently the timings measure a hybrid search policy. Broad hits do not all come from FTS.
+- Python verifies the lowercase literal separately against the title and note body, builds a snippet up to 200 characters and stops at 51 exact matches. Candidate IDs alone never count toward the page. A separate reference pass checks ordered result IDs with Python folder membership, cached template matches and the known grant rules. Actor 1 has full access and actor 2 has only every 97th folder. The small in-memory checks cover hidden ancestors, same folder ID in two workspaces, trash, tied edits, disjoint trigram matches, quoted input, Unicode lowercasing and drawing scene exclusion.
+- Each normal case has one warm-up and 20 measured calls. Fresh uses five new SQLite connections. Eviction hints use three new connections and a best-effort per-file OS cache eviction request on Linux. No machine-wide cache operation is performed. Connection setup and eviction requests are outside the timer. The four-reader row combines 80 requests across four connections, rotating a miss, a common body hit, a selective body hit and sparse permissions. No concurrent writers.
+- The scan controls disable FTS while retaining scope and literal verification. Treat single slow probes as observations. `short_miss` searches for `qq`. `common_grams_miss` searches for `ing ing`, whose constituent trigrams occur together in over 4,096 documents even though the phrase is absent. Write cases include 20 individual FULL synchronous commits. A move changes folder only. A title edit deletes the old FTS entry and inserts a replacement with unchanged pooled Markdown. Both leave synthetic edit time unchanged. Raw FTS IDs and verified results are checked after adding and reverting a unique title marker. These are isolated operations, not autosave or network timings.
+
+### Recorded scoped results
+
+[100k measurements](results/scoped-100000.csv) and [1M measurements](results/scoped-1000000.csv) use the same search cases and 100,000 folders with four levels below the root. Warm first-page medians in milliseconds include fetching and checking text, building snippets and checking grants. The measured search code generates the snippets. A separate reference pass checks IDs and order outside the timer.
+
+| Search | 100k documents | 1M documents |
+| --- | ---: | ---: |
+| No matching trigram candidates | 0.65 | 0.57 |
+| Frequent note title | 1.97 | 1.97 |
+| Drawing title | 7.73 | 8.40 |
+| Shared title across types | 7.04 | 7.36 |
+| Frequent Markdown text | 9.92 | 11.87 |
+| Within-word fragment | 8.78 | 10.03 |
+| Selective title | 7.03 | 46.59 |
+| Selective Markdown text | 8.40 | 68.70 |
+| Markdown text under a depth-two folder | 12.30 | 53.83 |
+| Markdown text with sparse grants | 32.65 | 32.17 |
+
+[1M candidate counts](results/scoped-1000000-hits.csv) distinguish the two paths. For example, 20 trigram candidates produced 11 literal title matches. The same 2,070 body candidates filled the unrestricted page and produced 20 visible results for the sparse actor. A count of 4,097 signals the scan fallback. Over ten batches, FTS population took 344.724 seconds plus 25.278 seconds loading document rows. FTS objects occupied [879.91 MiB](results/scoped-1000000-sizes.csv) at 1M. The file occupied about 985 MiB including the small shared source pool. This storage figure excludes the cost of keeping a separate physical copy of every note body.
+
+**Slow paths at 1M.** Two single requests with the hybrid policy exceeded one second. A two-character miss took 16.73 seconds and a longer miss composed of common trigrams took 15.62 seconds. In the latter case the probe overflowed and the scan read the full scope. For comparison, disabling FTS entirely gave 17.05 seconds for the ordinary missing term and 14.75 seconds for the selective title. A frequently matched note body took 8.31 ms median with scanning alone. This baseline includes ancestor checks, nonsequential edit order and snippet creation, so compare with the scoped rows in this experiment.
+
+**Other costs at 1M.** Four concurrent readers measured 179.38 ms p95. Selective Markdown reached 420.60 ms median after per-file eviction hints. Moving a note took 1.30 ms median. Title replacement with reindexing took 2.10 ms median and 18.46 ms p95. The data supports testing a different overflow strategy and explicit short-query handling before any interactive latency promise.
