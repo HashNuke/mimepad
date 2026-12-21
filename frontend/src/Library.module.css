@@ -621,3 +621,16 @@
   overflow-wrap: anywhere;
   color: var(--sub);
 }
+.searchScope {
+  overflow-wrap: anywhere;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.searchScope input {
+  flex: none;
+  accent-color: var(--solid);
+}

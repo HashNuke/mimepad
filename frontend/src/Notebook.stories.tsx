@@ -1411,3 +1411,49 @@ export const RestoreAfterRename: Story = {
     ).toBeVisible();
   },
 };
+
+export const SearchSubtree: Story = {
+  args: {
+    nested: "collapsed",
+    pane: "list",
+    initial: "readonly",
+    query: "Onboarding",
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const target = { name: /Onboarding flow.*Design/ };
+    await expect(c.getByRole("button", target)).toBeVisible();
+    const scope = c.getByRole("checkbox", {
+      name: /Search only in Engineering|Buscar solo en Engineering/,
+    });
+    await expect(scope).not.toBeChecked();
+    await userEvent.click(scope);
+    await expect(c.queryByRole("button", target)).toBeNull();
+    const search = c.getByRole("textbox", {
+      name: /Search documents|Buscar documentos/,
+    });
+    async function query(text: string) {
+      await userEvent.clear(search);
+      await userEvent.type(search, text);
+    }
+    await query("pending writes");
+    await expect(
+      c.queryByRole("button", { name: /Sync architecture.*Mobile/ }),
+    ).toBeNull();
+    await query("unreliable");
+    await expect(
+      c.getByRole("button", { name: /Offline sync strategy.*Sync/ }),
+    ).toBeVisible();
+    await query("sync");
+    await expect(
+      c.getByRole("button", { name: /Sync architecture.*Mobile/ }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: /Offline sync strategy.*Sync/ }),
+    ).toBeVisible();
+    await expect(scope).toBeChecked();
+    await expect(
+      canvasElement.querySelector("nav [aria-current=true]"),
+    ).toHaveTextContent("Engineering");
+  },
+};

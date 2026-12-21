@@ -209,7 +209,8 @@ export function Workspace({
   );
   const [search, find] = useState(query);
   const [titleSort, sortByTitle] = useState(false);
-  const pageKey = JSON.stringify([scope, search, titleSort]);
+  const [scoped, setScoped] = useState(false);
+  const pageKey = JSON.stringify([scope, search, titleSort, scoped]);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => {
     setPage("more");
@@ -221,28 +222,29 @@ export function Workspace({
       "note-7": markdown,
     },
   );
-  const matches =
-    nested && !term && "folder" in scope
+  const candidates =
+    nested && (!term || scoped) && "folder" in scope
       ? items.filter(
           (d) =>
             d.folder === scope.folder ||
             d.folder.startsWith(scope.folder + "/"),
         )
-      : paginated
-        ? items.filter((d) =>
-            term
-              ? d.title.toLowerCase().includes(term) ||
-                (d.kind === "note" &&
-                  (drafts[keyOf(d)] ?? d.snippet).toLowerCase().includes(term))
-              : "folder" in scope
-                ? d.folder === scope.folder
-                : scope.collection === "All documents" ||
-                  (scope.collection === "Favorites"
-                    ? d.starred
-                    : scope.collection ===
-                      (d.kind === "drawing" ? "Drawings" : "Notes")),
-          )
-        : items;
+      : items;
+  const matches = paginated
+    ? candidates.filter((d) =>
+        term
+          ? d.title.toLowerCase().includes(term) ||
+            (d.kind === "note" &&
+              (drafts[keyOf(d)] ?? d.snippet).toLowerCase().includes(term))
+          : "folder" in scope
+            ? !!nested || d.folder === scope.folder
+            : scope.collection === "All documents" ||
+              (scope.collection === "Favorites"
+                ? d.starred
+                : scope.collection ===
+                  (d.kind === "drawing" ? "Drawings" : "Notes")),
+      )
+    : candidates;
   if (paginated && titleSort)
     matches.sort((a, b) => a.title.localeCompare(b.title));
   const [load, setLoad] = useState(status);
@@ -600,6 +602,11 @@ export function Workspace({
                   ),
                   parentOf,
                   submit: nestedSubmit,
+                  scoped,
+                  onScoped: (value) => {
+                    setScoped(value);
+                    if (refreshOnChange) setLoad("refreshing");
+                  },
                   path: (id) => id.split("/"),
                   onLoad: loadChildren,
                   initialOpen:
@@ -678,7 +685,10 @@ export function Workspace({
             find(value);
             if (refreshOnChange) setLoad("refreshing");
           }}
-          onScope={setScope}
+          onScope={(next) => {
+            setScoped(false);
+            setScope(next);
+          }}
           onSelect={open}
           colors={colors}
           actions={

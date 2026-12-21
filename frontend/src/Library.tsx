@@ -89,7 +89,11 @@ export function Library({
   canPurge = true,
   startPane = "page",
 }: LibraryProps & {
-  tree?: FolderBrowser & { submit: SubmitFolder };
+  tree?: FolderBrowser & {
+    submit: SubmitFolder;
+    scoped: boolean;
+    onScoped: (enabled: boolean) => void;
+  };
   children: ReactNode;
   trashPreview?: TrashPreview;
   tools?: ReactNode;
@@ -285,6 +289,7 @@ export function Library({
     !tree && invalidFolder((create === "folder" ? name : folder).trim());
   const duplicate = create === "folder" && folders.includes(name.trim());
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
+  const scopedSearch = tree?.scoped && "folder" in scope;
   const folderPath =
     tree && !browsing && !term && "folder" in scope
       ? tree.path(scope.folder)
@@ -375,6 +380,21 @@ export function Library({
           <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>
         )}
       </label>
+      {tree && !browsing && "folder" in scope && (term || tree.scoped) && (
+        <label
+          className={styles.searchScope}
+          title={tree.path(scope.folder).join(" › ")}
+        >
+          <input
+            type="checkbox"
+            checked={tree.scoped}
+            onChange={(e) => tree.onScoped(e.target.checked)}
+          />
+          <span>
+            {t("tree.scope", { folder: tree.path(scope.folder).at(-1) ?? "" })}
+          </span>
+        </label>
+      )}
     </div>
   );
   return (
@@ -430,7 +450,7 @@ export function Library({
               aria-current={
                 !browsing &&
                 (term
-                  ? label === "All documents"
+                  ? !scopedSearch && label === "All documents"
                   : "collection" in scope && title === label)
               }
               onClick={() =>
@@ -477,7 +497,7 @@ export function Library({
               <FolderTree
                 {...tree}
                 selected={
-                  !browsing && !query && "folder" in scope
+                  !browsing && (!term || scopedSearch) && "folder" in scope
                     ? scope.folder
                     : undefined
                 }
