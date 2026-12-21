@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Spaces, type Scenario } from "./Spaces.fixture";
 import { EditorView } from "@codemirror/view";
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -1132,5 +1133,281 @@ export const NestedDrawing: Story = {
     await expect(await c.findByRole("tooltip")).toHaveTextContent(
       "Engineering / Mobile / Sync architecture",
     );
+  },
+};
+
+export const ManageFolders: Story = {
+  args: { nested: "expanded", pane: "nav" },
+};
+async function nestedAction(el: HTMLElement, name: string, action: RegExp) {
+  const c = within(el);
+  await userEvent.click(
+    c.getByRole("button", {
+      name: new RegExp("(Actions for|Acciones de) " + name + "$"),
+    }),
+  );
+  await userEvent.click(await c.findByRole("menuitem", { name: action }));
+  return within(await c.findByRole("dialog"));
+}
+export const AddSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(
+      canvasElement,
+      "Mobile",
+      /New subfolder|Nueva subcarpeta/,
+    );
+    await userEvent.type(d.getByRole("textbox"), "Releases{Enter}");
+    await expect(
+      await within(canvasElement).findByRole(
+        "heading",
+        { name: "Releases" },
+        { timeout: 2500 },
+      ),
+    ).toBeVisible();
+  },
+};
+export const RenameSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(
+      canvasElement,
+      "Mobile",
+      /Rename|Cambiar nombre/,
+    );
+    await userEvent.clear(d.getByRole("textbox"));
+    await userEvent.type(d.getByRole("textbox"), "Devices{Enter}");
+    await expect(
+      await within(canvasElement).findByRole(
+        "heading",
+        { name: "Devices" },
+        { timeout: 2500 },
+      ),
+    ).toBeVisible();
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: /Engineering › Devices › Sync/,
+      }),
+    ).toBeVisible();
+  },
+};
+export const MoveSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(
+      canvasElement,
+      "Mobile",
+      /Move to folder|Mover a carpeta/,
+    );
+    await expect(d.queryByRole("button", { name: "Sync" })).toBeNull();
+    await userEvent.click(d.getByRole("button", { name: "Design" }));
+    await userEvent.click(d.getByRole("button", { name: /^(Move|Mover)$/ }));
+    await expect(
+      await within(canvasElement).findByRole(
+        "button",
+        { name: /Design › Mobile › Sync/ },
+        { timeout: 2500 },
+      ),
+    ).toBeVisible();
+  },
+};
+export const MoveIntoSubfolder: Story = {
+  args: { ...ManageFolders.args, pane: "list" },
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(
+      canvasElement,
+      "Offline sync strategy",
+      /Move to folder|Mover a carpeta/,
+    );
+    await userEvent.click(d.getByRole("button", { name: "Web" }));
+    await userEvent.click(d.getByRole("button", { name: /^(Move|Mover)$/ }));
+    await waitFor(
+      () => expect(within(canvasElement).queryByRole("dialog")).toBeNull(),
+      { timeout: 2500 },
+    );
+    await expect(
+      within(canvasElement).getByRole("button", {
+        name: /Offline sync strategy.*Engineering › Web/,
+      }),
+    ).toBeVisible();
+  },
+};
+export const DeleteSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(canvasElement, "Mobile", /Delete|Eliminar/);
+    await expect(d.getByText(/31/)).toBeVisible();
+  },
+};
+export const CancelSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const d = await nestedAction(
+      canvasElement,
+      "Mobile",
+      /New subfolder|Nueva subcarpeta/,
+    );
+    await userEvent.type(d.getByRole("textbox"), "Cancelled{Enter}");
+    await expect(d.getByRole("status")).toBeVisible();
+    await userEvent.click(d.getByRole("button", { name: /Cancel|Cancelar/ }));
+    const c = within(canvasElement);
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 750));
+    await expect(c.queryByText("Cancelled")).toBeNull();
+    await expect(c.queryByRole("alert")).toBeNull();
+  },
+};
+async function trashBranch(canvasElement: HTMLElement) {
+  const d = await nestedAction(canvasElement, "Mobile", /Delete|Eliminar/);
+  await userEvent.click(
+    d.getByRole("button", { name: /Delete folder|Eliminar carpeta/ }),
+  );
+  const c = within(canvasElement);
+  await userEvent.click(
+    await c.findByRole(
+      "button",
+      { name: /^(Trash|Papelera) 2/ },
+      { timeout: 2500 },
+    ),
+  );
+  return c.getByRole("button", {
+    name: /Offline sync strategy.*Engineering › Mobile › Sync/,
+  });
+}
+export const TrashSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const row = await trashBranch(canvasElement);
+    await expect(row).toBeVisible();
+    await expect(row).toHaveTextContent(/….*Sync/);
+  },
+};
+export const RestoreSubfolder: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await trashBranch(canvasElement));
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+    );
+    await expect(
+      await c.findByRole("textbox", { name: /Note body|Contenido de la nota/ }),
+    ).toBeVisible();
+    await checkDestination(canvasElement, "Sync");
+    const show = c.queryByRole("button", {
+      name: /Show folders|Mostrar carpetas/,
+    });
+    if (show) await userEvent.click(show);
+    await previewTrash(canvasElement, /Sync architecture/);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+    );
+    await checkDestination(canvasElement, "Mobile");
+    await expect(
+      c.getByRole("button", {
+        name: /Offline sync strategy.*Engineering › Mobile › Sync/,
+      }),
+    ).toBeVisible();
+    await expect(
+      c.getByRole("button", {
+        name: /Sync architecture.*Engineering › Mobile$/,
+      }),
+    ).toBeVisible();
+  },
+};
+export const NestedRefresh: Story = {
+  ...Refreshing,
+  args: { ...Refreshing.args, nested: "expanded" },
+};
+export const NestedPages: Story = {
+  ...InfiniteScroll,
+  args: { ...InfiniteScroll.args, nested: "collapsed" },
+};
+
+export const NestedNewDrawing: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByRole("button", { name: /^New$|^Nuevo$/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /New drawing|Nuevo dibujo/ }),
+    );
+    const d = within(c.getByRole("dialog"));
+    await userEvent.click(d.getByRole("button", { name: "Sync" }));
+    await expect(d.getByText("Engineering › Mobile › Sync")).toBeVisible();
+  },
+};
+export const NestedAccessRevoked: Story = {
+  args: ManageFolders.args,
+  render: function Revocation(args, ctx) {
+    const [revoked, revoke] = useState(false);
+    useEffect(() => {
+      function downgrade() {
+        revoke(true);
+      }
+      window.addEventListener("fixture-revoke", downgrade);
+      return () => window.removeEventListener("fixture-revoke", downgrade);
+    }, []);
+    return (
+      <Workspace
+        {...args}
+        initial={revoked ? "readonly" : "saved"}
+        theme={ctx.globals.theme}
+      />
+    );
+  },
+  play: async (context) => {
+    const c = within(context.canvasElement);
+    const action = { name: /^(Actions for|Acciones de) Mobile$/ };
+    await expect(c.getByRole("button", action)).toBeInTheDocument();
+    await NestedNewDrawing.play!(context);
+    window.dispatchEvent(new Event("fixture-revoke"));
+    await waitFor(() => expect(c.queryByRole("dialog")).toBeNull());
+    await expect(
+      c.getByRole("button", { name: /^New$|^Nuevo$/ }),
+    ).toBeDisabled();
+    await expect(c.queryByRole("button", action)).toBeNull();
+  },
+};
+
+export const RestoreAfterRename: Story = {
+  args: ManageFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const deletion = await nestedAction(
+      canvasElement,
+      "Mobile",
+      /Delete|Eliminar/,
+    );
+    await userEvent.click(
+      deletion.getByRole("button", { name: /Delete folder|Eliminar carpeta/ }),
+    );
+    await c.findByRole(
+      "button",
+      { name: /^(Trash|Papelera) 2/ },
+      { timeout: 2500 },
+    );
+    const rename = await nestedAction(
+      canvasElement,
+      "Engineering",
+      /Rename|Cambiar nombre/,
+    );
+    await userEvent.clear(rename.getByRole("textbox"));
+    await userEvent.type(rename.getByRole("textbox"), "Devices{Enter}");
+    await c.findByRole("heading", { name: "Devices" }, { timeout: 2500 });
+    const show = c.queryByRole("button", {
+      name: /Show folders|Mostrar carpetas/,
+    });
+    if (show) await userEvent.click(show);
+    await previewTrash(canvasElement, /Offline sync strategy/);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Restore$|^Restaurar$/ }),
+    );
+    await checkDestination(canvasElement, "Sync");
+    await expect(
+      c.getByRole("button", {
+        name: /Offline sync strategy.*Devices › Mobile › Sync/,
+      }),
+    ).toBeVisible();
   },
 };

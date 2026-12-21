@@ -1,4 +1,10 @@
-import { FolderTree, type FolderTreeProps } from "./FolderTree";
+import {
+  FolderDialog,
+  type FolderBrowser,
+  type FolderRequest,
+  type SubmitFolder,
+} from "./FolderDialog";
+import { FolderTree } from "./FolderTree";
 import { DetailTip } from "./DetailTip";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Trash, TrashBrowser, type TrashPreview } from "./Trash";
@@ -83,9 +89,7 @@ export function Library({
   canPurge = true,
   startPane = "page",
 }: LibraryProps & {
-  tree?: Omit<FolderTreeProps, "selected" | "onSelect"> & {
-    path: (id: string) => string[];
-  };
+  tree?: FolderBrowser & { submit: SubmitFolder };
   children: ReactNode;
   trashPreview?: TrashPreview;
   tools?: ReactNode;
@@ -103,6 +107,7 @@ export function Library({
   };
   const portal = useRef<HTMLDivElement>(null);
   const [sourceSlot, setSourceSlot] = useState<HTMLDivElement | null>(null);
+  const [folderDialog, setFolderDialog] = useState<FolderRequest>();
   const [dialog, setDialog] = useState<ItemDialogState>();
   const [pane, setPane] = useState(startPane);
   const [collapsed, collapse] = useState(false);
@@ -114,9 +119,21 @@ export function Library({
   const [folder, choose] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const accountButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!actions) {
+      setMenu((current) => (current === "new" ? undefined : current));
+      setCreate(undefined);
+      setFolderDialog(undefined);
+      setDialog(undefined);
+    }
+  }, [actions]);
   const title = "folder" in scope ? scope.folder : scope.collection;
   function open(kind: NonNullable<typeof create>, destination?: string) {
     setMenu(undefined);
+    if (tree && kind === "folder") {
+      setFolderDialog({ action: "create", parent: destination ?? null });
+      return;
+    }
     rename("");
     choose(
       destination ?? ("folder" in scope ? scope.folder : (folders[0] ?? "")),
@@ -264,7 +281,8 @@ export function Library({
     collapse(false);
   };
   const invalidFolder = (s: string) => s.startsWith(".") || s.includes("/");
-  const invalid = invalidFolder((create === "folder" ? name : folder).trim());
+  const invalid =
+    !tree && invalidFolder((create === "folder" ? name : folder).trim());
   const duplicate = create === "folder" && folders.includes(name.trim());
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
   const folderPath =
@@ -388,7 +406,7 @@ export function Library({
             {t("library.new")}
             <ChevronDown />
           </button>
-          {menu === "new" && (
+          {actions && menu === "new" && (
             <div className={styles.popup}>
               {(Object.keys(formats) as Array<keyof typeof formats>).map(
                 (k) => {
@@ -464,6 +482,31 @@ export function Library({
                     : undefined
                 }
                 onSelect={(folder) => go({ folder })}
+                wrapRow={
+                  actions
+                    ? (node, row) => (
+                        <ItemMenu
+                          folder={node.id}
+                          folderName={node.name}
+                          color={node.color}
+                          actions={actions}
+                          portal={portal}
+                          onOpen={() => go({ folder: node.id })}
+                          onCreate={(kind) => open(kind, node.id)}
+                          onSubfolder={() => open("folder", node.id)}
+                          onMoveFolder={() =>
+                            setFolderDialog({ action: "move", folder: node.id })
+                          }
+                          onDialog={({ action }) => {
+                            if (action !== "move")
+                              setFolderDialog({ action, folder: node.id });
+                          }}
+                        >
+                          {row}
+                        </ItemMenu>
+                      )
+                    : undefined
+                }
               />
             ) : (
               folders.map((name) => (
@@ -702,13 +745,22 @@ export function Library({
                             doc={d}
                             portal={portal}
                             actions={actions}
-                            onDialog={setDialog}
+                            onDialog={(request) => {
+                              if (tree && request.action === "move")
+                                setFolderDialog({
+                                  action: "moveDocument",
+                                  document: request.target,
+                                });
+                              else setDialog(request);
+                            }}
                             onOpen={() => {
                               onSelect(d);
                               setPane("page");
                             }}
                             onStar={() => onStar(d)}
-                            canMove={folders.some((f) => f !== d.folder)}
+                            canMove={
+                              !!tree || folders.some((f) => f !== d.folder)
+                            }
                           >
                             <button
                               className={styles.entry}
@@ -897,6 +949,22 @@ export function Library({
           onClose={() => showTrash(false)}
         />
       )}
+      {tree && actions && folderDialog && (
+        <FolderDialog
+          tree={tree}
+          request={folderDialog}
+          onClose={() => setFolderDialog(undefined)}
+          submit={async (change, signal) => {
+            const failure = await tree.submit(change, signal);
+            if (!failure && !signal.aborted) {
+              showTrash(false);
+              onSearch("");
+              setPane(change.action === "delete" ? "nav" : "list");
+            }
+            return failure;
+          }}
+        />
+      )}
       {actions && dialog && (
         <ItemDialog
           documentTrash={!!trashPreview}
@@ -907,7 +975,7 @@ export function Library({
           onClose={() => setDialog(undefined)}
         />
       )}
-      {create && (
+      {actions && create && (
         <Modal
           title={t(`library.new.${create}`)}
           onClose={() => setCreate(undefined)}
@@ -940,22 +1008,31 @@ export function Library({
             </label>
             {invalid && <span role="alert">{t("library.invalid")}</span>}
             {duplicate && <span role="alert">{t("library.duplicate")}</span>}
-            {create !== "folder" && (
-              <label>
-                {t("library.folder")}
-                <input
-                  required
-                  list="folders"
-                  value={folder}
-                  onChange={(e) => choose(e.target.value)}
-                />
-                <datalist id="folders">
-                  {folders.map((f) => (
-                    <option key={f}>{f}</option>
-                  ))}
-                </datalist>
-              </label>
-            )}
+            {create !== "folder" &&
+              (tree ? (
+                <div className={styles.chooseFolder}>
+                  <div>{t("library.folder")}</div>
+                  <div>
+                    <FolderTree {...tree} selected={folder} onSelect={choose} />
+                  </div>
+                  {folder && <small>{tree.path(folder).join(" › ")}</small>}
+                </div>
+              ) : (
+                <label>
+                  {t("library.folder")}
+                  <input
+                    required
+                    list="folders"
+                    value={folder}
+                    onChange={(e) => choose(e.target.value)}
+                  />
+                  <datalist id="folders">
+                    {folders.map((f) => (
+                      <option key={f}>{f}</option>
+                    ))}
+                  </datalist>
+                </label>
+              ))}
             <button
               className="primary"
               disabled={

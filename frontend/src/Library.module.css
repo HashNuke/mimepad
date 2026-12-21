@@ -601,3 +601,23 @@
   height: 15px;
   color: var(--sub);
 }
+.chooseFolder {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.chooseFolder > div {
+  min-width: 0;
+}
+.chooseFolder > div:nth-child(2) {
+  overflow: auto;
+  max-height: min(35dvh, 290px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px;
+}
+.chooseFolder small {
+  overflow-wrap: anywhere;
+  color: var(--sub);
+}

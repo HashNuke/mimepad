@@ -21,6 +21,7 @@ export type FolderTreeProps = {
   initialOpen?: string[];
   selected?: string;
   exclude?: string;
+  wrapRow?: (node: FolderNode, row: React.ReactNode) => React.ReactNode;
   onLoad: (id: string) => void;
   onSelect: (id: string) => void;
 };
@@ -29,6 +30,7 @@ export function FolderTree({
   branches,
   selected,
   exclude,
+  wrapRow,
   onLoad,
   onSelect,
   initialOpen,
@@ -39,7 +41,8 @@ export function FolderTree({
     exclude === undefined ? nodes : nodes.filter((node) => node.id !== exclude);
   const visibleRoots = visible(roots);
   function rows(nodes: FolderNode[], depth: number): React.ReactNode {
-    return nodes.map(({ id, name, color, hasChildren }) => {
+    return nodes.map((node) => {
+      const { id, name, color, hasChildren } = node;
       const branch = branches[id];
       const children = Array.isArray(branch) ? visible(branch) : branch;
       const expandable =
@@ -51,45 +54,49 @@ export function FolderTree({
         );
       const open = !!expandable && expanded.has(id);
       const Icon = open ? FolderOpen : FolderClosed;
-      return (
-        <li key={id}>
-          <div
-            className={s.line}
-            style={{ paddingInlineStart: Math.min(depth, 4) * 14 }}
-            data-current={selected === id}
-          >
-            {expandable ? (
-              <button
-                type="button"
-                className={"icon " + s.toggle}
-                aria-expanded={open}
-                aria-label={t(open ? "tree.close" : "tree.open", { name })}
-                onClick={() => {
-                  const next = new Set(expanded);
-                  if (open) next.delete(id);
-                  else {
-                    next.add(id);
-                    if (!children) onLoad(id);
-                  }
-                  setExpanded(next);
-                }}
-              >
-                <ChevronRight aria-hidden />
-              </button>
-            ) : (
-              <span className={s.space} />
-            )}
+      const row = (
+        <div
+          className={s.line}
+          style={{ paddingInlineStart: Math.min(depth, 4) * 14 }}
+          data-current={selected === id}
+          data-actions={!!wrapRow}
+        >
+          {expandable ? (
             <button
               type="button"
-              className={s.label}
-              aria-current={selected === id}
-              title={name}
-              onClick={() => onSelect(id)}
+              className={"icon " + s.toggle}
+              aria-expanded={open}
+              aria-label={t(open ? "tree.close" : "tree.open", { name })}
+              onClick={() => {
+                const next = new Set(expanded);
+                if (open) next.delete(id);
+                else {
+                  next.add(id);
+                  if (!children) onLoad(id);
+                }
+                setExpanded(next);
+              }}
             >
-              <Icon aria-hidden data-color={color} />
-              <span className="truncate">{name}</span>
+              <ChevronRight aria-hidden />
             </button>
-          </div>
+          ) : (
+            <span className={s.space} />
+          )}
+          <button
+            type="button"
+            className={s.label}
+            aria-current={selected === id}
+            title={name}
+            onClick={() => onSelect(id)}
+          >
+            <Icon aria-hidden data-color={color} />
+            <span className="truncate">{name}</span>
+          </button>
+        </div>
+      );
+      return (
+        <li key={id}>
+          {wrapRow ? wrapRow(node, row) : row}
           {open &&
             (children === "error" ? (
               <div className={s.error} role="alert">

@@ -56,3 +56,11 @@
   color: var(--accent);
   padding: 0;
 }
+:global(.mp) .tree .line[data-actions="true"] button.label {
+  padding-inline-end: 36px;
+}
+@media (max-width: 780px) {
+  :global(.mp) .tree .line[data-actions="true"] button.label {
+    padding-inline-end: 42px;
+  }
+}

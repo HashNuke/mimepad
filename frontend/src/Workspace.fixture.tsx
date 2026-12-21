@@ -1,11 +1,14 @@
 import {
-  roots,
+  allFolders,
+  childNodes,
+  parentOf,
   loaded,
   nestedDocs,
   deepFolder,
   deepBranches,
   deepDocs,
 } from "./folders.fixture";
+import type { SubmitFolder } from "./FolderDialog";
 import type { Branches } from "./FolderTree";
 import { DraftRecovery } from "./WorkspaceMenu";
 import { firstLineTitle } from "./noteTitle";
@@ -148,33 +151,36 @@ export function Workspace({
     saved?.items ??
       (nested === "deep"
         ? deepDocs
-        : nested
-          ? nestedDocs
-          : paginated
-            ? Array.from({ length: 2000 }, (_, i) => ({
-                ...docs[0],
-                id: i + 1,
-                title: "Document " + (i + 1),
-              }))
+        : paginated
+          ? Array.from({ length: 2000 }, (_, i) => ({
+              ...(nested ? nestedDocs[i % 4] : docs[0]),
+              id: i + 1,
+              title: "Document " + (i + 1),
+            }))
+          : nested
+            ? nestedDocs
             : empty
               ? []
               : deleted
                 ? docs.slice(5)
                 : docs),
   );
-  const [trash, setTrash] = useState<TrashEntry[]>(
+  type Snapshot = TrashEntry & { lineage?: Map<string, string> };
+  const [trash, setTrash] = useState<Snapshot[]>(
     saved?.trash ?? (deleted ? sampleTrash : []),
   );
   const [groups, setGroups] = useState(
     saved?.groups ??
-      (empty && memory
-        ? ([] as string[])
-        : deleted
-          ? [
-              ...folders.filter((name) => name !== "Engineering"),
-              ...(deleted === "collision" ? ["Archive"] : []),
-            ]
-          : folders),
+      (nested
+        ? allFolders(nested === "deep").map((f) => f.id)
+        : empty && memory
+          ? ([] as string[])
+          : deleted
+            ? [
+                ...folders.filter((name) => name !== "Engineering"),
+                ...(deleted === "collision" ? ["Archive"] : []),
+              ]
+            : folders),
   );
   const [folderIds] = useState(
     () => memory?.folderIds ?? new Map(groups.map((name) => [name, name])),
@@ -183,7 +189,12 @@ export function Workspace({
     () =>
       saved?.colors ??
       new Map<string, FolderColor>(
-        folders.map((name, i) => [name, folderColors[i % folderColors.length]]),
+        nested
+          ? allFolders(nested === "deep").map((node) => [node.id, node.color])
+          : folders.map((name, i) => [
+              name,
+              folderColors[i % folderColors.length],
+            ]),
       ),
   );
   const [files] = useState(
@@ -309,19 +320,97 @@ export function Workspace({
     );
     return () => clearTimeout(id);
   }, [state, drafts]);
+  const nestedSubmit: SubmitFolder = async (change, signal) => {
+    await new Promise<void>((resolve) => {
+      const id = window.setTimeout(resolve, 450);
+      signal.addEventListener(
+        "abort",
+        () => {
+          window.clearTimeout(id);
+          resolve();
+        },
+        { once: true },
+      );
+    });
+    if (signal.aborted) return;
+    const dest = change.destination;
+    if (change.action === "moveDocument") {
+      if (!dest) return "failed";
+      setItems((all) =>
+        all.map((d) =>
+          keyOf(d) === keyOf(change.document) ? { ...d, folder: dest } : d,
+        ),
+      );
+      setScope({ folder: dest });
+      return;
+    }
+    const source = change.action === "create" ? null : change.folder;
+    const under = (id: string) =>
+      source !== null && (id === source || id.startsWith(source + "/"));
+    const next = [
+      dest,
+      change.action === "move" ? change.folder.split("/").at(-1) : change.name,
+    ]
+      .filter(Boolean)
+      .join("/");
+    const remap = (id: string) =>
+      under(id) ? next + id.slice(source!.length) : id;
+    if (change.action === "delete") {
+      moveToTrash(change.folder);
+      for (const path of groups.filter(under)) folderIds.delete(path);
+      setGroups((all) => all.filter((id) => !under(id)));
+      if ("folder" in scope && under(scope.folder))
+        setScope(dest ? { folder: dest } : { collection: "All documents" });
+      return;
+    }
+    if (groups.includes(next)) return "duplicate";
+    if (change.action === "create") {
+      folderIds.set(next, crypto.randomUUID());
+      setGroups((all) => [...all, next]);
+      select("");
+    } else {
+      for (const id of groups.filter(under)) {
+        folderIds.set(remap(id), folderIds.get(id)!);
+        folderIds.delete(id);
+      }
+      setGroups((all) => all.map(remap));
+      setItems((all) =>
+        all.map((doc) => ({ ...doc, folder: remap(doc.folder) })),
+      );
+      setColors((old) => new Map([...old].map(([id, c]) => [remap(id), c])));
+    }
+    updateBranches((old) => ({
+      ...Object.fromEntries(
+        Object.entries(old).map(([id, value]) => [remap(id), value]),
+      ),
+      ...(dest ? { [dest]: [] } : {}),
+    }));
+    setScope({ folder: next });
+  };
   function moveToTrash(folder: string, document?: DocumentItem) {
     const removed = items.filter((d) =>
-      document ? keyOf(document) === keyOf(d) : d.folder === folder,
+      document
+        ? keyOf(document) === keyOf(d)
+        : d.folder === folder || (nested && d.folder.startsWith(folder + "/")),
     );
     const originalFolderId = folderIds.get(folder);
     const color = colors.get(folder) ?? "slate";
-    const entries: TrashEntry[] = removed.map((doc) => ({
+    function lineage(path: string) {
+      const ids = new Map<string, string>();
+      for (let id: string | null = path; id; id = parentOf(id)) {
+        const identity = folderIds.get(id);
+        if (identity) ids.set(id, identity);
+      }
+      return ids;
+    }
+    const entries: Snapshot[] = removed.map((doc) => ({
       kind: "document",
       id: crypto.randomUUID(),
       daysRemaining: 31,
-      folder,
-      originalFolderId,
-      color,
+      folder: doc.folder,
+      originalFolderId: folderIds.get(doc.folder),
+      lineage: nested ? lineage(doc.folder) : undefined,
+      color: colors.get(doc.folder) ?? "slate",
       documents: [doc],
     }));
     // Keep the last folder snapshot with all surviving entries, without extending expiry.
@@ -341,13 +430,28 @@ export function Workspace({
       setState("saved");
     }
   }
-  function destination(entry: TrashEntry) {
-    for (const [name, id] of folderIds)
-      if (id === entry.originalFolderId) return name;
-    let name = entry.folder;
-    let suffix = 2;
-    while (groups.includes(name)) name = entry.folder + " (" + suffix++ + ")";
-    return name;
+  function restorePlan(entry: Snapshot) {
+    const live = new Map([...folderIds].map(([path, id]) => [id, path]));
+    const missing = new Map<string, string | undefined>();
+    let folder = "";
+    const chain = entry.lineage
+      ? [...entry.lineage].reverse()
+      : [[entry.folder, entry.originalFolderId] as const];
+    for (const [path, id] of chain) {
+      const current = id && live.get(id);
+      if (current) {
+        folder = current;
+        missing.clear();
+        continue;
+      }
+      const leaf = entry.lineage ? path.split("/").at(-1)! : path;
+      const base = folder ? folder + "/" + leaf : leaf;
+      folder = base;
+      let suffix = 2;
+      while (groups.includes(folder)) folder = base + " (" + suffix++ + ")";
+      missing.set(folder, id);
+    }
+    return { folder, missing };
   }
   function removeEntry(entry: TrashEntry) {
     setTrash((all) => all.filter((e) => e.id !== entry.id));
@@ -485,8 +589,17 @@ export function Workspace({
           tree={
             nested
               ? {
-                  roots,
-                  branches,
+                  roots: childNodes(groups, colors, null),
+                  branches: Object.fromEntries(
+                    Object.entries(branches).map(([id, value]) => [
+                      id,
+                      Array.isArray(value)
+                        ? childNodes(groups, colors, id)
+                        : value,
+                    ]),
+                  ),
+                  parentOf,
+                  submit: nestedSubmit,
                   path: (id) => id.split("/"),
                   onLoad: loadChildren,
                   initialOpen:
@@ -555,7 +668,8 @@ export function Workspace({
           trashPreview={{
             initialOpen: initialTrash,
             render: (doc) => renderDocument(doc, true),
-            destination,
+            path: nested ? (entry) => entry.folder.split("/") : undefined,
+            destination: (entry) => restorePlan(entry).folder,
           }}
           scope={scope}
           selected={item}
@@ -622,14 +736,12 @@ export function Workspace({
                   deleteDocument(d) {
                     moveToTrash(d.folder, d);
                   },
-                  restore(entry) {
-                    const folder = destination(entry);
-                    if (!groups.includes(folder)) {
-                      folderIds.set(
-                        folder,
-                        entry.originalFolderId ?? crypto.randomUUID(),
-                      );
-                      setGroups((all) => [...all, folder]);
+                  restore(entry: Snapshot) {
+                    const { folder, missing } = restorePlan(entry);
+                    if (missing.size) {
+                      for (const [path, id] of missing)
+                        folderIds.set(path, id ?? crypto.randomUUID());
+                      setGroups((all) => [...all, ...missing.keys()]);
                       setColors((old) => new Map(old).set(folder, entry.color));
                     }
                     const restored = { ...entry.documents[0], folder };

@@ -7,6 +7,7 @@ import {
   Ellipsis,
   FileText,
   FolderInput,
+  FolderPlus,
   PenTool,
   Pencil,
   Star,
@@ -39,6 +40,9 @@ type Props = {
   | { doc: DocumentItem; onStar: () => void; canMove: boolean }
   | {
       folder: string;
+      folderName?: string;
+      onSubfolder?: () => void;
+      onMoveFolder?: () => void;
       color: FolderColor;
       onCreate: (kind: Kind) => void;
     }
@@ -48,7 +52,8 @@ export function ItemMenu(props: Props) {
   const t = useText();
   const { actions, onDialog, onOpen } = props;
   const target = "doc" in props ? props.doc : props.folder;
-  const name = typeof target === "string" ? target : target.title;
+  const name =
+    "doc" in props ? props.doc.title : (props.folderName ?? props.folder);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -134,6 +139,15 @@ export function ItemMenu(props: Props) {
                       <PenTool />
                       {t("library.new.drawing")}
                     </Menu.Item>
+                    {props.onSubfolder && (
+                      <Menu.Item
+                        className={styles.item}
+                        onClick={props.onSubfolder}
+                      >
+                        <FolderPlus />
+                        {t("tree.new")}
+                      </Menu.Item>
+                    )}
                   </>
                 )
               )}
@@ -169,6 +183,15 @@ export function ItemMenu(props: Props) {
                     </>
                   ) : (
                     <>
+                      {props.onMoveFolder && (
+                        <Menu.Item
+                          className={styles.item}
+                          onClick={props.onMoveFolder}
+                        >
+                          <FolderInput />
+                          {t("menu.move")}
+                        </Menu.Item>
+                      )}
                       <div className={styles.label}>{t("menu.color")}</div>
                       <Menu.RadioGroup
                         className={styles.colors}

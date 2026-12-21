@@ -146,6 +146,7 @@ export type TrashPreview = {
   initialId?: string;
   initialOpen?: boolean;
   render: (doc: DocumentItem) => ReactNode;
+  path?: (entry: TrashEntry) => string[];
   destination: (entry: TrashEntry) => string;
 };
 
@@ -227,6 +228,7 @@ export function TrashBrowser({
                 >
                   <EntryContent
                     document={entry.documents[0]}
+                    location={preview.path?.(entry)}
                     term={term}
                     remaining={t("trash.remaining", {
                       count: entry.daysRemaining,

@@ -53,3 +53,28 @@ export const deepBranches: Branches = {
 export const deepDocs = nestedDocs.map((doc, i) =>
   i === 0 ? { ...doc, folder: deepFolder } : doc,
 );
+
+export function allFolders(deep: boolean) {
+  return [
+    ...roots,
+    ...Object.values(deep ? deepBranches : loaded).flatMap((rows) =>
+      Array.isArray(rows) ? rows : [],
+    ),
+  ];
+}
+export const parentOf = (id: string) =>
+  id.split("/").slice(0, -1).join("/") || null;
+export function childNodes(
+  groups: string[],
+  colors: Map<string, FolderNode["color"]>,
+  parent: string | null,
+): FolderNode[] {
+  return groups
+    .filter((id) => parentOf(id) === parent)
+    .map((id) => ({
+      id,
+      name: id.split("/").at(-1)!,
+      color: colors.get(id) ?? "slate",
+      hasChildren: groups.some((g) => parentOf(g) === id),
+    }));
+}
