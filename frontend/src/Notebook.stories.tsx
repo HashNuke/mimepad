@@ -949,3 +949,93 @@ export const Filtering: Story = {
     ).toBeGreaterThan(0);
   },
 };
+
+export const NestedFolders: Story = {
+  args: { nested: "expanded", initial: "readonly", pane: "nav" },
+};
+export const NestedDocuments: Story = {
+  args: { ...NestedFolders.args, pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    for (const title of [
+      "Offline sync strategy",
+      "Sync architecture",
+      "Interview notes",
+      "Typography guidelines",
+    ])
+      await expect(
+        await c.findByText(title, { selector: "strong span" }),
+      ).toBeVisible();
+    await expect(
+      c.queryByText("Onboarding flow", { selector: "strong span" }),
+    ).toBeNull();
+    for (const [option, first] of [
+      [/^Title$|^Título$/, "Interview notes"],
+      [/Recently edited|Edición reciente/, "Offline sync strategy"],
+    ] as const) {
+      await userEvent.click(
+        c.getByRole("button", { name: /Sort documents|Ordenar documentos/ }),
+      );
+      await userEvent.click(c.getByText(option));
+      await expect(
+        canvasElement.querySelector("strong span"),
+      ).toHaveTextContent(first);
+    }
+  },
+};
+export const NestedPath: Story = {
+  args: { ...NestedFolders.args, pane: "page" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const trigger = c.getByRole("button", { name: /Full path|Ruta completa/ });
+    trigger.focus();
+    await expect(await c.findByRole("tooltip")).toHaveTextContent(
+      "Engineering / Mobile / Sync / Offline sync strategy",
+    );
+    await userEvent.keyboard("{Escape}");
+    await expect(c.queryByRole("tooltip")).toBeNull();
+    await userEvent.click(trigger);
+    await expect(await c.findByRole("tooltip")).toBeVisible();
+  },
+};
+export const LazyFolders: Story = {
+  args: { ...NestedFolders.args, nested: "collapsed" },
+};
+export const LoadingFolders: Story = {
+  args: { ...NestedFolders.args, nested: "loading" },
+};
+export const RetryFolders: Story = {
+  args: { ...NestedFolders.args, nested: "error" },
+};
+export const RecoverFolders: Story = {
+  args: RetryFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Try again|Reintentar/ }),
+    );
+    await expect(
+      c.getByText(/Loading folders|Cargando carpetas/),
+    ).toBeInTheDocument();
+    await expect(
+      await c.findByText("Mobile", { selector: "button span" }),
+    ).toBeVisible();
+  },
+};
+export const SelectBranch: Story = {
+  args: NestedFolders.args,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByText("Mobile", { selector: "button span" }));
+    await expect(c.getByRole("heading", { name: "Mobile" })).toBeVisible();
+    await expect(
+      c.getByText("Offline sync strategy", { selector: "strong span" }),
+    ).toBeVisible();
+    await expect(
+      c.getByText("Sync architecture", { selector: "strong span" }),
+    ).toBeVisible();
+    await expect(
+      c.queryByText("Interview notes", { selector: "strong span" }),
+    ).toBeNull();
+  },
+};

@@ -12,10 +12,12 @@ export function DetailTip({
   label,
   detail,
   dateTime,
+  triggerContent,
 }: {
   label: string;
   detail: React.ReactNode;
   dateTime?: string;
+  triggerContent?: React.ReactNode;
 }) {
   const id = useId();
   const [hover, setHover] = useState(false),
@@ -85,14 +87,14 @@ export function DetailTip({
         <button
           {...trigger}
           type="button"
-          className={s.info}
+          className={triggerContent ? s.custom : s.info}
           aria-label={label}
           onClick={(e) => {
             e.currentTarget.focus({ preventScroll: true });
             setFocus(true);
           }}
         >
-          <Info aria-hidden />
+          {triggerContent ?? <Info aria-hidden />}
         </button>
       )}
       {open && (

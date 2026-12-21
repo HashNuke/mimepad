@@ -20,10 +20,12 @@ export function EntryContent({
   document: d,
   term,
   remaining,
+  location,
 }: {
   document: DocumentItem;
   term: string;
   remaining?: string;
+  location?: string;
 }) {
   const t = useText();
   const Glyph = d.kind === "note" ? FileText : PenTool;
@@ -44,7 +46,9 @@ export function EntryContent({
       <small>
         {remaining ?? d.date}
         <span>·</span>
-        <span className="truncate">{d.folder}</span>
+        <span className="truncate" title={location}>
+          {location ?? d.folder}
+        </span>
       </small>
     </>
   );

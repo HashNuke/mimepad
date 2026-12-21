@@ -1,3 +1,5 @@
+import { roots, loaded, nestedDocs } from "./folders.fixture";
+import type { Branches } from "./FolderTree";
 import { DraftRecovery } from "./WorkspaceMenu";
 import { firstLineTitle } from "./noteTitle";
 import { useIntl } from "react-intl";
@@ -48,6 +50,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
   };
 });
 export type Demo = {
+  nested?: "collapsed" | "expanded" | "loading" | "error";
   paginated?: boolean;
   deleted?: "mixed" | "collision";
   initialTrash?: boolean;
@@ -85,6 +88,7 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  nested,
   deleted,
   initialTrash,
   paginated,
@@ -115,20 +119,37 @@ export function Workspace({
   const [page, setPage] = useState<"more" | "loading" | "error" | "end">(
     "more",
   );
+  const [branches, updateBranches] = useState<Branches>(() =>
+    nested === "expanded"
+      ? loaded
+      : nested === "loading" || nested === "error"
+        ? { Engineering: nested }
+        : {},
+  );
+  function loadChildren(id: string) {
+    updateBranches((previous) => ({ ...previous, [id]: "loading" }));
+    window.setTimeout(
+      () =>
+        updateBranches((previous) => ({ ...previous, [id]: loaded[id] ?? [] })),
+      650,
+    );
+  }
   const saved = memory?.snapshot;
   const [items, setItems] = useState(
     saved?.items ??
-      (paginated
-        ? Array.from({ length: 2000 }, (_, i) => ({
-            ...docs[0],
-            id: i + 1,
-            title: "Document " + (i + 1),
-          }))
-        : empty
-          ? []
-          : deleted
-            ? docs.slice(5)
-            : docs),
+      (nested
+        ? nestedDocs
+        : paginated
+          ? Array.from({ length: 2000 }, (_, i) => ({
+              ...docs[0],
+              id: i + 1,
+              title: "Document " + (i + 1),
+            }))
+          : empty
+            ? []
+            : deleted
+              ? docs.slice(5)
+              : docs),
   );
   const [trash, setTrash] = useState<TrashEntry[]>(
     saved?.trash ?? (deleted ? sampleTrash : []),
@@ -159,7 +180,9 @@ export function Workspace({
       memory?.files ??
       new Map<string, ReturnType<ExcalidrawImperativeAPI["getFiles"]>>(),
   );
-  const [scope, setScope] = useState<Scope>({ collection: "All documents" });
+  const [scope, setScope] = useState<Scope>(
+    nested ? { folder: "Engineering" } : { collection: "All documents" },
+  );
   const [search, find] = useState(query);
   const [titleSort, sortByTitle] = useState(false);
   const pageKey = JSON.stringify([scope, search, titleSort]);
@@ -174,21 +197,28 @@ export function Workspace({
       "note-7": markdown,
     },
   );
-  const matches = paginated
-    ? items.filter((d) =>
-        term
-          ? d.title.toLowerCase().includes(term) ||
-            (d.kind === "note" &&
-              (drafts[keyOf(d)] ?? d.snippet).toLowerCase().includes(term))
-          : "folder" in scope
-            ? d.folder === scope.folder
-            : scope.collection === "All documents" ||
-              (scope.collection === "Favorites"
-                ? d.starred
-                : scope.collection ===
-                  (d.kind === "drawing" ? "Drawings" : "Notes")),
-      )
-    : items;
+  const matches =
+    nested && !term && "folder" in scope
+      ? items.filter(
+          (d) =>
+            d.folder === scope.folder ||
+            d.folder.startsWith(scope.folder + "/"),
+        )
+      : paginated
+        ? items.filter((d) =>
+            term
+              ? d.title.toLowerCase().includes(term) ||
+                (d.kind === "note" &&
+                  (drafts[keyOf(d)] ?? d.snippet).toLowerCase().includes(term))
+              : "folder" in scope
+                ? d.folder === scope.folder
+                : scope.collection === "All documents" ||
+                  (scope.collection === "Favorites"
+                    ? d.starred
+                    : scope.collection ===
+                      (d.kind === "drawing" ? "Drawings" : "Notes")),
+          )
+        : items;
   if (paginated && titleSort)
     matches.sort((a, b) => a.title.localeCompare(b.title));
   const [load, setLoad] = useState(status);
@@ -439,6 +469,18 @@ export function Workspace({
       {spaces?.dialog}
       <div hidden={!!spaces?.page}>
         <Library
+          tree={
+            nested
+              ? {
+                  roots,
+                  branches,
+                  path: (id) => id.split("/"),
+                  onLoad: loadChildren,
+                  initialOpen:
+                    nested === "collapsed" ? [] : Object.keys(branches),
+                }
+              : undefined
+          }
           release={release}
           pagination={
             paginated

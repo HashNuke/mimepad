@@ -589,3 +589,10 @@
   color: var(--sub);
   background: transparent;
 }
+:global(.mp) .crumb .path button {
+  display: block !important;
+}
+:global(.mp) .crumb .path span[role="tooltip"] {
+  color: var(--bg);
+  font-weight: 400;
+}

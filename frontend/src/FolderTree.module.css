@@ -1,0 +1,58 @@
+.tree,
+.tree ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.line {
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  margin-block: 2px;
+  min-width: 0;
+}
+.line[data-current="true"] {
+  background: var(--select);
+}
+:global(.mp) .tree .line button.label {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  padding: 0 6px 0 2px;
+  height: 37px;
+  font-size: 14px;
+}
+:global(.mp) .tree .line .label svg[data-color] {
+  color: var(--folder-color);
+  fill: currentColor;
+  fill-opacity: 0.13;
+}
+:global(.mp) .tree button.toggle,
+.space {
+  width: 26px;
+  min-width: 26px;
+  flex: none;
+  padding: 0;
+  color: var(--sub);
+}
+:global(.mp) .tree button.toggle svg {
+  width: 15px;
+  height: 15px;
+}
+.toggle[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.pending,
+.error {
+  padding: 2px 6px 2px 28px;
+  color: var(--sub);
+  font-size: 13px;
+}
+:global(.mp) .tree .error button {
+  color: var(--accent);
+  padding: 0;
+}

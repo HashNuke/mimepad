@@ -1,3 +1,5 @@
+import { FolderTree, type FolderTreeProps } from "./FolderTree";
+import { DetailTip } from "./DetailTip";
 import { defaultRangeExtractor, useVirtualizer } from "@tanstack/react-virtual";
 import { Trash, TrashBrowser, type TrashPreview } from "./Trash";
 import { EntryContent } from "./EntryContent";
@@ -51,6 +53,7 @@ const collections = {
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
 export function Library({
+  tree,
   folders,
   trash,
   trashPreview,
@@ -80,6 +83,9 @@ export function Library({
   canPurge = true,
   startPane = "page",
 }: LibraryProps & {
+  tree?: Omit<FolderTreeProps, "selected" | "onSelect"> & {
+    path: (id: string) => string[];
+  };
   children: ReactNode;
   trashPreview?: TrashPreview;
   tools?: ReactNode;
@@ -168,8 +174,10 @@ export function Library({
   }, [browsing, term, order]);
   const visible = browsing
     ? []
-    : pagination
-      ? documents
+    : pagination || (tree && !term && "folder" in scope)
+      ? pagination
+        ? documents
+        : documents.slice()
       : documents.filter((d) =>
           term
             ? d.title.toLowerCase().includes(term) ||
@@ -278,7 +286,9 @@ export function Library({
             : term
               ? t("library.results")
               : "folder" in scope
-                ? scope.folder
+                ? tree
+                  ? tree.path(scope.folder).at(-1)
+                  : scope.folder
                 : labels[scope.collection]}
         </h2>
         <div className={styles.pop}>
@@ -432,31 +442,43 @@ export function Library({
             )}
           </div>
           <div className={styles.folderList}>
-            {folders.map((name) => (
-              <ItemMenu
-                key={name}
-                folder={name}
-                portal={portal}
-                color={colors.get(name) ?? "slate"}
-                actions={actions}
-                onDialog={setDialog}
-                onOpen={() => go({ folder: name })}
-                onCreate={(kind) => open(kind, name)}
-              >
-                <button
-                  aria-current={
-                    !browsing && "folder" in scope && name === title && !query
-                  }
-                  onClick={() => go({ folder: name })}
+            {tree ? (
+              <FolderTree
+                {...tree}
+                selected={
+                  !browsing && !query && "folder" in scope
+                    ? scope.folder
+                    : undefined
+                }
+                onSelect={(folder) => go({ folder })}
+              />
+            ) : (
+              folders.map((name) => (
+                <ItemMenu
+                  key={name}
+                  folder={name}
+                  portal={portal}
+                  color={colors.get(name) ?? "slate"}
+                  actions={actions}
+                  onDialog={setDialog}
+                  onOpen={() => go({ folder: name })}
+                  onCreate={(kind) => open(kind, name)}
                 >
-                  <FolderClosed
-                    data-color={colors.get(name) ?? "slate"}
-                    className={styles.folder}
-                  />
-                  <span className="truncate">{name}</span>
-                </button>
-              </ItemMenu>
-            ))}
+                  <button
+                    aria-current={
+                      !browsing && "folder" in scope && name === title && !query
+                    }
+                    onClick={() => go({ folder: name })}
+                  >
+                    <FolderClosed
+                      data-color={colors.get(name) ?? "slate"}
+                      className={styles.folder}
+                    />
+                    <span className="truncate">{name}</span>
+                  </button>
+                </ItemMenu>
+              ))
+            )}
           </div>
         </div>
         <div className={styles.pop + " " + styles.account}>
@@ -695,7 +717,15 @@ export function Library({
                                 setPane("page");
                               }}
                             >
-                              <EntryContent document={d} term={term} />
+                              <EntryContent
+                                document={d}
+                                term={term}
+                                location={
+                                  tree
+                                    ? tree.path(d.folder).join(" › ")
+                                    : undefined
+                                }
+                              />
                             </button>
                           </ItemMenu>
                         </div>
@@ -756,12 +786,30 @@ export function Library({
               {selected && (
                 <>
                   <div className={styles.crumb}>
-                    <FolderClosed />
+                    {tree && tree.path(selected.folder).length > 1 ? (
+                      <>
+                        <div className={styles.path}>
+                          <DetailTip
+                            label={t("tree.path")}
+                            triggerContent="…"
+                            detail={[
+                              ...tree.path(selected.folder),
+                              selected.title,
+                            ].join(" / ")}
+                          />
+                        </div>
+                        <ChevronRight />
+                      </>
+                    ) : (
+                      <FolderClosed />
+                    )}
                     <button
                       className="truncate"
                       onClick={() => go({ folder: selected.folder })}
                     >
-                      {selected.folder}
+                      {tree
+                        ? tree.path(selected.folder).at(-1)
+                        : selected.folder}
                     </button>
                     <ChevronRight />
                     {selected.kind === "note" && actions ? (

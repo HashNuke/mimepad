@@ -26,3 +26,10 @@
   width: 15px;
   height: 15px;
 }
+:global(.mp) button.custom {
+  min-width: 28px;
+  min-height: 32px;
+  flex: none;
+  font-size: 18px;
+  color: var(--sub);
+}

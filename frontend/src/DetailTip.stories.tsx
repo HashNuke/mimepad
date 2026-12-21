@@ -31,3 +31,10 @@ export const LongURL: StoryObj<typeof meta> = {
     );
   },
 };
+export const Path: StoryObj<typeof meta> = {
+  args: {
+    label: "Full path",
+    triggerContent: "…",
+    detail: "Engineering / Mobile / Sync / Offline sync strategy",
+  },
+};
