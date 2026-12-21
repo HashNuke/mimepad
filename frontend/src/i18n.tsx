@@ -41,6 +41,7 @@ const en = {
   "mcp.every": "All current and future folders",
   "mcp.pick": "Select folders",
   "mcp.empty": "No workspaces available.",
+  "mcp.exact": "Subfolders are excluded unless you select them too.",
   "mcp.none": "No folders available.",
   "mcp.hint": "Choose a workspace to continue.",
   "mcp.missing": "Choose at least one folder in each selected workspace.",
@@ -238,7 +239,8 @@ const en = {
   "tree.new": "New subfolder",
   "tree.root": "Top level",
   "tree.destination": "Destination",
-  "tree.delete": "This removes the folder and all its subfolders. You can restore individual documents from Trash for 31 days. Empty folders cannot be restored.",
+  "tree.delete":
+    "This removes the folder and all its subfolders. You can restore individual documents from Trash for 31 days. Empty folders cannot be restored.",
   "tree.saveFailed": "Couldn’t save this change. Try again.",
   "tree.folderPath": "Full folder path",
   "library.docs": "Documents",
@@ -365,6 +367,8 @@ const es: Record<Message, string> = {
   "mcp.every": "Carpetas actuales y futuras",
   "mcp.pick": "Elegir carpetas",
   "mcp.empty": "No hay espacios disponibles.",
+  "mcp.exact":
+    "Las subcarpetas quedan excluidas salvo que también las selecciones.",
   "mcp.none": "No hay carpetas disponibles.",
   "mcp.hint": "Elige un espacio para continuar.",
   "mcp.missing": "Elige al menos una carpeta en cada espacio seleccionado.",
@@ -567,7 +571,8 @@ const es: Record<Message, string> = {
   "tree.new": "Nueva subcarpeta",
   "tree.root": "Nivel superior",
   "tree.destination": "Destino",
-  "tree.delete": "Se eliminarán la carpeta y todas sus subcarpetas. Puedes restaurar cada documento desde la papelera durante 31 días. Las carpetas vacías no se pueden restaurar.",
+  "tree.delete":
+    "Se eliminarán la carpeta y todas sus subcarpetas. Puedes restaurar cada documento desde la papelera durante 31 días. Las carpetas vacías no se pueden restaurar.",
   "tree.saveFailed": "No se pudo guardar el cambio. Inténtalo de nuevo.",
   "tree.folderPath": "Ruta completa de la carpeta",
   "library.docs": "Documentos",

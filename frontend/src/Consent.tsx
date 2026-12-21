@@ -7,6 +7,7 @@ import s from "./Consent.module.css";
 type Workspace = {
   id: number;
   name: string;
+  nested?: boolean;
   folders: { id: string; name: string }[];
 };
 type Selection = Record<number, string[] | "all">;
@@ -223,6 +224,11 @@ function ConsentForm(props: Props) {
                                     </div>
                                     {value !== "all" && (
                                       <div className={s.folders}>
+                                        {w.nested && (
+                                          <span className={s.exact}>
+                                            {t("mcp.exact")}
+                                          </span>
+                                        )}
                                         {w.folders.length
                                           ? w.folders.map((f) => (
                                               <label key={f.id}>

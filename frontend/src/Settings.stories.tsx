@@ -1,5 +1,5 @@
 import { useState, type ComponentProps } from "react";
-import { account } from "./mcp.fixture";
+import { account, nestedAccess } from "./mcp.fixture";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, within, userEvent, fn, waitFor } from "storybook/test";
 import { Settings } from "./Settings";
@@ -315,5 +315,32 @@ export const ClientIdentity: Story = {
     await expect(c.queryByRole("tooltip")).toBeNull();
     await userEvent.click(info);
     await expect(await c.findByRole("tooltip")).toHaveTextContent(url);
+  },
+};
+
+export const NestedConnections: Story = {
+  args: {
+    section: "mcp",
+    account: {
+      ...account,
+      grants: [
+        {
+          ...account.grants[0],
+          spaces: [
+            {
+              name: nestedAccess.name,
+              folders: nestedAccess.folders.slice(1).map((f) => f.name),
+            },
+          ],
+        },
+      ],
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const list = within(
+      within(canvasElement).getByRole("list", { name: "Design" }),
+    );
+    await expect(list.getByText("Mobile › Sync")).toBeVisible();
+    await expect(list.getByText("Web › Sync")).toBeVisible();
   },
 };

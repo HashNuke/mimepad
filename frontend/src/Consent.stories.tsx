@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, within, waitFor } from "storybook/test";
 import { Consent } from "./Consent";
-import { access, client } from "./mcp.fixture";
+import { access, client, nestedAccess } from "./mcp.fixture";
 const meta = {
   title: "MimePad/Account/Consent",
   component: Consent,
@@ -209,5 +209,23 @@ export const ReviewChanges: Story = {
     await expect(
       c.getByRole("button", { name: /Allow access|Permitir acceso/ }),
     ).toBeDisabled();
+  },
+};
+
+export const NestedFolderAccess: Story = {
+  args: { workspaces: [{ ...nestedAccess, nested: true }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByText("Design"));
+    await userEvent.click(c.getByText(/Select folders|Elegir carpetas/));
+    await expect(
+      c.getByText(/Subfolders are excluded|Las subcarpetas quedan excluidas/),
+    ).toBeVisible();
+    const box = (name: string) => c.getByRole("checkbox", { name });
+    await userEvent.click(box("Mobile"));
+    await expect(box("Mobile › Sync")).not.toBeChecked();
+    await userEvent.click(box("Mobile › Sync"));
+    await expect(box("Mobile › Sync")).toBeChecked();
+    await expect(box("Web › Sync")).not.toBeChecked();
   },
 };

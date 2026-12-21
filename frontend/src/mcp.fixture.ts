@@ -51,3 +51,11 @@ export const account: Account = {
     },
   ],
 };
+
+export const nestedAccess = {
+  ...access[1],
+  folders: ["Mobile", "Mobile › Sync", "Web › Sync"].map((name, i) => ({
+    name,
+    id: "folder-" + i,
+  })),
+};

@@ -165,3 +165,10 @@
   padding-top: 22px;
   font-size: 18px;
 }
+.exact {
+  flex-basis: 100%;
+  color: var(--sub);
+}
+.folders label {
+  overflow-wrap: anywhere;
+}
