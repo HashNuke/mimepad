@@ -36,6 +36,8 @@ jobs:
         working-directory: frontend
       - run: rustup toolchain install stable --profile minimal --target "$TARGET"
       - run: cargo +stable build --release --locked --target "$TARGET"
+      - name: Verify native SQLite trigram indexing
+        run: cargo +stable test --release --locked --target "$TARGET" --bin mimepad library::tests::nested_index_tracks_literal_edits_without_reindexing_moves -- --exact
       - name: Package native binary
         run: |
           binary_dir="target/$TARGET/release"
