@@ -114,17 +114,17 @@ For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `
 
 ### Install a release
 
-Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.5.0 archives are `mimepad-v1.5.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.5.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.6.0 archives are `mimepad-v1.6.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.6.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
 
 In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
 
 ```sh
 # Linux x86-64
-archive=mimepad-v1.5.0-x86_64-unknown-linux-gnu.tar.gz
+archive=mimepad-v1.6.0-x86_64-unknown-linux-gnu.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c -
 
 # macOS Apple Silicon
-archive=mimepad-v1.5.0-aarch64-apple-darwin.tar.gz
+archive=mimepad-v1.6.0-aarch64-apple-darwin.tar.gz
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -140,7 +140,7 @@ Builds with update notices show the running version in the account menu. For old
 4. Restart the service with its existing config. Reload the notebook, sign in, verify the running version in the account menu if available and open an existing note.
 
 
-Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 12 to version 13 using compiled Laravel migrations. Existing folders stay at the top level. Allow extra time and disk space on first startup for the local SQLite full-text index. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords keep working. Clients with a grant that includes `notes` retain notebook access. When refreshing, omit the scope or request only `notes`. Clients that repeat a retired scope must update their configuration. Grants without `notes` no longer authorize access or refresh.
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 13 to version 14 using compiled Laravel migrations. Upgrading from 1.5.0 preserves your folder hierarchy. When upgrading from an earlier version, existing folders stay at the top level. Allow extra time and disk space for the first build of the local SQLite full-text index on those older installations. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords keep working. Clients with a grant that includes `notes` retain notebook access. When refreshing, omit the scope or request only `notes`. Clients that repeat a retired scope must update their configuration. Grants without `notes` no longer authorize access or refresh.
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 
@@ -208,4 +208,4 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 2. Add a dated section at the top of CHANGELOG.md, such as `## 1.1.0 - 2026-12-19`. Commit the notes and version bump, then push to main.
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
-GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1, 1.4.2 and 1.5.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1, 1.4.2, 1.5.0 and 1.6.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.

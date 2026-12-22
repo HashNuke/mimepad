@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0 - 2026-12-22
+
+- **Stop MimePad and back up your database and configuration before upgrading.** Starting MimePad or running an account command upgrades the MimePad database schema to version 14. To return to an earlier version, restore the backup and the previous executable.
+- In Personal, choose **New → New folder** and check **Create as secret folder**. The browser encrypts note bodies, Excalidraw drawings and embedded images before uploading them. Folder names and document titles remain readable. **Keep the folder password safe. Resetting your account password cannot recover it.**
+- Browse titles while locked. Open a document to unlock the folder in that tab. Search titles and note text inside the unlocked folder, including notes you haven't opened. Secret documents stay out of global search and MCP.
+- Lock a folder manually or let it lock after 15 minutes of inactivity or 15 minutes in a hidden tab. Configure both timers under `[secret_notes]`. Deleted secret documents stay in the folder’s own Trash for 31 days.
+
 ## 1.5.0 - 2026-12-22
 
 - **Back up your database and configuration before upgrading.** Starting MimePad or running an account command upgrades the MimePad database schema to version 13. Existing folders become top-level folders. The first open builds a local search index and may need extra time and disk space. Restoring your backup is required to go back to an earlier binary.
