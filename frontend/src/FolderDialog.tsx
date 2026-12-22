@@ -4,6 +4,7 @@ import { Modal } from "./Controls";
 import { FolderTree, type FolderTreeProps } from "./FolderTree";
 import { useText } from "./i18n";
 import type { DocumentItem } from "./types";
+import secretStyles from "./SecretFolder.module.css";
 import s from "./FolderDialog.module.css";
 
 export type FolderBrowser = Pick<
@@ -21,6 +22,11 @@ export type FolderChange = FolderRequest & {
   name: string;
   destination: string | null;
 };
+export type CreateSecret = (
+  name: string,
+  passphrase: string,
+  signal: AbortSignal,
+) => Promise<void>;
 export type SubmitFolder = (
   change: FolderChange,
   signal: AbortSignal,
@@ -31,11 +37,15 @@ export function FolderDialog({
   request,
   onClose,
   submit,
+  createSecret,
+  secretNames,
 }: {
   tree: FolderBrowser;
   request: FolderRequest;
   onClose: () => void;
   submit: SubmitFolder;
+  createSecret?: CreateSecret;
+  secretNames?: string[];
 }) {
   const t = useText();
   const { action } = request;
@@ -49,6 +59,13 @@ export function FolderDialog({
   const original = source ? (tree.path(source).at(-1) ?? "") : "";
   const [name, setName] = useState(action === "rename" ? original : "");
   const [destination, setDestination] = useState(parent);
+  const allowSecret = action === "create" && parent === null && !!createSecret;
+  const [protectedFolder, protect] = useState(false);
+  const secret = allowSecret && protectedFolder;
+  const [password, setPassword] = useState(""),
+    [again, repeat] = useState(""),
+    [checked, check] = useState(false);
+  const mismatch = !!again && password !== again;
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<"failed" | "duplicate">();
   const saving = useRef<AbortController | null>(null);
@@ -64,15 +81,21 @@ export function FolderDialog({
     destination === null ? tree.roots : tree.branches[destination];
   const duplicate =
     error === "duplicate" ||
-    (action !== "delete" &&
-      action !== "moveDocument" &&
-      Array.isArray(siblings) &&
-      siblings.some(
-        (f) => f.id !== source && f.name === (moving ? original : next),
-      ));
+    (secret
+      ? secretNames?.includes(next)
+      : action !== "delete" &&
+        action !== "moveDocument" &&
+        Array.isArray(siblings) &&
+        siblings.some(
+          (f) => f.id !== source && f.name === (moving ? original : next),
+        ));
   const invalid = naming && (next.startsWith(".") || next.includes("/"));
   const disabled =
     pending ||
+    (secret &&
+      (!checked ||
+        Array.from(password.trim()).length < 15 ||
+        password !== again)) ||
     duplicate ||
     invalid ||
     (naming && (!next || next === original)) ||
@@ -96,6 +119,8 @@ export function FolderDialog({
   return (
     <Modal title={title} onClose={close}>
       <form
+        className={secret ? s.protected : undefined}
+        autoComplete={secret ? "off" : undefined}
         aria-busy={pending}
         onSubmit={async (e) => {
           e.preventDefault();
@@ -105,10 +130,13 @@ export function FolderDialog({
           setPending(true);
           setError(undefined);
           try {
-            const failure = await submit(
-              { ...request, name: next, destination },
-              controller.signal,
-            );
+            const failure =
+              secret && createSecret
+                ? await createSecret(next, password, controller.signal)
+                : await submit(
+                    { ...request, name: next, destination },
+                    controller.signal,
+                  );
             if (!controller.signal.aborted) {
               if (failure) setError(failure);
               else onClose();
@@ -140,6 +168,62 @@ export function FolderDialog({
               }}
             />
           </label>
+        )}
+        {allowSecret && (
+          <label className={secretStyles.ack}>
+            <input
+              type="checkbox"
+              checked={secret}
+              disabled={pending}
+              onChange={(event) => {
+                protect(event.target.checked);
+                setPassword("");
+                repeat("");
+                check(false);
+                setError(undefined);
+              }}
+            />
+            {t("secret.new")}
+          </label>
+        )}
+        {secret && (
+          <>
+            <label>
+              {t("secret.password")}
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                value={password}
+                disabled={pending}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <span className={secretStyles.hint}>{t("secret.hint")}</span>
+            </label>
+            <label>
+              {t("secret.confirm")}
+              <input
+                type="password"
+                autoComplete="new-password"
+                required
+                aria-invalid={mismatch}
+                value={again}
+                disabled={pending}
+                onChange={(e) => repeat(e.target.value)}
+              />
+            </label>
+            {mismatch && <span role="alert">{t("secret.mismatch")}</span>}
+            <div className={secretStyles.hint}>{t("secret.titles")}</div>
+            <label className={secretStyles.ack}>
+              <input
+                type="checkbox"
+                checked={checked}
+                disabled={pending}
+                onChange={(e) => check(e.target.checked)}
+              />
+              {t("secret.ack")}
+            </label>
+          </>
         )}
         {moving && (
           <fieldset disabled={pending} className={s.locations}>
@@ -182,7 +266,9 @@ export function FolderDialog({
                 ? "library.invalid"
                 : duplicate
                   ? "library.duplicate"
-                  : "tree.saveFailed",
+                  : secret
+                    ? "secret.createError"
+                    : "tree.saveFailed",
             )}
           </div>
         )}
@@ -205,7 +291,9 @@ export function FolderDialog({
                 action === "delete"
                   ? "menu.delete.folder"
                   : action === "create"
-                    ? "library.create.folder"
+                    ? secret
+                      ? "secret.create"
+                      : "library.create.folder"
                     : moving
                       ? "menu.moveConfirm"
                       : "menu.rename",

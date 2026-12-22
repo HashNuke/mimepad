@@ -38,7 +38,7 @@ export type SecretSummary = {
   title: string;
   excerpt?: string;
 };
-export type SecretDocument = SecretSummary & { body: string };
+export type SecretDocument = SecretSummary & { body: string; uid?: string };
 type Props = {
   timers?: { idle: number; hidden: number };
   paging?: PageState;
@@ -155,11 +155,15 @@ export function SecretFolder({
 }: Props) {
   const t = useText();
   const [dialog, setDialog] = useState(initialDialog);
-  const [preview, setPreview] = useState(!!initialPreview);
+  const identity = note?.uid ?? note?.id;
+  const [previewFor, setPreviewFor] = useState(
+    initialPreview ? identity : undefined,
+  );
+  const preview = identity !== undefined && previewFor === identity;
   const drawing = note?.kind === "drawing";
   const close = () => setDialog(undefined);
   const create = () => {
-    setPreview(false);
+    setPreviewFor(undefined);
     onNew();
     page();
   };
@@ -257,6 +261,7 @@ export function SecretFolder({
                 key={n.id}
                 aria-current={note?.id === n.id}
                 onClick={() => {
+                  setPreviewFor(undefined);
                   onSelect(n.id);
                   page();
                 }}
@@ -334,7 +339,7 @@ export function SecretFolder({
                 <button
                   className="outline"
                   aria-pressed={preview}
-                  onClick={() => setPreview(!preview)}
+                  onClick={() => setPreviewFor(preview ? undefined : identity)}
                 >
                   {t(preview ? "secret.edit" : "secret.preview")}
                 </button>

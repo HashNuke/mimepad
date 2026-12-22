@@ -1,11 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from "react";
-import {
-  FileText,
-  PenTool,
-  LockKeyhole,
-  ShieldAlert,
-  FolderLock,
-} from "lucide-react";
+import { FileText, PenTool, LockKeyhole, ShieldAlert } from "lucide-react";
 import { Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
 import lib from "./Library.module.css";
@@ -13,100 +7,6 @@ import lib from "./Library.module.css";
 import s from "./SecretFolder.module.css";
 
 type Submit = "ready" | "pending" | "error";
-export function CreateSecretFolder({
-  state,
-  onClose,
-  onCreate,
-}: {
-  state: Submit;
-  onClose: () => void;
-  onCreate: (name: string, passphrase: string) => void;
-}) {
-  const t = useText(),
-    busy = state === "pending";
-  const [name, setName] = useState(""),
-    [password, setPassword] = useState(""),
-    [again, repeat] = useState(""),
-    [checked, check] = useState(false);
-  const mismatch = !!again && again !== password;
-  const valid =
-    !!name.trim() &&
-    Array.from(password.trim()).length >= 15 &&
-    password === again &&
-    checked;
-  return (
-    <Modal title={t("secret.create")} onClose={onClose}>
-      <form
-        autoComplete="off"
-        aria-busy={busy}
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (valid && !busy) onCreate(name.trim(), password);
-        }}
-      >
-        <label>
-          {t("secret.name")}
-          <input
-            data-initial-focus
-            spellCheck={false}
-            required
-            value={name}
-            disabled={busy}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
-        <label>
-          {t("secret.password")}
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            value={password}
-            disabled={busy}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <span className={s.hint}>{t("secret.hint")}</span>
-        </label>
-        <label>
-          {t("secret.confirm")}
-          <input
-            type="password"
-            autoComplete="new-password"
-            required
-            aria-invalid={mismatch}
-            value={again}
-            disabled={busy}
-            onChange={(e) => repeat(e.target.value)}
-          />
-        </label>
-        {mismatch && <span role="alert">{t("secret.mismatch")}</span>}
-        <div className={s.hint}>{t("secret.titles")}</div>
-        <label className={s.ack}>
-          <input
-            type="checkbox"
-            checked={checked}
-            disabled={busy}
-            onChange={(e) => check(e.target.checked)}
-          />
-          {t("secret.ack")}
-        </label>
-        {state === "error" && (
-          <span role="alert">{t("secret.createError")}</span>
-        )}
-        <div className="modal-footer">
-          <button type="button" onClick={onClose}>
-            {t("shared.cancel")}
-          </button>
-          <button className="primary" disabled={!valid || busy}>
-            <FolderLock />
-            {t(busy ? "secret.creating" : "secret.create")}
-          </button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 export type LockState =
   | "locked"
   | "unlocking"

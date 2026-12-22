@@ -20,7 +20,12 @@ import { KeyLifetime } from "./secretBox";
 import type { TrashEntry } from "./types";
 
 type Timers = { idle: number; hidden: number };
-type Prompt = { uid?: string; title?: string; kind?: string };
+type Prompt = {
+  create?: Meta["kind"];
+  uid?: string;
+  title?: string;
+  kind?: string;
+};
 export type HeldDrafts = Map<
   string,
   Map<string, { draft: Promise<Sealed | undefined>; remote: Set<string> }>
@@ -64,7 +69,7 @@ export class SecretSession {
   editor?: SecretEditor;
   lockState: LockState = "locked";
   prompt?: Prompt;
-  dialog?: "create" | "remove";
+  dialog?: "remove";
   submit: "ready" | "pending" | "error" = "ready";
   token?: string;
   status?: "body" | "files" | "error" | "fileError";
@@ -335,37 +340,43 @@ export class SecretSession {
     this.prompt = this.docs.find((d) => d.id === id) ?? {};
     this.update();
   }
-  create() {
-    this.close();
-    this.dialog = "create";
-    this.update();
+  createDocument(kind: Meta["kind"], show: () => void) {
+    if (!this.folder) return;
+    if (!this.unlocked) {
+      this.prompt = { create: kind };
+      this.update();
+      return;
+    }
+    void this.add(kind, show);
   }
-  async submitForm(password: string, name?: string) {
+  async createFolder(name: string, password: string, cancel: AbortSignal) {
+    const signal = AbortSignal.any([cancel, this.auth.signal]);
+    if (!(await this.options.ordinary())) throw Error();
+    const folder = crypto.randomUUID();
+    const { key, salt, wrapped } = await derive(
+      { ws: this.options.ws, folder },
+      password,
+      signal,
+    );
+    signal.throwIfAborted();
+    const { number } = await this.post<{ number: number }>(
+      { op: "createFolder", folder, name, salt, wrapped },
+      signal,
+    );
+    signal.throwIfAborted();
+    const row = { number, folder, name, salt, wrapped, version: 1 };
+    this.folders = [...this.folders, row];
+    this.choose(row);
+    history.replaceState(null, "", this.options.base);
+    this.grant(key);
+  }
+  async submitForm(password: string) {
     if (this.submit === "pending") return;
     const signal = this.auth.signal;
     this.submit = "pending";
     this.update();
     try {
-      if (name !== undefined) {
-        if (!(await this.options.ordinary())) throw Error();
-        const folder = crypto.randomUUID();
-        const { key, salt, wrapped } = await derive(
-          { ws: this.options.ws, folder },
-          password,
-          signal,
-        );
-        signal.throwIfAborted();
-        const { number } = await this.post<{ number: number }>(
-          { op: "createFolder", folder, name, salt, wrapped },
-          signal,
-        );
-        signal.throwIfAborted();
-        const row = { number, folder, name, salt, wrapped, version: 1 };
-        this.folders = [...this.folders, row];
-        this.choose(row);
-        history.replaceState(null, "", this.options.base);
-        this.grant(key);
-      } else if (this.folder) {
+      if (this.folder) {
         const { folder, name } = this.folder;
         if (!this.token) {
           const { token } = await this.post<{ token: string }>(
@@ -414,6 +425,10 @@ export class SecretSession {
         return;
       }
       this.grant(key);
+      if (target?.create) {
+        void this.add(target.create, this.page);
+        return;
+      }
       const uid = target?.uid ?? this.held.get(folder)?.keys().next().value;
       if (uid) {
         this.page?.();
@@ -443,7 +458,7 @@ export class SecretSession {
     if (doc.meta.url) history.replaceState(null, "", doc.meta.url);
     this.update();
   }
-  async add(kind: Meta["kind"]) {
+  async add(kind: Meta["kind"], show?: () => void) {
     const v = this.vault;
     if (!v || !(await this.flush()) || v !== this.vault) return;
     this.cancelSearch();
@@ -461,6 +476,7 @@ export class SecretSession {
       scene: kind === "drawing" ? { elements: [], files: {} } : undefined,
     });
     this.editor!.edit("", "");
+    show?.();
   }
   async open(target: Prompt) {
     const v = this.vault;

@@ -1545,21 +1545,51 @@ export const SecretOpenDrawing: Story = {
     );
   },
 };
-export const SecretCreate: Story = { args: { secret: "create" } };
+async function openSecretForm(root: HTMLElement) {
+  const c = within(root);
+  await userEvent.click(c.getByRole("button", { name: /^(New|Nuevo)$/ }));
+  await userEvent.click(
+    c.getAllByRole("button", { name: /^(New folder|Nueva carpeta)$/ })[0],
+  );
+  const form = within(await c.findByRole("dialog"));
+  const toggle = form.getByRole("checkbox", {
+    name: /Secret folder|Carpeta secreta/,
+  });
+  await expect(toggle).not.toBeChecked();
+  await expect(root.querySelectorAll('input[type="password"]')).toHaveLength(0);
+  await userEvent.click(toggle);
+  await expect(root.querySelectorAll('input[type="password"]')).toHaveLength(2);
+  return form;
+}
+export const SecretCreate: Story = {
+  args: { secret: "create", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    await openSecretForm(canvasElement);
+  },
+};
 export const SecretValidation: Story = {
-  args: { secret: "create" },
+  args: { secret: "create", pane: "nav" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement),
-      form = within(c.getByRole("dialog"));
+      form = await openSecretForm(canvasElement);
     await userEvent.type(
-      form.getByLabelText(/Folder name|Nombre de la carpeta/),
+      form.getByLabelText(/Folder name|Nombre de carpeta/),
       "Field journal",
     );
+    await expect(form.getByRole("alert")).toHaveTextContent(
+      /already exists|ya existe/,
+    );
+    const name = form.getByLabelText(/Folder name|Nombre de carpeta/);
+    await userEvent.clear(name);
+    await userEvent.type(name, "Personal");
+    await expect(form.queryByRole("alert")).toBeNull();
     const fields = c
       .getByRole("dialog")
       .querySelectorAll('input[type="password"]');
     for (const field of fields) await userEvent.type(field, "short");
-    await userEvent.click(form.getByRole("checkbox"));
+    await userEvent.click(
+      form.getByRole("checkbox", { name: /I understand|Entiendo/ }),
+    );
     await expect(
       form.getByRole("button", {
         name: /Create secret folder|Crear carpeta secreta/,
@@ -1617,7 +1647,31 @@ export const SecretRetry: Story = {
   },
 };
 export const SecretFolders: Story = { args: { secret: "browse", pane: "nav" } };
-export const SecretCreateError: Story = { args: { secret: "createError" } };
+export const SecretCreateError: Story = {
+  args: { secret: "createError", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const form = await openSecretForm(canvasElement);
+    await userEvent.type(
+      form.getByLabelText(/Folder name|Nombre de carpeta/),
+      "Birdwatching",
+    );
+    for (const field of canvasElement.querySelectorAll(
+      'input[type="password"]',
+    ))
+      await userEvent.type(field, "sample words only");
+    await userEvent.click(
+      form.getByRole("checkbox", { name: /I understand|Entiendo/ }),
+    );
+    const submit = form.getByRole("button", {
+      name: /Create secret folder|Crear carpeta secreta/,
+    });
+    await userEvent.click(submit);
+    await expect(
+      await form.findByRole("alert", undefined, { timeout: 2500 }),
+    ).toBeVisible();
+    await expect(submit).toBeEnabled();
+  },
+};
 export const SecretUnlocking: Story = { args: { secret: "unlocking" } };
 export const SecretWrongPassword: Story = { args: { secret: "wrong" } };
 export const SecretAutoLock: Story = { args: { secret: "relocked" } };
@@ -1718,13 +1772,9 @@ export const SecretCreateAndWrite: Story = {
   args: { secret: "browse", pane: "nav" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(c.getByRole("button", { name: /^(New|Nuevo)$/ }));
-    await userEvent.click(
-      c.getByRole("button", { name: /^(Secret folder|Carpeta secreta)$/ }),
-    );
-    const form = within(c.getByRole("dialog"));
+    const form = await openSecretForm(canvasElement);
     await userEvent.type(
-      form.getByLabelText(/Folder name|Nombre de la carpeta/),
+      form.getByLabelText(/Folder name|Nombre de carpeta/),
       "Birdwatching",
     );
     for (const field of c
@@ -1735,7 +1785,9 @@ export const SecretCreateAndWrite: Story = {
       name: /Create secret folder|Crear carpeta secreta/,
     });
     await expect(submit).toBeDisabled();
-    await userEvent.click(form.getByRole("checkbox"));
+    await userEvent.click(
+      form.getByRole("checkbox", { name: /I understand|Entiendo/ }),
+    );
     await userEvent.click(submit);
     await expect(submit).toBeDisabled();
     await waitFor(() => expect(c.queryByRole("dialog")).toBeNull(), {
@@ -1779,14 +1831,80 @@ export const SecretRestore: Story = {
     await expect(c.getByDisplayValue("River walk")).toBeVisible();
   },
 };
+async function checkNewMenu(root: HTMLElement) {
+  const c = within(root);
+  await userEvent.click(c.getByRole("button", { name: /^(New|Nuevo)$/ }));
+  const popup = c.getByRole("button", { name: /^(New|Nuevo)$/ })
+    .nextElementSibling as HTMLElement;
+  const menu = within(popup);
+  await expect(menu.getAllByRole("button")).toHaveLength(3);
+  for (const name of [
+    /^(New note|Nueva nota)$/,
+    /^(New drawing|Nuevo dibujo)$/,
+    /^(New folder|Nueva carpeta)$/,
+  ])
+    await expect(menu.getByRole("button", { name })).toBeVisible();
+  return menu;
+}
 export const SecretNewMenu: Story = {
   args: { secret: "browse", pane: "nav" },
   play: async ({ canvasElement }) => {
+    await checkNewMenu(canvasElement);
+  },
+};
+export const SecretLockedNewMenu: Story = {
+  args: { secret: "locked", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    await checkNewMenu(canvasElement);
+  },
+};
+export const SecretUnlockedNewMenu: Story = {
+  args: { secret: "reading", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    await checkNewMenu(canvasElement);
+  },
+};
+export const SecretNewDrawingLocked: Story = {
+  args: { secret: "locked", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const menu = await checkNewMenu(canvasElement);
+    await userEvent.click(
+      menu.getByRole("button", { name: /New drawing|Nuevo dibujo/ }),
+    );
     const c = within(canvasElement);
-    await userEvent.click(c.getByRole("button", { name: /^(New|Nuevo)$/ }));
+    await userEvent.type(
+      await c.findByLabelText(/Folder password|Contraseña de la carpeta/),
+      "example{enter}",
+    );
+    await waitFor(
+      () => expect(canvasElement.querySelector(".board canvas")).toBeTruthy(),
+      { timeout: 5000 },
+    );
+  },
+};
+export const SecretToggleOff: Story = {
+  args: { secret: "locked", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const form = await openSecretForm(canvasElement);
+    await userEvent.type(
+      form.getByLabelText(/Folder name|Nombre de carpeta/),
+      "Camp",
+    );
+    await userEvent.type(
+      form.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "discard me",
+    );
+    const toggle = form.getByRole("checkbox", {
+      name: /Secret folder|Carpeta secreta/,
+    });
+    await userEvent.click(toggle);
     await expect(
-      c.getByRole("button", { name: /^(Secret folder|Carpeta secreta)$/ }),
-    ).toBeVisible();
+      form.getByRole("button", { name: /Create folder|Crear carpeta/ }),
+    ).toBeEnabled();
+    await userEvent.click(toggle);
+    await expect(
+      form.getByLabelText(/Folder password|Contraseña de la carpeta/),
+    ).toHaveValue("");
   },
 };
 export const SecretLockSearch: Story = {
@@ -1965,5 +2083,44 @@ export const SecretFolderMenu: Story = {
       await c.findByRole("menuitem", { name: /^Delete$|^Eliminar$/ }),
     );
     await expect(c.getByRole("dialog")).toHaveTextContent(/Garden plans/);
+  },
+};
+export const SecretNewNoteUnlocked: Story = {
+  args: { secret: "preview", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const menu = await checkNewMenu(canvasElement);
+    await userEvent.click(
+      menu.getByRole("button", { name: /New note|Nueva nota/ }),
+    );
+    const c = within(canvasElement);
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(
+      c.getByLabelText(/Markdown source|Código Markdown/),
+    ).toHaveValue("");
+  },
+};
+export const SecretKeepListPosition: Story = {
+  args: { secret: "longList", pane: "list" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /^Unlock folder$|^Desbloquear carpeta$/ }),
+    );
+    await userEvent.type(
+      c.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "example{enter}",
+    );
+    const winter = await c.findByText("Winter walk", undefined, {
+      timeout: 2500,
+    });
+    winter.scrollIntoView();
+    const list = winter.closest("button")!.parentElement!;
+    const position = list.scrollTop;
+    await expect(position).toBeGreaterThan(0);
+    await userEvent.click(winter);
+    await expect(
+      c.getByText("Winter walk").closest("button")!.parentElement,
+    ).toBe(list);
+    if (list.clientHeight) await expect(list.scrollTop).toBe(position);
   },
 };

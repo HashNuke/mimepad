@@ -596,7 +596,7 @@ export function Workspace({
         <Library
           panel={panel}
           tree={
-            nested
+            nested || panel
               ? {
                   roots: childNodes(groups, colors, null),
                   branches: Object.fromEntries(
@@ -831,7 +831,7 @@ export function Workspace({
             open(docs[0]);
           }}
           startPane={
-            panel?.locked
+            panel?.locked && pane !== "nav"
               ? "list"
               : (pane ?? (query || !item ? "list" : "page"))
           }

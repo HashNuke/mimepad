@@ -31,8 +31,6 @@ const en = {
   "secret.clear": "Clear search",
   "secret.new": "Secret folder",
   "secret.create": "Create secret folder",
-  "secret.creating": "Creating…",
-  "secret.name": "Folder name",
   "secret.password": "Folder password",
   "secret.confirm": "Confirm password",
   "secret.hint":
@@ -441,8 +439,6 @@ const es: Record<Message, string> = {
   "secret.clear": "Borrar búsqueda",
   "secret.new": "Carpeta secreta",
   "secret.create": "Crear carpeta secreta",
-  "secret.creating": "Creando…",
-  "secret.name": "Nombre de la carpeta",
   "secret.password": "Contraseña de la carpeta",
   "secret.confirm": "Confirmar contraseña",
   "secret.hint":

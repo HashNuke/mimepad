@@ -1,6 +1,7 @@
 import {
   FolderDialog,
   type FolderBrowser,
+  type CreateSecret,
   type FolderRequest,
   type SubmitFolder,
 } from "./FolderDialog";
@@ -59,15 +60,11 @@ const collections = {
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
 export type LibraryPanel = {
-  hasRows?: boolean;
+  secretNames: string[];
   active: boolean;
   onLeave: (next: () => void) => void;
-  create?: {
-    label: string;
-    icon: ReactNode;
-    onClick: () => void;
-    pane?: "list" | "page";
-  };
+  createSecret: CreateSecret;
+  createDocument: (kind: "note" | "drawing", show: () => void) => void;
   rows: (open: () => void) => ReactNode;
   render: (nav: {
     showFolders: ReactNode;
@@ -448,7 +445,7 @@ export function Library({
         <div className={styles.pop}>
           <button
             className={"primary " + styles.create}
-            disabled={!actions || (panel?.active && !panel.create)}
+            disabled={!actions}
             aria-expanded={menu === "new"}
             onClick={() => toggle("new")}
           >
@@ -458,29 +455,25 @@ export function Library({
           </button>
           {actions && menu === "new" && (
             <div className={styles.popup}>
-              {!panel?.active &&
-                (Object.keys(formats) as Array<keyof typeof formats>).map(
-                  (k) => {
-                    const Glyph = glyphs[k];
-                    return (
-                      <button key={k} onClick={() => open(k)}>
-                        <Glyph />
-                        {t(`library.new.${k}`)}
-                      </button>
-                    );
-                  },
-                )}
-              {panel?.create && (
-                <button
-                  onClick={() => {
-                    setMenu(undefined);
-                    if (panel.create?.pane) setPane(panel.create.pane);
-                    panel.create?.onClick();
-                  }}
-                >
-                  {panel.create.icon}
-                  {panel.create.label}
-                </button>
+              {(Object.keys(formats) as Array<keyof typeof formats>).map(
+                (k) => {
+                  const Glyph = glyphs[k];
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => {
+                        setMenu(undefined);
+                        if (k === "folder") leavePanel(() => open(k));
+                        else if (panel?.active)
+                          panel.createDocument(k, () => setPane("page"));
+                        else open(k);
+                      }}
+                    >
+                      <Glyph />
+                      {t(`library.new.${k}`)}
+                    </button>
+                  );
+                },
               )}
             </div>
           )}
@@ -539,7 +532,9 @@ export function Library({
             )}
           </div>
           <div className={styles.folderList}>
-            {tree && !tree.roots.length && panel?.hasRows ? null : tree ? (
+            {tree &&
+            !tree.roots.length &&
+            panel?.secretNames.length ? null : tree ? (
               <FolderTree
                 key={tree.generation}
                 {...tree}
@@ -1043,6 +1038,19 @@ export function Library({
         <FolderDialog
           tree={tree}
           request={folderDialog}
+          secretNames={panel?.secretNames}
+          createSecret={
+            panel
+              ? async (name, password, signal) => {
+                  await panel.createSecret(name, password, signal);
+                  if (!signal.aborted) {
+                    showTrash(false);
+                    expand(false);
+                    setPane("list");
+                  }
+                }
+              : undefined
+          }
           onClose={() => setFolderDialog(undefined)}
           submit={async (change, signal) => {
             const failure = await tree.submit(change, signal);

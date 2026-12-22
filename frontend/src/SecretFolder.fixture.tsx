@@ -1,10 +1,7 @@
 import { Drawing } from "./drawings";
 import { trailMap } from "./scene.fixture";
 import { useEffect, useRef, useState } from "react";
-import { FolderLock, FilePlus2 } from "lucide-react";
-import { useText } from "./i18n";
 import {
-  CreateSecretFolder,
   SecretLeaveDialog,
   RemoveSecretFolder,
   SecretAccess,
@@ -81,7 +78,6 @@ export type SecretScene =
   | "browse"
   | "create"
   | "createError"
-  | "creating"
   | "verify"
   | "verifyError"
   | "remove"
@@ -131,7 +127,9 @@ export function useSecretDemo(
 ):
   | (LibraryPanel & { locked: boolean; save: SaveState; dismiss: () => void })
   | undefined {
-  const t = useText();
+  const requested = useRef<{ kind: "note" | "drawing"; show: () => void }>(
+    undefined,
+  );
   const [scene, set] = useState<SecretScene>(
     initial === "longList" ||
       initial === "prompt" ||
@@ -224,7 +222,7 @@ export function useSecretDemo(
     clearTimeout(timer.current);
     timer.current = window.setTimeout(callback, 550);
   };
-  const create = ["create", "createError", "creating"].includes(scene);
+  const create = ["create", "createError"].includes(scene);
   const remove = ["verify", "verifyError", "remove"].includes(scene);
   const active = scene !== "browse" && !create;
   const locked = locks.includes(scene as LockState) || remove;
@@ -307,19 +305,32 @@ export function useSecretDemo(
       reset("locked");
     },
     onLeave: leave,
-    create: open
-      ? {
-          label: t("secret.newNote"),
-          icon: <FilePlus2 />,
-          onClick: () => proceed(() => add()),
-          pane: "page",
+    secretNames: folders.map((id) => labels.current.get(id)!),
+    createDocument: (kind, show) =>
+      proceed(() => {
+        if (open) {
+          add(kind);
+          show();
+        } else {
+          requested.current = { kind, show };
+          select(0);
+          ask(true);
         }
-      : {
-          label: t("secret.new"),
-          icon: <FolderLock />,
-          onClick: () => reset("create"),
-          pane: "list",
-        },
+      }),
+    createSecret: async (value, _password, signal) => {
+      await new Promise((resolve) => setTimeout(resolve, 550));
+      signal.throwIfAborted();
+      if (initial === "createError") throw Error();
+      const key = Math.max(0, ...folders) + 1;
+      setFolders([...folders, key]);
+      setDraft(undefined);
+      selectFolder(key);
+      labels.current.set(key, value);
+      rename(value);
+      update([]);
+      move([]);
+      reset("empty");
+    },
     rows: (show) => (
       <SecretRows
         folders={folders.map((key) => ({
@@ -380,31 +391,6 @@ export function useSecretDemo(
           later(deferred.current);
         }}
       />
-    ) : create ? (
-      <CreateSecretFolder
-        state={
-          scene === "creating"
-            ? "pending"
-            : scene === "createError"
-              ? "error"
-              : "ready"
-        }
-        onClose={cancel}
-        onCreate={(value) => {
-          set("creating");
-          later(() => {
-            const key = Math.max(0, ...folders) + 1;
-            setFolders([...folders, key]);
-            setDraft(undefined);
-            selectFolder(key);
-            labels.current.set(key, value);
-            rename(value);
-            update([]);
-            move([]);
-            set("empty");
-          });
-        }}
-      />
     ) : remove ? (
       <RemoveSecretFolder
         key={String(scene === "remove")}
@@ -444,6 +430,7 @@ export function useSecretDemo(
               : undefined
           }
           onCancel={() => {
+            requested.current = undefined;
             ask(false);
             reset(held.current.has(id) ? "draft" : "locked");
           }}
@@ -455,6 +442,13 @@ export function useSecretDemo(
             const retryDraft = recover || (!retained && scene === "draft");
             set("unlocking");
             later(() => {
+              if (requested.current) {
+                const { kind, show } = requested.current;
+                requested.current = undefined;
+                add(kind);
+                show();
+                return;
+              }
               set(retryDraft ? "failed" : "reading");
               if (retryDraft) status("failed");
               if (recover) {
@@ -470,7 +464,7 @@ export function useSecretDemo(
         />
       ) : (
         <SecretFolder
-          key={scene === "compare" ? "compare" : selected}
+          key={scene === "compare" ? "compare" : "folder"}
           {...nav}
           name={name}
           onDrawing={() => proceed(() => add("drawing"))}

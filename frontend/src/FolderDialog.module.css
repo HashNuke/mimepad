@@ -48,3 +48,10 @@
 :global(.mp) button.danger:hover {
   background: #8c2635;
 }
+:global(.mp) form.protected {
+  gap: 12px;
+  margin-top: 12px;
+}
+:global(.mp) form.protected :global(.modal-footer) {
+  margin-top: 2px;
+}

@@ -1,10 +1,7 @@
 import { useLayoutEffect, useMemo, useReducer, useRef } from "react";
-import { FilePlus2, FolderLock } from "lucide-react";
-import { useText } from "./i18n";
 import { Drawing, liveScene } from "./drawings";
 import { SecretFolder, SecretRows } from "./SecretFolder";
 import {
-  CreateSecretFolder,
   SecretAccess,
   RemoveSecretFolder,
   SecretLeaveDialog,
@@ -27,7 +24,6 @@ type Options = {
 };
 export function useSecretFolders(options: Options) {
   const { enabled, ws, base, user, theme, initial } = options;
-  const t = useText();
   const [, notify] = useReducer((x) => x + 1, 0);
   const ref = useRef(options);
   ref.current = options;
@@ -58,21 +54,11 @@ export function useSecretFolders(options: Options) {
     ? undefined
     : {
         active: !!s.folder,
-        hasRows: s.folders.length > 0,
+        secretNames: s.folders.map((f) => f.name),
         onLeave: (next) => void s.leave(next),
-        create: s.unlocked
-          ? {
-              label: t("secret.newNote"),
-              icon: <FilePlus2 />,
-              pane: "page",
-              onClick: () => void s.add("note"),
-            }
-          : {
-              label: t("secret.new"),
-              icon: <FolderLock />,
-              pane: "list",
-              onClick: () => s.create(),
-            },
+        createSecret: (name, password, signal) =>
+          s.createFolder(name, password, signal),
+        createDocument: (kind, show) => s.createDocument(kind, show),
         rows: (show) => (
           <SecretRows
             folders={s.folders.map((f) => ({
@@ -102,12 +88,6 @@ export function useSecretFolders(options: Options) {
             onClose={() => s.leaving?.("cancel")}
             onRetry={() => s.leaving?.("retry")}
             onDiscard={() => s.leaving?.("discard")}
-          />
-        ) : s.dialog === "create" ? (
-          <CreateSecretFolder
-            state={s.submit}
-            onClose={() => s.close()}
-            onCreate={(name, password) => void s.submitForm(password, name)}
           />
         ) : s.dialog === "remove" ? (
           <RemoveSecretFolder
