@@ -221,13 +221,48 @@ pub(super) fn rotate(tx: &Session, grant: i64, tokens: [(String, &str, i64); 2])
 use serde_json::{Value, json};
 pub(super) fn workspaces(db: &Session, user: i64) -> anyhow::Result<Vec<Value>> {
     let rows=db.all::<(i64,String,String,String)>("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,m.role,
-      (SELECT json_group_array(json_object('id',identity,'name',name) ORDER BY name,identity) FROM folders WHERE workspace_id=w.id)
+      (WITH RECURSIVE tree(identity,path,depth) AS (
+         SELECT identity,segment,0 FROM grant_labels WHERE workspace_id=w.id AND parent IS NULL
+         UNION ALL SELECT f.identity,t.path||' › '||f.segment,t.depth+1 FROM tree t JOIN grant_labels f
+            ON f.workspace_id=w.id AND f.parent=t.identity)
+       SELECT json_group_array(json_object('id',identity,'name',path,'depth',depth) ORDER BY path,identity) FROM tree)
       FROM memberships m JOIN workspaces w ON w.id=m.workspace_id
       WHERE m.user_id=? ORDER BY w.personal_owner IS NULL,w.name,w.id",bind![user])?;
     let mut result = vec![];
     for (id, name, role, folders) in rows {
         let folders: Value = serde_json::from_str(&folders)?;
-        result.push(json!({"id":id,"name":name,"role":role,"folders":folders}));
+        let nested = folders
+            .as_array()
+            .is_some_and(|rows| rows.iter().any(|f| f["depth"].as_u64().unwrap_or(0) > 0));
+        result.push(json!({"id":id,"name":name,"role":role,"folders":folders,"nested":nested}));
     }
     Ok(result)
+}
+
+#[tokio::test]
+async fn consent_reports_nested_labels_with_distinct_ids() -> anyhow::Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let (repo, _) =
+        crate::notes::Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?)
+            .await?;
+    let db = repo.connect()?;
+    db.batch("INSERT INTO folders(workspace_id,name) VALUES(1,'A'),(1,'B');
+        INSERT INTO folders(workspace_id,name,label,parent) SELECT workspace_id,'key-'||name,'Sync',identity FROM folders WHERE workspace_id=1")?;
+    let spaces = workspaces(&db, 1)?;
+    assert_eq!(spaces[0]["nested"], true);
+    let list = spaces[0]["folders"].as_array().unwrap();
+    assert_eq!(list[1]["name"], "A › Sync");
+    assert_eq!(list[3]["name"], "B › Sync");
+    assert_ne!(list[1]["id"], list[3]["id"]);
+    db.batch("INSERT INTO folders(workspace_id,name) VALUES(1,'A › Sync')")?;
+    let rows = workspaces(&db, 1)?;
+    let names = rows[0]["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect::<std::collections::HashSet<_>>();
+    assert_eq!(names.len(), 5);
+    Ok(())
 }

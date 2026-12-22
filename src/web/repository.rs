@@ -135,8 +135,12 @@ impl Repository {
                 'personal',json(CASE WHEN w.personal_owner IS NULL THEN 'false' ELSE 'true' END),
                 'name',CASE WHEN m.user_id IS NULL THEN '' WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,
                 'folders',json(CASE WHEN m.user_id IS NULL THEN '[]' WHEN coalesce(s.all_folders,1) THEN '"all"'
-                  ELSE (SELECT json_group_array(f.name ORDER BY f.name) FROM grant_folders sf
-                        JOIN folders f USING(workspace_id,identity) WHERE sf.grant_id=g.id AND sf.workspace_id=w.id) END),
+                  ELSE (WITH RECURSIVE paths(id,parent,path) AS (
+                          SELECT f.identity,f.parent,f.segment FROM grant_folders sf
+                            JOIN grant_labels f USING(workspace_id,identity) WHERE sf.grant_id=g.id AND sf.workspace_id=w.id
+                          UNION ALL SELECT p.id,f.parent,f.segment||' › '||p.path FROM paths p
+                            JOIN grant_labels f ON f.workspace_id=w.id AND f.identity=p.parent)
+                        SELECT json_group_array(path ORDER BY path) FROM paths WHERE parent IS NULL) END),
                 'unavailable',json(CASE WHEN m.user_id IS NULL THEN 'true' ELSE 'false' END)
               ) ORDER BY w.personal_owner IS NULL,w.name,w.id)
               FROM workspaces w LEFT JOIN grant_workspaces s ON s.workspace_id=w.id AND s.grant_id=g.id
@@ -174,11 +178,12 @@ async fn connected_clients_load_in_one_query() -> Result<()> {
         Repository::open(dir.path(), &url::Url::parse("https://example.com/mcp")?).await?;
     let db = repo.connect()?;
     db.batch("INSERT INTO folders(workspace_id,name) VALUES(1,'shared');
+       INSERT INTO folders(workspace_id,name,parent,label) SELECT workspace_id,'opaque',identity,'Sync' FROM folders WHERE name='shared';
        INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode,exchanged)
        VALUES(1,'client','resource','redirect','s256','hash',999,'selected',1),
           (1,'other','resource','redirect','s256','hash2',999,'all',1);
        INSERT INTO grant_workspaces VALUES(1,1,0);
-       INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='shared';
+       INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='opaque';
        INSERT INTO oauth_tokens VALUES('test1',1,'access',unixepoch()+3600,0),('test2',2,'access',unixepoch()+3600,0);")?;
     let (result, count) = crate::storage::count_queries(|| repo.connections(1, "resource", None));
     let grants = result?;
@@ -186,7 +191,7 @@ async fn connected_clients_load_in_one_query() -> Result<()> {
     assert_eq!(grants[0]["spaces"][0]["folders"], "all");
     assert_eq!(
         grants[1]["spaces"][0]["folders"],
-        serde_json::json!(["shared"])
+        serde_json::json!(["shared › Sync"])
     );
     assert_eq!(count, 1);
     Ok(())
