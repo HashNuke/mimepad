@@ -64,7 +64,7 @@ impl Store<'_> {
             CREATE TEMP TABLE removed_docs(drawing INTEGER,doc INTEGER,entry INTEGER,folder TEXT,PRIMARY KEY(drawing,doc)) WITHOUT ROWID;")?;
         ensure!(self.tx.execute("WITH RECURSIVE tree AS (
            SELECT * FROM folders WHERE workspace_id=?1 AND name=?2
-           UNION ALL SELECT f.* FROM tree t JOIN folders f ON f.workspace_id=?1 AND f.parent=t.identity)
+           UNION ALL SELECT f.* FROM tree t CROSS JOIN folders f ON f.workspace_id=?1 AND f.parent=t.identity)
            INSERT INTO branch SELECT name,identity,coalesce(label,name),parent,color FROM tree",bind![self.workspace,folder])?>0,"unknown folder");
         self.tx.execute("INSERT INTO removed_docs
            SELECT drawing,id,coalesce((SELECT seq FROM sqlite_sequence WHERE name='trash'),0)+row_number() OVER (),folder

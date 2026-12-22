@@ -84,56 +84,6 @@ pub(super) struct Store<'a> {
 }
 
 impl Store<'_> {
-    pub fn documents(&self, page: &super::Page) -> Result<Vec<Value>> {
-        if page.collection == "Trash" {
-            return Ok(Vec::new());
-        }
-        let mut results = Summaries::new(page);
-        let (limit, offset) = results.bounds();
-        let folder = page
-            .folder
-            .as_deref()
-            .filter(|_| results.term.is_empty() || page.scoped);
-        self.tx.each("WITH RECURSIVE subtree(name,identity) AS (
-            SELECT name,identity FROM visible_folders WHERE workspace_id=?1 AND name=?4
-            UNION ALL SELECT f.name,f.identity FROM subtree s JOIN visible_folders f
-            ON f.workspace_id=?1 AND f.parent=s.identity),
-          docs AS (
-            SELECT 'note' kind,id,folder,title,content body,updated_at,
-              EXISTS(SELECT 1 FROM favorites WHERE note_id=notes.id AND user_id=?2) starred,auto_title
-              FROM notes WHERE workspace_id=?1 AND trash_id IS NULL
-            UNION ALL
-            SELECT 'drawing',id,folder,title,'',updated_at,
-              EXISTS(SELECT 1 FROM favorites WHERE drawing_id=drawings.id AND user_id=?2),0
-              FROM drawings WHERE workspace_id=?1 AND trash_id IS NULL),
-          hits AS MATERIALIZED (
-            SELECT kind,id,folder,title,CASE WHEN ?3 AND instr(body,char(0))=0 THEN substr(body,1,200) ELSE body END snippet,
-                updated_at,starred,auto_title FROM docs
-            WHERE EXISTS(SELECT 1 FROM visible_folders f WHERE f.workspace_id=?1 AND f.name=docs.folder)
-            AND (CASE WHEN ?4 IS NOT NULL THEN folder IN (SELECT name FROM subtree)
-                WHEN NOT ?3 THEN 1
-                WHEN ?5='Favorites' THEN starred
-                WHEN ?5='Notes' THEN kind='note'
-                WHEN ?5='Drawings' THEN kind='drawing'
-                ELSE 1 END)
-            ORDER BY CASE WHEN NOT ?6 THEN updated_at END DESC,id DESC,kind LIMIT ?7 OFFSET ?8),
-          trail(folder,parent,label,depth) AS (
-            SELECT name,parent,coalesce(label,name),0 FROM visible_folders WHERE workspace_id=?1 AND name IN (SELECT folder FROM hits)
-            UNION ALL SELECT t.folder,f.parent,coalesce(f.label,f.name),t.depth+1 FROM trail t JOIN visible_folders f
-            ON f.workspace_id=?1 AND f.identity=t.parent),
-          paths AS (SELECT folder,json_group_array(label ORDER BY depth DESC) path FROM trail GROUP BY folder)
-          SELECT kind,id,folder,title,snippet,updated_at,starred,auto_title,path FROM hits JOIN paths USING(folder)
-          ORDER BY CASE WHEN NOT ?6 THEN updated_at END DESC,id DESC,kind",
-            bind![self.workspace,self.actor,results.term.is_empty(),folder,page.collection,page.title,limit,offset],
-            |(kind,id,folder,title,body,updated,starred,auto_title,path):(String,i64,String,String,String,i64,bool,bool,String)|{
-                results.push(&title,&body,false,|snippet|json!({
-                    "kind":kind,"id":id,"folder":folder,"title":title,"snippet":snippet,
-                    "updated":updated,"starred":starred,"autoTitle":auto_title,
-                    "path":serde_json::from_str::<Value>(&path).unwrap_or_default()
-                }));
-            })?;
-        Ok(results.finish())
-    }
     pub fn insert_folder(&self, name: &str) -> Result<bool> {
         Ok(self.tx.exists("INSERT INTO folders(workspace_id,name) VALUES(?,?) ON CONFLICT(workspace_id,name) DO NOTHING RETURNING 1",bind![self.workspace,name])?)
     }

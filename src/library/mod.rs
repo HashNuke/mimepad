@@ -1,6 +1,7 @@
 pub mod drawings;
 pub mod policy;
 use policy::Permission;
+mod pages;
 mod repository;
 mod targets;
 use targets::Targets;
@@ -105,6 +106,8 @@ impl std::error::Error for Conflict {}
 #[serde(default, deny_unknown_fields)]
 pub struct Page {
     children: Option<String>,
+    cursor: Option<String>,
+    navigation: Option<bool>,
     scoped: bool,
     offset: u32,
     focus: Option<i64>,
@@ -138,6 +141,7 @@ impl Library {
         let mut documents = store.documents(&page)?;
         let more = documents.len() > 50;
         documents.truncate(50);
+        let cursor = more.then(|| store.cursor(&page, &documents[49]));
         let browsing = page.collection == "Trash";
         let count = if self.0.access.is_none() && role >= Permission::Edit {
             store.trash_count()?
@@ -168,7 +172,12 @@ impl Library {
             Permission::Edit => "editor",
             Permission::Admin => "admin",
         };
-        let result = json!({"folders":store.children(None)?,"documents":documents,"trash":trash,"trashCount":count,"trashMore":trash_more,"more":more,"role":role,"address":address});
+        let folders = if page.navigation == Some(false) {
+            vec![]
+        } else {
+            store.children(None)?
+        };
+        let result = json!({"folders":folders,"cursor":cursor,"documents":documents,"trash":trash,"trashCount":count,"trashMore":trash_more,"more":more,"role":role,"address":address});
         tx.commit()?;
         Ok(result)
     }

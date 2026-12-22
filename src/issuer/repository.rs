@@ -223,7 +223,7 @@ pub(super) fn workspaces(db: &Session, user: i64) -> anyhow::Result<Vec<Value>> 
     let rows=db.all::<(i64,String,String,String)>("SELECT w.id,CASE WHEN w.personal_owner IS NULL THEN w.name || ' (' || w.slug || ')' ELSE w.name END,m.role,
       (WITH RECURSIVE tree(identity,path,depth) AS (
          SELECT identity,segment,0 FROM grant_labels WHERE workspace_id=w.id AND parent IS NULL
-         UNION ALL SELECT f.identity,t.path||' › '||f.segment,t.depth+1 FROM tree t JOIN grant_labels f
+         UNION ALL SELECT f.identity,t.path||' › '||f.segment,t.depth+1 FROM tree t CROSS JOIN grant_labels f
             ON f.workspace_id=w.id AND f.parent=t.identity)
        SELECT json_group_array(json_object('id',identity,'name',path,'depth',depth) ORDER BY path,identity) FROM tree)
       FROM memberships m JOIN workspaces w ON w.id=m.workspace_id

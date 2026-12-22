@@ -1238,3 +1238,80 @@ async fn nested_index_tracks_literal_edits_without_reindexing_moves() -> Result<
     assert_eq!(hits("wor")?, [-1, 1]);
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_cursor_survives_front_insert_and_rejects_other_filters() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create_folder("A")?;
+    let b = command(&lib, json!({"op":"subfolder","name":"B","parent":"A"}))?;
+    let name = b["folder"].as_str().unwrap();
+    let db = repo.connect()?;
+    db.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<60)
+        INSERT INTO notes(workspace_id,title,folder,content,updated_at) SELECT 1,'same',?,'example',10 FROM n",bind![name])?;
+    let page = |args| lib.page(serde_json::from_value(args)?);
+    for title in [false, true] {
+        let home = page(json!({}))?;
+        assert_eq!(
+            page(json!({"collection":"All documents","cursor":home["cursor"]}))?["documents"][0]["id"],
+            home["documents"][49]["id"].as_i64().unwrap() - 1
+        );
+        let first = page(json!({"folder":"A","title":title,"scoped":true,"query":"example"}))?;
+        let cursor = &first["cursor"];
+        assert!(cursor.is_string());
+        assert_eq!(
+            first["documents"][0]["pathIds"].as_array().unwrap().len(),
+            2
+        );
+        let expected = first["documents"][49]["id"].as_i64().unwrap() - 1;
+        if title {
+            command(&lib, json!({"op":"trash","kind":"note","id":expected+1}))?;
+        }
+        lib.0.create(name, Some("same"), "example")?;
+        let next = page(
+            json!({"folder":"A","title":title,"scoped":true,"query":"example","cursor":cursor,"navigation":false}),
+        )?;
+        assert_eq!(next["documents"][0]["id"], expected);
+        assert_eq!(next["folders"], json!([]));
+        assert!(page(json!({"folder":"A","title":title,"query":"other","cursor":cursor})).is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn nested_page_profile() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create_folder("A")?;
+    let db = repo.connect()?;
+    let size = std::env::var("MIMEPAD_TEST_ROWS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(1000);
+    db.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?1/10)
+          INSERT INTO folders(workspace_id,name,parent,label) SELECT 1,'k'||i,(SELECT identity FROM folders WHERE name='A' AND workspace_id=1),'F'||i FROM n",bind![size])?;
+    db.execute("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<?1)
+          INSERT INTO notes(workspace_id,title,folder,content,updated_at)
+          SELECT 1,'sample '||i,'k'||(1+i%(?1/10)),CASE WHEN i=1 THEN 'unique needle' ELSE 'example' END,i FROM n",bind![size])?;
+    for (folder, query, count) in [
+        (None, "", 50),
+        (Some("A"), "", 50),
+        (Some("k1"), "", 10),
+        (None, "needle", 1),
+        (None, "example", 50),
+        (None, "absent", 0),
+    ] {
+        let start = std::time::Instant::now();
+        let (page, statements) = crate::storage::count_queries(|| {
+            lib.page(Page {
+                navigation: Some(false),
+                folder: folder.map(str::to_owned),
+                query: query.to_owned(),
+                ..Page::default()
+            })
+        });
+        assert_eq!(page?["documents"].as_array().unwrap().len(), count);
+        eprintln!("{folder:?} {query:?} {:?} {statements}", start.elapsed());
+    }
+    Ok(())
+}

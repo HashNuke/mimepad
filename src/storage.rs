@@ -209,6 +209,25 @@ impl Session {
         };
         f(params.into_iter().fold(query, |q, p| q.bind(p)))
     }
+    pub fn each_while<T: db::FromRow + Send + 'static>(
+        &self,
+        sql: &'static str,
+        params: impl IntoIterator<Item = db::Value<'static>>,
+        mut visit: impl FnMut(T) -> bool,
+    ) -> Result<()> {
+        use laravel::stream::TryStreamExt;
+        self.with_query(sql, params, |q| {
+            run(async {
+                let mut rows = q.cursor_as::<T>();
+                while let Some(row) = rows.try_next().await? {
+                    if !visit(row) {
+                        break;
+                    }
+                }
+                Ok(())
+            })
+        })
+    }
     pub fn each<T: db::FromRow>(
         &self,
         sql: &'static str,
