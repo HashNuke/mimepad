@@ -29,6 +29,7 @@ export type Summary = Pick<
   DocumentItem,
   "kind" | "id" | "title" | "folder" | "starred" | "autoTitle"
 > & {
+  path?: string[];
   snippet: string;
   url: string;
   updated: number;
@@ -41,6 +42,13 @@ export type DocumentRecord = Summary & {
   links?: Record<string, string>;
   cards?: DocumentItem[];
 };
+export type FolderRow = {
+  name: string;
+  label: string;
+  color: FolderColor;
+  identity: string;
+  hasChildren: boolean;
+};
 export type Snapshot = {
   documents: Summary[];
   trashCount: number;
@@ -48,10 +56,12 @@ export type Snapshot = {
   more: boolean;
   role: "viewer" | "editor" | "admin";
   address: string;
-  folders: { name: string; color: FolderColor; identity: string }[];
+  folders: FolderRow[];
   trash: (Pick<TrashEntry, "kind" | "daysRemaining" | "folder" | "color"> & {
     id: number;
     originalFolderId: string;
+    destination?: string[];
+    path?: string[];
     documents: (Pick<DocumentItem, "kind" | "id" | "title" | "snippet"> & {
       url: string;
     })[];
@@ -129,13 +139,24 @@ export function notebook(id: string) {
         signal,
       );
     },
+    children: async (parent: string, signal: AbortSignal) => {
+      const params = new URLSearchParams({ children: parent });
+      const data = await request<Pick<Snapshot, "folders">>(
+        root + "/library?" + params,
+        "GET",
+        undefined,
+        signal,
+      );
+      return data.folders;
+    },
     read: (kind: string, id: number) =>
       request<DocumentRecord>(root + "/" + kind + "s/" + id),
-    execute: (op: string, data: object) =>
-      request<{ id: number; revision: number; url: string }>(
+    execute: (op: string, data: object, signal?: AbortSignal) =>
+      request<{ id: number; revision: number; url: string; folder?: string }>(
         root + "/library",
         "POST",
         { op, ...data },
+        signal,
       ),
     upload: async (file: Blob) => {
       const form = new FormData();

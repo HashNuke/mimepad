@@ -85,3 +85,19 @@ test("only legacy and current workspace attachment URLs resolve locally", async 
   ])
     assert.equal(api.resolveImage(src, "https://pad.test"), "");
 });
+
+test("folder expansion requests exactly one parent and forwards cancellation", async (t) => {
+  const { notebook } = await import("../src/api.ts");
+  setSession("first");
+  t.after(() => setSession(null));
+  const controller = new AbortController();
+  t.mock.method(globalThis, "fetch", async (path, options) => {
+    assert.equal(path, "/api/w/8/library?children=R%26D+%25");
+    assert.equal(options.signal, controller.signal);
+    return Response.json({ folders: [] });
+  });
+  assert.deepEqual(
+    await notebook("8").children("R&D %", controller.signal),
+    [],
+  );
+});

@@ -8,6 +8,8 @@ import {
   useRef,
 } from "react";
 import { useIntl } from "react-intl";
+import { useFolderTree } from "./useFolderTree";
+import type { SubmitFolder } from "./FolderDialog";
 import { Library } from "./Library";
 import { Note, CompareVersions } from "./Note";
 import { type Theme } from "./Settings";
@@ -94,6 +96,7 @@ export function Workspace({
   }
   const [failed, fail] = useState(false);
   const [pending, setPending] = useState(false);
+  const [scoped, setScoped] = useState(false);
   const [query, search] = useState("");
   const [scope, setScope] = useState<Scope>(all);
   const [selected, select] = useState(
@@ -184,7 +187,12 @@ export function Workspace({
     }
     return draft;
   }
-  const params = { ...scope, query, title: String(sort) };
+  const params = {
+    ...scope,
+    query,
+    scoped: String(scoped),
+    title: String(sort),
+  };
   const filterKey = JSON.stringify(params);
   const previous = useRef(filterKey);
   const paging = useRef(false);
@@ -572,6 +580,102 @@ export function Workspace({
     }
     compare(undefined);
   }
+  const tree = useFolderTree(
+    api,
+    JSON.stringify([user.session, viewer, expired]),
+    data.folders,
+    data.documents,
+    record,
+  );
+  const submit: SubmitFolder = async (change, signal) => {
+    if (changing.current || suspended.current || readonly.current)
+      return "failed";
+    const current = loadTicket.current;
+    changing.current = true;
+    setPending(true);
+    try {
+      if (
+        !(await flush()) ||
+        signal.aborted ||
+        suspended.current ||
+        current !== loadTicket.current
+      )
+        return "failed";
+      const { destination: parent, name } = change;
+      const source = "folder" in change ? change.folder : null;
+      const previousParent = source ? tree.parentOf(source) : null;
+      const action = change.action;
+      const result = await (change.action === "moveDocument"
+        ? execute(
+            "move",
+            { ...identity(change.document), folder: parent },
+            signal,
+          )
+        : action === "create"
+          ? execute(
+              parent === null ? "folder" : "subfolder",
+              parent === null ? { name } : { name, parent },
+              signal,
+            )
+          : action === "rename"
+            ? execute("renameFolder", { folder: source, name }, signal)
+            : action === "move"
+              ? execute("moveFolder", { folder: source, parent }, signal)
+              : execute("trashFolder", { folder: source }, signal));
+      if (suspended.current) return;
+      const folder = result.folder ?? parent;
+      const before = source ? tree.path(source) : [];
+      const deleted = (id: string) =>
+        action === "delete" &&
+        before.length > 0 &&
+        before.every((segment, i) => tree.path(id)[i] === segment);
+      if (action !== "moveDocument") {
+        if (folder && action !== "delete") {
+          const path = parent ? tree.path(parent) : [];
+          tree.remember(folder, [
+            ...path,
+            action === "move" ? before.at(-1)! : name,
+          ]);
+        }
+        // Reconcile committed writes even if the user dismisses the dialog
+        // while the follow-up reads are in flight.
+        void tree.reload(
+          [previousParent, parent],
+          action === "delete" || (source && source !== folder) ? source : null,
+        );
+      }
+      if (current !== loadTicket.current) {
+        if (previous.current === filterKey) void refresh();
+        return;
+      }
+      const preserve =
+        action === "delete" && !("folder" in scope && deleted(scope.folder));
+      const next: Scope = preserve ? scope : folder ? { folder } : all;
+      if (action === "delete" && "folder" in next)
+        tree.remember(next.folder, tree.path(next.folder));
+      const unchanged =
+        JSON.stringify(next) === JSON.stringify(scope) && !query && !scoped;
+      setScoped(false);
+      setScope(next);
+      search("");
+      if (unchanged) void refresh();
+      if (action === "create" || (record && deleted(record.folder)))
+        void open();
+      else if (record && action !== "delete") void open(record, false);
+    } catch (error) {
+      if (signal.aborted) {
+        tree.invalidate();
+        if (!suspended.current) void refresh();
+        return;
+      }
+      return error instanceof RequestError && error.status === 409
+        ? "duplicate"
+        : "failed";
+    } finally {
+      changing.current = false;
+      setPending(false);
+    }
+  };
   const state = viewer ? "readonly" : (draft?.state ?? "saved");
   if (expired) return null;
   if (checking)
@@ -582,6 +686,8 @@ export function Workspace({
     );
   if (missing) return <MissingPage onHome={() => location.assign("/")} />;
   function destination(entry: TrashEntry) {
+    if (entry.destination?.length) return entry.destination.join(" › ");
+    if (entry.path && entry.path.length > 1) return entry.path.join(" › ");
     const folder = data.folders.find(
       (f) => f.identity === entry.originalFolderId,
     );
@@ -634,6 +740,7 @@ export function Workspace({
         />
       )}
       <Library
+        tree={{ ...tree, scoped, onScoped: setScoped, submit }}
         workspaceControl={workspaceControl}
         inbox={inbox}
         canPurge={space.role === "admin" && data.role === "admin"}
@@ -655,6 +762,7 @@ export function Workspace({
             ),
           initialOpen: !!initialDocument?.trashId,
           initialId: initialDocument?.trashId?.toString(),
+          path: (entry) => entry.path ?? [entry.folder],
           destination,
           render: (d) => (
             <Deleted
@@ -677,7 +785,10 @@ export function Workspace({
         query={query}
         selected={item}
         onSelect={open}
-        onScope={setScope}
+        onScope={(next) => {
+          setScoped(false);
+          setScope(next);
+        }}
         onSearch={search}
         startPane={selected && selected !== "/" ? "page" : "list"}
         status={
@@ -709,6 +820,7 @@ export function Workspace({
           void mutate("star", { ...identity(d), starred: !d.starred })
         }
         onCreate={(kind, title, folder) => {
+          setScoped(false);
           if (kind === "folder")
             void mutate("folder", { name: title }, () => {
               open();
@@ -747,7 +859,11 @@ export function Workspace({
                       setScope({ folder: name });
                   }),
                 changeColor: (folder, color) =>
-                  void mutate("color", { folder, color }),
+                  void mutate(
+                    "color",
+                    { folder, color },
+                    () => void tree.reload([tree.parentOf(folder)], null),
+                  ),
                 deleteFolder: (folder) =>
                   void mutate("trashFolder", { folder }, () => {
                     if (item?.folder === folder) open();
@@ -756,6 +872,8 @@ export function Workspace({
                   }),
                 restore: (g) =>
                   void mutate("restore", { id: Number(g.id) }, () => {
+                    tree.invalidate();
+                    setScoped(false);
                     setScope(all);
                     search("");
                     void open(g.documents[0]);

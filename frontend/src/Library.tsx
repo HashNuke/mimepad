@@ -90,6 +90,7 @@ export function Library({
   startPane = "page",
 }: LibraryProps & {
   tree?: FolderBrowser & {
+    generation?: number;
     submit: SubmitFolder;
     scoped: boolean;
     onScoped: (enabled: boolean) => void;
@@ -286,7 +287,8 @@ export function Library({
   };
   const invalidFolder = (s: string) => s.startsWith(".") || s.includes("/");
   const invalid =
-    !tree && invalidFolder((create === "folder" ? name : folder).trim());
+    (!tree || !tree.roots.length) &&
+    invalidFolder((create === "folder" ? name : folder).trim());
   const duplicate = create === "folder" && folders.includes(name.trim());
   const toggle = (m: typeof menu) => setMenu(menu === m ? undefined : m);
   const scopedSearch = tree?.scoped && "folder" in scope;
@@ -495,6 +497,7 @@ export function Library({
           <div className={styles.folderList}>
             {tree ? (
               <FolderTree
+                key={tree.generation}
                 {...tree}
                 selected={
                   !browsing && (!term || scopedSearch) && "folder" in scope
@@ -1029,7 +1032,7 @@ export function Library({
             {invalid && <span role="alert">{t("library.invalid")}</span>}
             {duplicate && <span role="alert">{t("library.duplicate")}</span>}
             {create !== "folder" &&
-              (tree ? (
+              (tree?.roots.length ? (
                 <div className={styles.chooseFolder}>
                   <div>{t("library.folder")}</div>
                   <div>
