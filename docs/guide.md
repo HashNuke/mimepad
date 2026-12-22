@@ -50,6 +50,20 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 - To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the workspace.
 - Deleting a folder removes the entire branch and moves its documents to Trash individually. Restore each document within 31 days. Its original folder and missing ancestors are recreated if necessary, with a suffix if the name is taken. Empty folders cannot be restored. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
 
+#### Secret folders
+
+In **Personal**, choose **New → Secret folder**. Give the folder a recognizable name and a unique passphrase of at least 15 characters. Save it in your password manager. **If you lose it, resetting your account password cannot recover the contents.**
+
+Find secret folders at the bottom of the folder list. You can browse titles while locked. Select a document or choose **Unlock folder** to enter the folder password. Create new Markdown notes and drawings here. The browser encrypts note bodies, drawing scenes and embedded drawing images before upload. Folder names and document titles remain readable, including in the database. Keep sensitive details out of names and titles.
+
+- One unlock covers the whole folder in this tab. Opening a document or interacting with its contents restarts the idle timer. Background saves and searches do not. Use **Lock now** to lock all its documents together. Leaving the folder or reloading also locks it.
+- Switching tabs immediately hides the content. The folder locks after 15 minutes idle or 15 minutes hidden, whichever comes first. To change either default, set positive whole minutes under `[secret_notes]` in the [configuration](../config.example.toml) and restart MimePad.
+- **Search this folder** checks titles and note text on this device. It can download every encrypted note, including unopened ones. Narrow the query if more than 100 documents match. Workspace search and connected MCP clients cannot see these documents.
+- Wait for **Saved** before closing the tab. After a failed save, unlock the folder in the same tab, reopen the document and retry. Closing the tab or reloading can lose unsynced changes.
+- Restore deleted documents from **Folder Trash** within 31 days. To permanently delete an entire folder, use its folder menu, verify your account password and type the folder name. This also removes the folder’s Trash.
+
+Use HTTPS or trusted loopback. A database copy exposes metadata such as sizes and revisions. Someone with that copy can try guesses against a weak password. Use a trusted device and server. An altered web client can capture your password. Copies you make outside the app, including clipboard contents, stay outside the folder’s protection.
+
 #### Workspaces and invitations
 
 Choose the workspace name below **New** to switch workspaces or create one. Everyone has a private **Personal** workspace. Signing in at the home page opens the last workspace you used, or Personal if you no longer have access. In 1.2.0, MCP clients use Personal. In 1.4.0, each connection can use the workspaces and folders you approve, subject to your current role.
