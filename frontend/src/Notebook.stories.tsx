@@ -1481,13 +1481,17 @@ export const SecretLocked: Story = {
   },
 };
 export const SecretPage: Story = {
-  args: { secret: "locked" },
+  args: { secret: "longList" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(
-      c.getByRole("button", { name: /Load more|Cargar más/ }),
-    );
-    await expect(c.getByText("Winter walk")).toBeVisible();
+    await expect(
+      c.queryByRole("button", { name: /Load more|Cargar más/ }),
+    ).toBeNull();
+    await expect(c.queryByText("Winter walk")).toBeNull();
+    c.getByText("Sketch 50").scrollIntoView();
+    await waitFor(() => expect(c.getByText("Winter walk")).toBeVisible(), {
+      timeout: 2500,
+    });
     await userEvent.click(c.getByText("Winter walk"));
     await expect(c.getByRole("dialog")).toBeVisible();
     await userEvent.click(
@@ -1906,5 +1910,29 @@ export const SecretSearchUnopened: Story = {
       { timeout: 2500 },
     );
     await expect(c.getByText("Winter walk")).toBeVisible();
+  },
+};
+export const SecretFolderMenu: Story = {
+  args: { secret: "locked", pane: "nav" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await expect(
+      c.queryByText(/Delete secret folder|Eliminar carpeta secreta/),
+    ).toBeNull();
+    const show = c.queryByRole("button", {
+      name: /Show folders|Mostrar carpetas/,
+    });
+    if (show) await userEvent.click(show);
+    await userEvent.click(
+      c.getByRole("button", {
+        name: /Actions for Locked folder 2|Acciones de Carpeta bloqueada 2/,
+      }),
+    );
+    await userEvent.click(
+      await c.findByRole("menuitem", { name: /^Delete$|^Eliminar$/ }),
+    );
+    await expect(c.getByRole("dialog")).toHaveTextContent(
+      /Locked folder 2|Carpeta bloqueada 2/,
+    );
   },
 };

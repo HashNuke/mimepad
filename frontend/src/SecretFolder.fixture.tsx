@@ -74,6 +74,7 @@ export type SecretScene =
   | "drawing"
   | "files"
   | "fileError"
+  | "longList"
   | "paging"
   | "pageError"
   | "prompt"
@@ -132,7 +133,10 @@ export function useSecretDemo(
   | undefined {
   const t = useText();
   const [scene, set] = useState<SecretScene>(
-    initial === "prompt" || initial === "paging" || initial === "pageError"
+    initial === "longList" ||
+      initial === "prompt" ||
+      initial === "paging" ||
+      initial === "pageError"
       ? "locked"
       : (initial ?? "browse"),
   );
@@ -149,8 +153,20 @@ export function useSecretDemo(
   const [name, rename] = useState("Field journal");
   const [id, selectFolder] = useState(1);
   const [folders, setFolders] = useState([1, 2]);
-  const [notes, update] = useState(
-    initial === "empty" ? [] : [...sample, ...extra],
+  const [notes, update] = useState<SecretDocument[]>(
+    initial === "empty"
+      ? []
+      : [
+          ...sample,
+          ...(initial === "longList"
+            ? Array.from({ length: 45 }, (_, i) => ({
+                id: i + 10,
+                title: "Sketch " + (i + 6),
+                body: "",
+              }))
+            : []),
+          ...extra,
+        ],
   );
   const [trash, move] = useState<SecretDocument[]>([
     { id: 5, title: "River walk", body: "The path by the lake is open again." },
@@ -305,6 +321,21 @@ export function useSecretDemo(
           name: open && key === id ? name : undefined,
         }))}
         active={active ? id : undefined}
+        onDelete={(key) =>
+          proceed(() => {
+            if (key !== id) {
+              rename(key === 1 ? "Field journal" : "Garden plans");
+              update(key === 1 ? [...sample, ...extra] : []);
+              move([]);
+              select(1);
+              more("more");
+            }
+            selectFolder(key);
+            ask(false);
+            reset("verify");
+            show();
+          })
+        }
         onOpen={(key) =>
           proceed(() => {
             if (key !== id || !active) {
@@ -388,7 +419,7 @@ export function useSecretDemo(
           key={id}
           showFolders={nav.showFolders}
           documents={(id === 1 && paging !== "end"
-            ? notes.slice(0, 5)
+            ? notes.slice(0, initial === "longList" ? 50 : 5)
             : notes
           ).map(({ id, title, kind }) => ({ id, title, kind }))}
           paging={id === 1 && notes.length > 5 ? paging : "end"}
@@ -410,7 +441,6 @@ export function useSecretDemo(
           }}
           name={label}
           state={remove ? "locked" : (scene as LockState)}
-          onRemove={() => set("verify")}
           onUnlock={() => {
             const retained = held.current.get(id);
             const recover = retained && (!selected || retained.id === selected);

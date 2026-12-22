@@ -5,7 +5,6 @@ const en = {
   "secret.titles":
     "Titles are visible while locked and stored unencrypted. Keep private details inside the document.",
   "secret.pick": "Choose a document to unlock this folder.",
-  "secret.protected": "Note text, drawings and embedded files are encrypted.",
   "secret.drawing": "Drawing title",
   "secret.files": "Opening encrypted drawing and files…",
   "secret.fileError":
@@ -415,8 +414,6 @@ const es: Record<Message, string> = {
   "secret.titles":
     "Los títulos se ven con la carpeta bloqueada y se guardan sin cifrar. Guarda los datos privados dentro del documento.",
   "secret.pick": "Elige un documento para desbloquear la carpeta.",
-  "secret.protected":
-    "El texto, los dibujos y los archivos incluidos están cifrados.",
   "secret.drawing": "Título del dibujo",
   "secret.files": "Abriendo el dibujo y sus archivos cifrados…",
   "secret.fileError":

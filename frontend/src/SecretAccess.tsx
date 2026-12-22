@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, useRef, useEffect, type ReactNode } from "react";
 import {
   FileText,
   PenTool,
@@ -123,7 +123,6 @@ export function SecretAccess({
   onMore,
   paging,
   onUnlock,
-  onRemove,
 }: {
   name: string;
   state: LockState;
@@ -135,7 +134,6 @@ export function SecretAccess({
   onMore: () => void;
   paging: "more" | "loading" | "error" | "end";
   onUnlock: (password: string) => void;
-  onRemove: () => void;
 }) {
   const t = useText(),
     busy = state === "unlocking";
@@ -191,26 +189,10 @@ export function SecretAccess({
               </span>
             </button>
           ))}
-          {paging === "loading" ? (
-            <Skeleton label={t("secret.loadingTitles")} rows={2} />
-          ) : (
-            paging !== "end" && (
-              <>
-                {paging === "error" && (
-                  <p role="alert">{t("secret.moreError")}</p>
-                )}
-                <button className={s.more} onClick={onMore}>
-                  {t(paging === "error" ? "shared.retry" : "library.more")}
-                </button>
-              </>
-            )
-          )}
+          <PageTail state={paging} next={onMore} />
         </div>
         <div className={s.footer}>
           <button onClick={() => onSelect()}>{t("secret.unlock")}</button>
-          <button className={s.secondary} onClick={onRemove}>
-            {t("secret.remove")}
-          </button>
         </div>
       </section>
       <main className={lib.page}>
@@ -219,7 +201,6 @@ export function SecretAccess({
             <LockKeyhole />
           </div>
           <h2>{name}</h2>
-          <p>{t("secret.protected")}</p>
           <small className={s.hint}>{t("secret.titles")}</small>
         </div>
       </main>
@@ -374,4 +355,45 @@ export function SecretLeaveDialog({
       </div>
     </Modal>
   );
+}
+
+export type PageState = "more" | "loading" | "error" | "end";
+export function PageTail({
+  state,
+  next,
+}: {
+  state: PageState;
+  next: () => void;
+}) {
+  const t = useText(),
+    sentinel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || state !== "more") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          observer.disconnect();
+          next();
+        }
+      },
+      { root: el.parentElement, rootMargin: "0px 0px 180px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [state, next]);
+  if (state === "loading")
+    return <Skeleton label={t("secret.loadingTitles")} rows={2} />;
+  if (state === "error")
+    return (
+      <>
+        <p role="alert">{t("secret.moreError")}</p>
+        <button className={s.more} onClick={next}>
+          {t("shared.retry")}
+        </button>
+      </>
+    );
+  return state === "more" ? (
+    <div aria-hidden ref={sentinel} style={{ height: 1 }} />
+  ) : null;
 }

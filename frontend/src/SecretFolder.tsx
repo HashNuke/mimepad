@@ -1,3 +1,5 @@
+import { RowMenu } from "./ItemMenu";
+import { useRef } from "react";
 import { useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
@@ -65,25 +67,41 @@ type Props = {
 export function SecretRows({
   folders,
   active,
+  onDelete,
   onOpen,
 }: {
   folders: { id: number; name?: string }[];
   active?: number;
+  onDelete: (id: number) => void;
   onOpen: (id: number) => void;
 }) {
+  const portal = useRef<HTMLDivElement>(null);
   const t = useText();
   return (
     <>
       {folders.map(({ id, name }) => (
-        <button
+        <RowMenu
           key={id}
-          aria-current={active === id}
-          onClick={() => onOpen(id)}
-        >
-          {name ? <LockKeyholeOpen /> : <LockKeyhole />}
-          <span className="truncate">{name ?? t("secret.locked", { id })}</span>
-        </button>
+          folder
+          portal={portal}
+          name={name ?? t("secret.locked", { id })}
+          onOpen={() => onOpen(id)}
+          onDelete={() => onDelete(id)}
+          row={
+            <button
+              className={s.folderRow}
+              aria-current={active === id}
+              onClick={() => onOpen(id)}
+            >
+              {name ? <LockKeyholeOpen /> : <LockKeyhole />}
+              <span className="truncate">
+                {name ?? t("secret.locked", { id })}
+              </span>
+            </button>
+          }
+        />
       ))}
+      <div ref={portal} className={lib.portal} />
     </>
   );
 }

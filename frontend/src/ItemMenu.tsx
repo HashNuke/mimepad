@@ -54,6 +54,135 @@ export function ItemMenu(props: Props) {
   const target = "doc" in props ? props.doc : props.folder;
   const name =
     "doc" in props ? props.doc.title : (props.folderName ?? props.folder);
+  return (
+    <RowMenu
+      folder={typeof target === "string"}
+      portal={props.portal}
+      name={name}
+      onOpen={onOpen}
+      onDelete={
+        actions ? () => onDialog({ action: "delete", target }) : undefined
+      }
+      row={props.children}
+    >
+      {"doc" in props ? (
+        <Menu.Item className={styles.item} onClick={props.onStar}>
+          {props.doc.starred ? <StarOff /> : <Star />}
+          {t(props.doc.starred ? "library.remove" : "library.add")}
+        </Menu.Item>
+      ) : (
+        actions && (
+          <>
+            <Menu.Item
+              className={styles.item}
+              onClick={() => props.onCreate("note")}
+            >
+              <FileText />
+              {t("library.new.note")}
+            </Menu.Item>
+            <Menu.Item
+              className={styles.item}
+              onClick={() => props.onCreate("drawing")}
+            >
+              <PenTool />
+              {t("library.new.drawing")}
+            </Menu.Item>
+            {props.onSubfolder && (
+              <Menu.Item className={styles.item} onClick={props.onSubfolder}>
+                <FolderPlus />
+                {t("tree.new")}
+              </Menu.Item>
+            )}
+          </>
+        )
+      )}
+      {actions && (
+        <>
+          <Menu.Separator className={styles.rule} />
+          <Menu.Item
+            className={styles.item}
+            onClick={() => onDialog({ action: "rename", target })}
+          >
+            <Pencil />
+            {t("menu.rename")}
+          </Menu.Item>
+          {"doc" in props ? (
+            <>
+              <Menu.Item
+                className={styles.item}
+                disabled={!props.canMove}
+                onClick={() => onDialog({ action: "move", target: props.doc })}
+              >
+                <FolderInput />
+                {t("menu.move")}
+              </Menu.Item>
+              <Menu.Item
+                className={styles.item}
+                onClick={() => actions.duplicateDocument(props.doc)}
+              >
+                <Copy />
+                {t("menu.duplicate")}
+              </Menu.Item>
+            </>
+          ) : (
+            <>
+              {props.onMoveFolder && (
+                <Menu.Item className={styles.item} onClick={props.onMoveFolder}>
+                  <FolderInput />
+                  {t("menu.move")}
+                </Menu.Item>
+              )}
+              <div className={styles.label}>{t("menu.color")}</div>
+              <Menu.RadioGroup
+                className={styles.colors}
+                aria-label={t("menu.color")}
+                value={props.color}
+                onValueChange={(value) =>
+                  actions.changeColor(props.folder, value as FolderColor)
+                }
+              >
+                {folderColors.map((color) => (
+                  <Menu.RadioItem
+                    key={color}
+                    value={color}
+                    closeOnClick
+                    className={styles.swatch}
+                    data-color={color}
+                    aria-label={t(`menu.${color}`)}
+                    title={t(`menu.${color}`)}
+                  >
+                    <Menu.RadioItemIndicator>
+                      <Check />
+                    </Menu.RadioItemIndicator>
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </>
+          )}
+        </>
+      )}
+    </RowMenu>
+  );
+}
+
+export function RowMenu({
+  folder,
+  name,
+  portal,
+  onOpen,
+  onDelete,
+  row: children,
+  children: items,
+}: {
+  folder: boolean;
+  name: string;
+  portal: Props["portal"];
+  onOpen: () => void;
+  onDelete?: () => void;
+  row: ReactNode;
+  children?: ReactNode;
+}) {
+  const t = useText();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -71,7 +200,7 @@ export function ItemMenu(props: Props) {
   return (
     <div
       className={styles.row}
-      data-kind={typeof target === "string" ? "folder" : "document"}
+      data-kind={folder ? "folder" : "document"}
       onContextMenu={(e) => {
         e.preventDefault();
         if (e.clientX || e.clientY) show(e.clientX, e.clientY);
@@ -84,7 +213,7 @@ export function ItemMenu(props: Props) {
         }
       }}
     >
-      {props.children}
+      {children}
       <Menu.Root
         open={open}
         onOpenChange={(next) => {
@@ -100,7 +229,7 @@ export function ItemMenu(props: Props) {
         >
           <Ellipsis />
         </Menu.Trigger>
-        <Menu.Portal container={props.portal}>
+        <Menu.Portal container={portal}>
           <Menu.Positioner
             anchor={anchor}
             positionMethod="fixed"
@@ -117,115 +246,14 @@ export function ItemMenu(props: Props) {
                 <ArrowUpRight />
                 {t("menu.open")}
               </Menu.Item>
-              {"doc" in props ? (
-                <Menu.Item className={styles.item} onClick={props.onStar}>
-                  {props.doc.starred ? <StarOff /> : <Star />}
-                  {t(props.doc.starred ? "library.remove" : "library.add")}
-                </Menu.Item>
-              ) : (
-                actions && (
-                  <>
-                    <Menu.Item
-                      className={styles.item}
-                      onClick={() => props.onCreate("note")}
-                    >
-                      <FileText />
-                      {t("library.new.note")}
-                    </Menu.Item>
-                    <Menu.Item
-                      className={styles.item}
-                      onClick={() => props.onCreate("drawing")}
-                    >
-                      <PenTool />
-                      {t("library.new.drawing")}
-                    </Menu.Item>
-                    {props.onSubfolder && (
-                      <Menu.Item
-                        className={styles.item}
-                        onClick={props.onSubfolder}
-                      >
-                        <FolderPlus />
-                        {t("tree.new")}
-                      </Menu.Item>
-                    )}
-                  </>
-                )
-              )}
-              {actions && (
+              {items}
+              {onDelete && (
                 <>
-                  <Menu.Separator className={styles.rule} />
-                  <Menu.Item
-                    className={styles.item}
-                    onClick={() => onDialog({ action: "rename", target })}
-                  >
-                    <Pencil />
-                    {t("menu.rename")}
-                  </Menu.Item>
-                  {"doc" in props ? (
-                    <>
-                      <Menu.Item
-                        className={styles.item}
-                        disabled={!props.canMove}
-                        onClick={() =>
-                          onDialog({ action: "move", target: props.doc })
-                        }
-                      >
-                        <FolderInput />
-                        {t("menu.move")}
-                      </Menu.Item>
-                      <Menu.Item
-                        className={styles.item}
-                        onClick={() => actions.duplicateDocument(props.doc)}
-                      >
-                        <Copy />
-                        {t("menu.duplicate")}
-                      </Menu.Item>
-                    </>
-                  ) : (
-                    <>
-                      {props.onMoveFolder && (
-                        <Menu.Item
-                          className={styles.item}
-                          onClick={props.onMoveFolder}
-                        >
-                          <FolderInput />
-                          {t("menu.move")}
-                        </Menu.Item>
-                      )}
-                      <div className={styles.label}>{t("menu.color")}</div>
-                      <Menu.RadioGroup
-                        className={styles.colors}
-                        aria-label={t("menu.color")}
-                        value={props.color}
-                        onValueChange={(value) =>
-                          actions.changeColor(
-                            props.folder,
-                            value as FolderColor,
-                          )
-                        }
-                      >
-                        {folderColors.map((color) => (
-                          <Menu.RadioItem
-                            key={color}
-                            value={color}
-                            closeOnClick
-                            className={styles.swatch}
-                            data-color={color}
-                            aria-label={t(`menu.${color}`)}
-                            title={t(`menu.${color}`)}
-                          >
-                            <Menu.RadioItemIndicator>
-                              <Check />
-                            </Menu.RadioItemIndicator>
-                          </Menu.RadioItem>
-                        ))}
-                      </Menu.RadioGroup>
-                    </>
-                  )}
+                  {" "}
                   <Menu.Separator className={styles.rule} />
                   <Menu.Item
                     className={styles.item + " " + styles.danger}
-                    onClick={() => onDialog({ action: "delete", target })}
+                    onClick={onDelete}
                   >
                     <Trash2 />
                     {t("menu.delete")}
