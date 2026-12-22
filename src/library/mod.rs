@@ -211,6 +211,7 @@ impl Library {
                 let (kind, doc) = store.trashed_document(id)?;
                 let name = store.restore_folder(&key, &original, &color)?;
                 store.restore(id, &name)?;
+                store.reindex(kind, doc)?;
                 target = Some((kind, Some(doc)));
                 result = json!({"id":doc,"folder":name});
             }

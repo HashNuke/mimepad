@@ -207,6 +207,37 @@ impl Store<'_> {
         })?;
         Ok(())
     }
+    fn index_text(&self, key: i64, title: &str, body: &str) -> Result<()> {
+        if title.is_ascii() && body.is_ascii() && !title.contains('\0') && !body.contains('\0') {
+            return Ok(());
+        }
+        self.tx.execute(
+            "INSERT INTO normalized_text VALUES(?,?,?,?)",
+            bind![
+                key,
+                self.workspace,
+                title.to_lowercase().replace('\0', "\n"),
+                body.to_lowercase().replace('\0', "\n")
+            ],
+        )?;
+        Ok(())
+    }
+    pub fn reindex(&self, kind: Kind, id: i64) -> Result<()> {
+        let (key, sql) = match kind {
+            Kind::Note => (
+                id,
+                "SELECT title,content FROM notes WHERE workspace_id=? AND id=? AND trash_id IS NULL",
+            ),
+            Kind::Drawing => (
+                -id,
+                "SELECT title,'' FROM drawings WHERE workspace_id=? AND id=? AND trash_id IS NULL",
+            ),
+        };
+        let (title, body) = self
+            .tx
+            .one::<(String, String)>(sql, bind![self.workspace, id])?;
+        self.index_text(key, &title, &body)
+    }
     pub fn insert_note(
         &self,
         folder: &str,
@@ -223,10 +254,11 @@ impl Store<'_> {
                 .content(content)
                 .await
         })?;
+        self.index_text(note.id, title, content)?;
         Ok((note.id, note.revision))
     }
     pub fn insert_drawing(&self, folder: &str, title: &str) -> Result<i64> {
-        Ok(self
+        let id = self
             .tx
             .orm(async {
                 Drawing::create()
@@ -236,7 +268,9 @@ impl Store<'_> {
                     .scene(r#"{"elements":[]}"#)
                     .await
             })?
-            .id)
+            .id;
+        self.index_text(-id, title, "")?;
+        Ok(id)
     }
     pub fn patch_source(&self, id: i64) -> Result<(String, i64)> {
         let note = self.note(id)?;
@@ -252,19 +286,22 @@ impl Store<'_> {
     ) -> Result<Option<i64>> {
         let sql = match kind {
             Kind::Note => {
-                "UPDATE notes SET content=?1,title=CASE WHEN auto_title THEN ?5 ELSE title END,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND content<>?1 AND trash_id IS NULL RETURNING revision"
+                "UPDATE notes SET content=?1,title=CASE WHEN auto_title THEN ?5 ELSE title END,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND content<>?1 AND trash_id IS NULL RETURNING revision,title"
             }
             Kind::Drawing => {
-                "UPDATE drawings SET scene=?1,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND scene<>?1 AND trash_id IS NULL RETURNING revision"
+                "UPDATE drawings SET scene=?1,revision=revision+1,updated_at=max(updated_at+1,CAST(unixepoch('subsec')*1000 AS INTEGER)) WHERE workspace_id=?2 AND id=?3 AND revision=?4 AND scene<>?1 AND trash_id IS NULL RETURNING revision,title"
             }
         };
         let params = bind![content, self.workspace, id, revision, title];
-        if let Some(new) = self.tx.optional(
+        if let Some((new, saved_title)) = self.tx.optional::<(i64, String)>(
             sql,
             params
                 .into_iter()
                 .take(if matches!(kind, Kind::Note) { 5 } else { 4 }),
         )? {
+            if kind == Kind::Note {
+                self.index_text(id, &saved_title, content)?;
+            }
             return Ok(Some(new));
         }
         let same = self.tx.orm(async {
@@ -343,8 +380,8 @@ impl Store<'_> {
                 }
             }
         })?;
-        ensure!(changed == 1, "unknown document");
-        Ok(())
+        ensure!(changed > 0, "unknown document");
+        self.reindex(kind, id)
     }
     pub fn move_to(&self, kind: Kind, id: i64, folder: &str) -> Result<()> {
         let changed = self.tx.orm(async {
@@ -407,6 +444,7 @@ impl Store<'_> {
                 }
             }
         })?;
+        self.reindex(kind, new)?;
         Ok(new)
     }
 }

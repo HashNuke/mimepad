@@ -111,7 +111,8 @@ impl Store<'_> {
                 }
             }
         })?;
-        ensure!(changed == 1);
+        // The FTS triggers also contribute to the driver’s affected-row count.
+        ensure!(changed > 0);
         Ok(())
     }
     pub fn trash_count(&self) -> Result<i64> {

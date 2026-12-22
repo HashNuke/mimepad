@@ -1193,3 +1193,48 @@ async fn nested_parent_grant_survives_only_while_recoverable() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_index_tracks_literal_edits_without_reindexing_moves() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create("A", Some("Test"), "Résumé İtems world")?;
+    lib.0.create_folder("B")?;
+    let db = repo.connect()?;
+    let hits = |term: &str| {
+        db.all::<i64>(
+            "SELECT rowid FROM document_grams WHERE document_grams MATCH ? ORDER BY rowid",
+            bind![term],
+        )
+    };
+    assert_eq!(hits("rés")?, [1]);
+    let query = |term: &str| {
+        lib.page(Page {
+            query: term.into(),
+            ..Page::default()
+        })
+    };
+    assert_eq!(query("RÉSUMÉ")?["documents"][0]["id"], 1);
+    assert_eq!(query("i\u{307}te")?["documents"][0]["id"], 1);
+    assert_eq!(query("wor")?["documents"][0]["id"], 1);
+    command(
+        &lib,
+        json!({"op":"create","kind":"drawing","folder":"B","title":"World"}),
+    )?;
+    assert_eq!(hits("wor")?, [-1, 1]);
+    let stamp = || db.one::<i64>("SELECT count(*) FROM document_grams_data", []);
+    let count = stamp()?;
+    command(&lib, json!({"op":"move","kind":"note","id":1,"folder":"B"}))?;
+    assert_eq!(stamp()?, count);
+    command(
+        &lib,
+        json!({"op":"save","kind":"note","id":1,"revision":1,"content":"literal \"word\" %_* + ending"}),
+    )?;
+    assert!(hits("rés")?.is_empty());
+    assert_eq!(query("\"word\" %_*")?["documents"][0]["id"], 1);
+    command(&lib, json!({"op":"trash","kind":"note","id":1}))?;
+    assert_eq!(hits("wor")?, [-1]);
+    command(&lib, json!({"op":"restore","id":1}))?;
+    assert_eq!(hits("wor")?, [-1, 1]);
+    Ok(())
+}
