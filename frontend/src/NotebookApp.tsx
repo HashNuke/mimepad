@@ -1,3 +1,5 @@
+import type { HeldDrafts } from "./secretSession";
+import { endpoint, type Link } from "./secretClient";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import {
   notebook,
@@ -29,6 +31,7 @@ type Active = {
   space: Space;
   initial: Snapshot;
   doc?: DocumentRecord;
+  secret?: Link;
   roster?: Roster;
   section?: Section;
 };
@@ -123,6 +126,7 @@ export function NotebookApp(props: {
   onLogout: () => Promise<void>;
 }) {
   const t = useText();
+  const [held] = useState<HeldDrafts>(() => new Map());
   const [active, set] = useState<Active>();
   const [inbox, show] = useState(false),
     [creating, create] = useState(false),
@@ -151,9 +155,28 @@ export function NotebookApp(props: {
       : path.endsWith("/settings")
         ? "settings"
         : undefined;
+    let secret: Link | undefined;
     const [initial, doc, roster] = await Promise.all([
       api.load({}, signal),
-      match ? api.read(match[1].slice(0, -1), Number(match[2])) : undefined,
+      match
+        ? api.read(match[1].slice(0, -1), Number(match[2])).catch(async (e) => {
+            if (
+              !space.personal ||
+              !(e instanceof RequestError) ||
+              e.status !== 404
+            )
+              throw e;
+            secret = await endpoint(space.id)<Link>(
+              {
+                op: "locate",
+                kind: match[1].slice(0, -1),
+                id: Number(match[2]),
+              },
+              signal,
+            );
+            return undefined;
+          })
+        : undefined,
       section ? details(space) : undefined,
     ]);
     if (signal?.aborted || ticket !== generation.current) return;
@@ -177,6 +200,7 @@ export function NotebookApp(props: {
       index,
       space: { ...space, role: initial.role },
       initial,
+      secret,
       doc,
       roster,
       section,
@@ -440,6 +464,8 @@ export function NotebookApp(props: {
           space={space}
           initial={active.initial}
           initialDocument={active.doc}
+          initialSecret={active.secret}
+          held={held}
           beforeLeave={flush}
           inbox={{
             label: t("space.inbox"),

@@ -1,3 +1,6 @@
+import type { HeldDrafts } from "./secretSession";
+import { useSecretFolders } from "./useSecretFolders";
+import type { Link } from "./secretClient";
 import {
   useMemo,
   type ReactNode,
@@ -46,6 +49,8 @@ export function Workspace({
   space,
   initial,
   initialDocument,
+  initialSecret,
+  held,
   workspaceControl,
   inbox,
   beforeLeave,
@@ -60,6 +65,8 @@ export function Workspace({
   space: Space;
   initial: Snapshot;
   initialDocument?: DocumentRecord;
+  initialSecret?: Link;
+  held: HeldDrafts;
   workspaceControl: ReactNode;
   inbox: { label: string; count: number; open: () => void };
   beforeLeave: RefObject<() => Promise<boolean>>;
@@ -398,6 +405,27 @@ export function Workspace({
       }
     }
   }
+  const secrets = useSecretFolders({
+    enabled: !!space.personal && !viewer && !expired && !checking,
+    ws: space.id,
+    base: data.address,
+    user,
+    theme,
+    initial: initialSecret,
+    held,
+    ordinary: flush,
+    enter: () => {
+      loadTicket.current++;
+      select("");
+      setRecord(undefined);
+      compare(undefined);
+      showInsert(false);
+      deny(false);
+    },
+    error: () => fail(true),
+  });
+  const secretRef = useRef(secrets.session);
+  secretRef.current = secrets.session;
   const currentSlug = useRef(space.slug);
   currentSlug.current = space.slug;
   const onHistory = useRef(open);
@@ -409,6 +437,11 @@ export function Workspace({
         location.pathname.split("/")[2] !== currentSlug.current
       )
         return;
+      if (secretRef.current.folder) {
+        secretRef.current.lock();
+        location.reload();
+        return;
+      }
       const match = location.pathname.match(/\/(notes|drawings)\/(\d+)$/);
       void onHistory.current(
         match
@@ -434,7 +467,12 @@ export function Workspace({
       for (const draft of drafts.values()) draft.dispose();
     };
   }, []);
-  beforeLeave.current = flush;
+  async function leaveWorkspace() {
+    if (!(await flush()) || !(await secrets.session.flush())) return false;
+    secrets.session.lock();
+    return true;
+  }
+  beforeLeave.current = leaveWorkspace;
   async function flush() {
     if (recovery !== undefined) return false;
     for (const draft of drafts.values())
@@ -766,6 +804,7 @@ export function Workspace({
         />
       )}
       <Library
+        panel={secrets.panel}
         tree={{ ...tree, scoped, onScoped: setScoped, submit }}
         workspaceControl={workspaceControl}
         inbox={inbox}
@@ -831,14 +870,14 @@ export function Workspace({
           void refresh();
         }}
         onSettings={() => {
-          void flush()
+          void leaveWorkspace()
             .then((ok) => {
               if (ok && !suspended.current) location.assign("/settings");
             })
             .catch(() => fail(true));
         }}
         onSignOut={() =>
-          void flush()
+          void leaveWorkspace()
             .then((ok) => (ok ? onLogout() : undefined))
             .catch(() => fail(true))
         }
