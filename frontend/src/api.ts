@@ -16,6 +16,7 @@ export function captureSession() {
   };
 }
 export type User = {
+  secretTimers: { idle_minutes: number; hidden_minutes: number };
   endpoint: string;
   release: NonNullable<LibraryProps["release"]>;
   session: string;
