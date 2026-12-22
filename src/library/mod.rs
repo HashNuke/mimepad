@@ -201,26 +201,15 @@ impl Library {
         }
         let mut result = json!({});
         match command {
-            Command::TrashFolder { folder } => store.discard(&folder, None)?,
+            Command::TrashFolder { folder } => store.discard_branch(&folder)?,
             Command::Trash { kind, id } => {
-                store.discard(&store.document_folder(kind, id)?, Some((kind, id)))?
+                store.discard(&store.document_folder(kind, id)?, kind, id)?
             }
             Command::Purge { id } => store.purge(id)?,
             Command::Restore { id } => {
                 let (original, color, key) = store.recoverable(id)?;
                 let (kind, doc) = store.trashed_document(id)?;
-                let name = if let Some(name) = store.folder_by_id(&key)? {
-                    name
-                } else {
-                    let mut name = original.clone();
-                    let mut suffix = 2;
-                    while store.has_folder(&name)? {
-                        name = format!("{original} ({suffix})");
-                        suffix += 1;
-                    }
-                    store.recreate(&key, &name, &color)?;
-                    name
-                };
+                let name = store.restore_folder(&key, &original, &color)?;
                 store.restore(id, &name)?;
                 target = Some((kind, Some(doc)));
                 result = json!({"id":doc,"folder":name});

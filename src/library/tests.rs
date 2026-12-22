@@ -1115,3 +1115,73 @@ async fn nested_identity_isolation_and_query_count() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_restore_tracks_surviving_ancestors_and_collisions() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create_folder("A")?;
+    let child = |parent: &str, name: &str| {
+        command(&lib, json!({"op":"subfolder","name":name,"parent":parent}))
+    };
+    let b = child("A", "B")?["folder"].as_str().unwrap().to_owned();
+    let d = child(&b, "D")?["folder"].as_str().unwrap().to_owned();
+    lib.0.create(&d, None, "one")?;
+    command(
+        &lib,
+        json!({"op":"create","kind":"drawing","folder":b,"title":"two"}),
+    )?;
+    command(&lib, json!({"op":"trashFolder","folder":b}))?;
+    assert_eq!(lib.snapshot()?["documents"], json!([]));
+    let trash = deleted_page(&lib)?["trash"].as_array().unwrap().clone();
+    assert_eq!(trash.len(), 2);
+    let note = trash
+        .iter()
+        .find(|e| e["documents"][0]["kind"] == "note")
+        .unwrap();
+    assert_eq!(note["path"], json!(["A", "B", "D"]));
+    command(
+        &lib,
+        json!({"op":"renameFolder","folder":"A","name":"Root"}),
+    )?;
+    child("Root", "B")?;
+    for kind in ["note", "drawing"] {
+        let entry = trash
+            .iter()
+            .find(|e| e["documents"][0]["kind"] == kind)
+            .unwrap();
+        command(&lib, json!({"op":"restore","id":entry["id"]}))?;
+    }
+    let docs = lib.snapshot()?["documents"].as_array().unwrap().clone();
+    assert_eq!(docs.len(), 2);
+    assert!(
+        docs.iter()
+            .all(|d| d["path"][1] == "B (2)" && d["path"][0] == "Root")
+    );
+    assert_eq!(lib.read("notes", 1)?["path"], json!(["Root", "B (2)", "D"]));
+    Ok(())
+}
+
+#[tokio::test]
+async fn nested_parent_grant_survives_only_while_recoverable() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create_folder("A")?;
+    let b = command(&lib, json!({"op":"subfolder","name":"B","parent":"A"}))?;
+    lib.0.create(b["folder"].as_str().unwrap(), None, "one")?;
+    let db = repo.connect()?;
+    db.batch("INSERT INTO oauth_grants(user_id,client,resource,redirect,challenge,code_hash,code_exp,access_mode)
+        VALUES(1,'client','resource','redirect','s256','hash',999,'selected');
+        INSERT INTO grant_workspaces VALUES(1,1,0);
+        INSERT INTO grant_folders SELECT 1,workspace_id,identity FROM folders WHERE name='A';")?;
+    command(&lib, json!({"op":"trashFolder","folder":"A"}))?;
+    assert_eq!(db.one::<i64>("SELECT count(*) FROM grant_folders", [])?, 1);
+    assert_eq!(lib.read("notes", 1)?["path"], json!(["A", "B"]));
+    command(&lib, json!({"op":"purge","id":1}))?;
+    assert_eq!(db.one::<i64>("SELECT count(*) FROM grant_folders", [])?, 0);
+    assert_eq!(
+        db.one::<i64>("SELECT count(*) FROM removed_folders", [])?,
+        0
+    );
+    Ok(())
+}

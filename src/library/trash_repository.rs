@@ -2,7 +2,7 @@ use super::{
     Kind, RETENTION,
     repository::{Drawing, Folder, Note, Store},
 };
-use laravel::db::{self, Values, col, table};
+use laravel::db::{self, Values, col};
 
 #[laravel::model::model(table = "trash")]
 struct Trash {
@@ -57,47 +57,61 @@ impl Store<'_> {
             })?
             .ok_or(crate::storage::Error::Missing)?)
     }
-    pub fn discard(&self, folder: &str, target: Option<(Kind, i64)>) -> Result<()> {
-        let docs = if let Some(doc) = target {
-            vec![doc]
-        } else {
-            self.tx.all::<(bool,i64)>("SELECT 0,id FROM notes WHERE workspace_id=?1 AND folder=?2 UNION ALL SELECT 1,id FROM drawings WHERE workspace_id=?1 AND folder=?2",bind![self.workspace,folder])?.into_iter().map(|(drawing,id)|(if drawing{Kind::Drawing}else{Kind::Note},id)).collect()
-        };
-        for (kind, id) in docs {
-            let entry:i64=self.tx.one("INSERT INTO trash(workspace_id,folder,color,is_folder,deleted_at,identity)
+    // Allocate one trash entry per document in a transaction-local mapping.
+    // The writer is reserved before allocating IDs, including on an empty table.
+    pub fn discard_branch(&self, folder: &str) -> Result<()> {
+        self.tx.batch("CREATE TEMP TABLE branch(name TEXT PRIMARY KEY,identity TEXT UNIQUE,label TEXT,parent TEXT,color TEXT) WITHOUT ROWID;
+            CREATE TEMP TABLE removed_docs(drawing INTEGER,doc INTEGER,entry INTEGER,folder TEXT,PRIMARY KEY(drawing,doc)) WITHOUT ROWID;")?;
+        ensure!(self.tx.execute("WITH RECURSIVE tree AS (
+           SELECT * FROM folders WHERE workspace_id=?1 AND name=?2
+           UNION ALL SELECT f.* FROM tree t JOIN folders f ON f.workspace_id=?1 AND f.parent=t.identity)
+           INSERT INTO branch SELECT name,identity,coalesce(label,name),parent,color FROM tree",bind![self.workspace,folder])?>0,"unknown folder");
+        self.tx.execute("INSERT INTO removed_docs
+           SELECT drawing,id,coalesce((SELECT seq FROM sqlite_sequence WHERE name='trash'),0)+row_number() OVER (),folder
+           FROM (SELECT 0 drawing,id,folder FROM notes WHERE workspace_id=?1 AND folder IN (SELECT name FROM branch)
+             UNION ALL SELECT 1,id,folder FROM drawings WHERE workspace_id=?1 AND folder IN (SELECT name FROM branch))",bind![self.workspace])?;
+        self.tx.execute("INSERT INTO trash(id,workspace_id,folder,color,is_folder,deleted_at,identity)
+           SELECT entry,?1,b.label,b.color,0,unixepoch(),b.identity FROM removed_docs d JOIN branch b ON b.name=d.folder",bind![self.workspace])?;
+        for sql in [
+            "UPDATE notes SET folder=NULL,trash_id=r.entry,revision=revision+1 FROM removed_docs r WHERE r.drawing=0 AND notes.workspace_id=?1 AND notes.id=r.doc",
+            "UPDATE drawings SET folder=NULL,trash_id=r.entry,revision=revision+1 FROM removed_docs r WHERE r.drawing=1 AND drawings.workspace_id=?1 AND drawings.id=r.doc",
+            "WITH RECURSIVE needed(identity) AS (
+                SELECT b.identity FROM branch b WHERE EXISTS(SELECT 1 FROM trash t WHERE t.workspace_id=?1 AND t.identity=b.identity)
+                  OR EXISTS(SELECT 1 FROM removed_folders r WHERE r.workspace_id=?1 AND r.parent=b.identity)
+                UNION SELECT b.parent FROM branch b JOIN needed n USING(identity) WHERE b.parent IS NOT NULL)
+             INSERT INTO removed_folders SELECT ?1,identity,parent,label,color FROM branch JOIN needed USING(identity)",
+            "UPDATE folders SET parent=NULL,label=NULL WHERE workspace_id=?1 AND name IN (SELECT name FROM branch)",
+            "DELETE FROM folders WHERE workspace_id=?1 AND name IN (SELECT name FROM branch)",
+        ] {
+            self.tx.execute(sql, bind![self.workspace])?;
+        }
+        Ok(())
+    }
+
+    pub fn discard(&self, folder: &str, kind: Kind, id: i64) -> Result<()> {
+        let entry:i64=self.tx.one("INSERT INTO trash(workspace_id,folder,color,is_folder,deleted_at,identity)
              SELECT workspace_id,name,color,0,unixepoch(),identity FROM folders WHERE workspace_id=? AND name=? RETURNING id",bind![self.workspace,folder])?;
-            let changed = self.tx.orm(async {
-                let values = Values::new()
-                    .set("folder", Option::<String>::None)
-                    .set("trash_id", entry)
-                    .set("revision", col("revision") + 1);
-                match kind {
-                    Kind::Note => {
-                        Note::active(self.workspace)
-                            .filter(Note::id.eq(id) & Note::folder.eq(folder))
-                            .update_values(values)
-                            .await
-                    }
-                    Kind::Drawing => {
-                        Drawing::active(self.workspace)
-                            .filter(Drawing::id.eq(id) & Drawing::folder.eq(folder))
-                            .update_values(values)
-                            .await
-                    }
-                }
-            })?;
-            ensure!(changed == 1);
-        }
-        if target.is_none() {
-            ensure!(
-                self.tx.orm(async {
-                    Folder::scoped(self.workspace)
-                        .filter(Folder::name.eq(folder))
-                        .delete()
+        let changed = self.tx.orm(async {
+            let values = Values::new()
+                .set("folder", Option::<String>::None)
+                .set("trash_id", entry)
+                .set("revision", col("revision") + 1);
+            match kind {
+                Kind::Note => {
+                    Note::active(self.workspace)
+                        .filter(Note::id.eq(id) & Note::folder.eq(folder))
+                        .update_values(values)
                         .await
-                })? > 0
-            );
-        }
+                }
+                Kind::Drawing => {
+                    Drawing::active(self.workspace)
+                        .filter(Drawing::id.eq(id) & Drawing::folder.eq(folder))
+                        .update_values(values)
+                        .await
+                }
+            }
+        })?;
+        ensure!(changed == 1);
         Ok(())
     }
     pub fn trash_count(&self) -> Result<i64> {
@@ -111,15 +125,22 @@ impl Store<'_> {
         let (limit, offset) = results.bounds();
         self.tx.each("SELECT t.id,t.folder,t.color,t.identity,(deleted_at+?1-unixepoch()+86399)/86400,
             CASE WHEN n.id IS NULL THEN 'drawing' ELSE 'note' END,coalesce(n.id,d.id),coalesce(n.title,d.title),
-            CASE WHEN ?3 AND instr(n.content,char(0))=0 THEN substr(n.content,1,200) ELSE coalesce(n.content,'') END,t.deleted_at
+            CASE WHEN ?3 AND instr(n.content,char(0))=0 THEN substr(n.content,1,200) ELSE coalesce(n.content,'') END,t.deleted_at,
+            (WITH RECURSIVE lineage(label,parent,depth) AS (
+              SELECT label,parent,0 FROM recovery_folders WHERE workspace_id=t.workspace_id AND identity=t.identity
+              UNION ALL SELECT f.label,f.parent,l.depth+1 FROM lineage l JOIN recovery_folders f
+                ON f.workspace_id=t.workspace_id AND f.identity=l.parent)
+             SELECT json_group_array(label ORDER BY depth DESC) FROM lineage)
             FROM trash t LEFT JOIN notes n ON n.workspace_id=t.workspace_id AND n.trash_id=t.id
             LEFT JOIN drawings d ON d.workspace_id=t.workspace_id AND d.trash_id=t.id
             WHERE t.workspace_id=?2 AND t.deleted_at>unixepoch()-?1
             ORDER BY (t.id=?6) DESC, CASE WHEN NOT ?4 THEN t.deleted_at END DESC,t.id DESC LIMIT ?7 OFFSET ?5",
             bind![RETENTION,self.workspace,results.term.is_empty(),page.title,offset,page.focus,limit],
-            |(id,folder,color,identity,days,kind,doc,title,body,deleted):(i64,String,String,String,i64,String,i64,String,String,i64)|{
+            |(id,folder,color,identity,days,kind,doc,title,body,deleted,path):(i64,String,String,String,i64,String,i64,String,String,i64,String)|{
+                let mut path=serde_json::from_str::<Vec<String>>(&path).unwrap_or_default();
+                if path.is_empty(){path.push(folder.clone());}
                 results.push(&title,&body,page.focus==Some(id),|snippet|json!({
-                    "id":id,"folder":folder,"color":color,"originalFolderId":identity,
+                    "id":id,"folder":folder,"path":path,"color":color,"originalFolderId":identity,
                     "kind":"document","daysRemaining":days,"deleted":deleted*1000,
                     "documents":[{"kind":kind,"id":doc,"title":title,"snippet":snippet}]
                 }));
@@ -146,24 +167,32 @@ impl Store<'_> {
                 .await
         })?)
     }
-    pub fn recreate(&self, key: &str, name: &str, color: &str) -> Result<()> {
-        self.tx.orm(async {
-            table("folders")
-                .insert(
-                    Values::new()
-                        .set("workspace_id", self.workspace)
-                        .set("name", name)
-                        .set("color", color)
-                        .set("identity", key),
-                )
-                .await?;
-            Trash::query()
-                .filter(Trash::workspace_id.eq(self.workspace) & Trash::identity.eq(key))
-                .update()
-                .folder(name)
-                .await
-        })?;
-        Ok(())
+    pub fn restore_folder(&self, key: &str, original: &str, color: &str) -> Result<String> {
+        if let Some(name) = self.folder_by_id(key)? {
+            return Ok(name);
+        }
+        let mut chain = self.tx.all::<(String,Option<String>,String,String)>(
+           "WITH RECURSIVE chain(identity,parent,label,color,level) AS (
+             SELECT identity,parent,label,color,0 FROM removed_folders WHERE workspace_id=?1 AND identity=?2
+             UNION ALL SELECT r.identity,r.parent,r.label,r.color,c.level+1 FROM chain c JOIN removed_folders r
+               ON r.workspace_id=?1 AND r.identity=c.parent)
+            SELECT identity,parent,label,color FROM chain ORDER BY level DESC",bind![self.workspace,key])?;
+        // Entries created by earlier binaries have only the flat snapshot.
+        if chain.is_empty() {
+            chain.push((key.to_owned(), None, original.to_owned(), color.to_owned()));
+        }
+        let mut folder = String::new();
+        for (identity, parent, label, color) in chain {
+            folder=self.tx.one("WITH RECURSIVE choices(label,n) AS (
+                SELECT ?3,1 UNION ALL SELECT ?3||' ('||(n+1)||')',n+1 FROM choices
+                WHERE EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=?1 AND f.parent IS ?2 AND coalesce(f.label,f.name)=choices.label)
+                OR (?2 IS NULL AND EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=?1 AND f.name=choices.label)))
+              INSERT INTO folders(workspace_id,name,identity,parent,label,color)
+              SELECT ?1,CASE WHEN ?2 IS NULL THEN label ELSE 'folder-'||lower(hex(randomblob(16))) END,
+                 ?4,?2,CASE WHEN ?2 IS NOT NULL THEN label END,?5 FROM choices ORDER BY n DESC LIMIT 1 RETURNING name",
+              bind![self.workspace,parent,label,identity,color])?;
+        }
+        Ok(folder)
     }
     pub fn trashed_document(&self, id: i64) -> Result<(Kind, i64)> {
         let (drawing,id):(bool,i64)=self.tx.one("SELECT 0,id FROM notes WHERE workspace_id=?1 AND trash_id=?2 UNION ALL SELECT 1,id FROM drawings WHERE workspace_id=?1 AND trash_id=?2",bind![self.workspace,id])?;

@@ -494,7 +494,7 @@ impl Store<'_> {
             ),
         };
         let retention = super::RETENTION;
-        let (title, content, created, updated, revision, auto_title, starred, folder, trash_id): (
+        let (title, content, created, updated, revision, auto_title, starred, folder, trash_id,path): (
             String,
             String,
             i64,
@@ -503,7 +503,7 @@ impl Store<'_> {
             bool,
             bool,
             String,
-            Option<i64>,
+            Option<i64>, String,
         ) = self
             .tx
             .orm(async {
@@ -539,13 +539,24 @@ impl Store<'_> {
                         db::raw!("favorites.user_id IS NOT NULL"),
                         db::raw!("coalesce(n.folder,trash.folder)"),
                         "n.trash_id",
+                        db::raw!("CASE WHEN n.trash_id IS NOT NULL THEN
+                           (WITH RECURSIVE lineage(label,parent,depth) AS (
+                             SELECT label,parent,0 FROM recovery_folders WHERE workspace_id=n.workspace_id AND identity=trash.identity
+                             UNION ALL SELECT r.label,r.parent,l.depth+1 FROM lineage l JOIN recovery_folders r
+                               ON r.workspace_id=n.workspace_id AND r.identity=l.parent)
+                            SELECT CASE WHEN count(*)=0 THEN json_array(trash.folder) ELSE json_group_array(label ORDER BY depth DESC) END FROM lineage)
+                           ELSE (WITH RECURSIVE path(label,parent,depth) AS (
+                            SELECT coalesce(label,name),parent,0 FROM visible_folders WHERE workspace_id=n.workspace_id AND name=n.folder
+                            UNION ALL SELECT coalesce(f.label,f.name),f.parent,p.depth+1 FROM path p JOIN visible_folders f
+                              ON f.workspace_id=n.workspace_id AND f.identity=p.parent)
+                          SELECT json_group_array(label ORDER BY depth DESC) FROM path) END"),
                     ))
                     .first()
                     .await
             })?
             .ok_or(crate::storage::Error::Missing)?;
         Ok(
-            json!({"kind":kind,"id":id,"title":title,"content":content,"created":created,"updated":updated,"revision":revision,"autoTitle":auto_title,"starred":starred,"folder":folder,"trashId":trash_id}),
+            json!({"kind":kind,"id":id,"title":title,"content":content,"created":created,"updated":updated,"revision":revision,"autoTitle":auto_title,"starred":starred,"folder":folder,"trashId":trash_id,"path":serde_json::from_str::<Value>(&path)?}),
         )
     }
 }
