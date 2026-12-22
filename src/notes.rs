@@ -52,6 +52,7 @@ impl Repository {
             "SELECT EXISTS(SELECT 1 FROM users WHERE id<>1)
             OR EXISTS(SELECT 1 FROM workspaces WHERE personal_owner IS NOT 1)
             OR EXISTS(SELECT 1 FROM folders)
+            OR EXISTS(SELECT 1 FROM secret_folders)
             OR EXISTS(SELECT 1 FROM notes)
             OR EXISTS(SELECT 1 FROM drawings)
             OR EXISTS(SELECT 1 FROM attachments)
@@ -105,7 +106,7 @@ impl Repository {
                 );
             } else {
                 ensure!(
-                    matches!(version, 5..=13) && app == 1296649537,
+                    matches!(version, 5..=14) && app == 1296649537,
                     "unrecognized MimePad database version"
                 );
             }
@@ -152,7 +153,7 @@ impl Repository {
             application: app.clone(),
         };
         ensure!(
-            db.one::<i64>("PRAGMA user_version", [])? == 13,
+            db.one::<i64>("PRAGMA user_version", [])? == 14,
             "incomplete migrations"
         );
         ensure!(
@@ -258,7 +259,10 @@ mod tests {
         for _ in 0..2 {
             let (repo, _) = Repository::open(dir.path(), &url).await?;
             let db = repo.connect()?;
-            assert_eq!(db.one::<i64>("PRAGMA user_version", [])?, 13);
+            assert_eq!(db.one::<i64>("PRAGMA user_version", [])?, 14);
+            db.rows("SELECT wrapped,name_box FROM secret_folders", [])?;
+            db.rows("SELECT payload,revision FROM secret_documents", [])?;
+            db.rows("SELECT payload FROM secret_files", [])?;
             db.rows("SELECT scene, revision, trash_id FROM drawings", [])?;
             db.rows("SELECT revision,auto_title,starred,trash_id FROM notes", [])?;
             db.rows("SELECT digest,bytes FROM attachments", [])?;
@@ -588,5 +592,22 @@ async fn attachment_backfill_projection_seeks_across_batches() -> Result<()> {
     let next = Repository::index_batch(&db, first[31].1 + 1)?;
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].1, 33);
+    Ok(())
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn secret_only_notebook_is_not_an_empty_seed() -> Result<()> {
+    std::fs::create_dir_all("tmp")?;
+    let dir = tempfile::tempdir_in("tmp")?;
+    let url = "https://example.com/mcp".parse()?;
+    {
+        let (repo, _) = Repository::open(dir.path(), &url).await?;
+        let db = repo.connect()?;
+        assert!(!Repository::seed_has_data(&db)?);
+        db.batch("INSERT INTO secret_folders(workspace,folder,salt,wrapped,name_box) VALUES(1,'folder','salt','wrapped','name')")?;
+    }
+    let (repo, _) = Repository::open(dir.path(), &url).await?;
+    assert!(Repository::seed_has_data(&repo.connect()?)?);
     Ok(())
 }
