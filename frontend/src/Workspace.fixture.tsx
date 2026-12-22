@@ -1,3 +1,4 @@
+import { useSecretDemo, type SecretScene } from "./SecretFolder.fixture";
 import {
   allFolders,
   childNodes,
@@ -60,6 +61,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
   };
 });
 export type Demo = {
+  secret?: SecretScene;
   nested?: "deep" | "collapsed" | "expanded" | "loading" | "error";
   paginated?: boolean;
   deleted?: "mixed" | "collision";
@@ -98,6 +100,7 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  secret,
   nested,
   deleted,
   initialTrash,
@@ -120,6 +123,7 @@ export function Workspace({
 }: Demo) {
   const t = useText(),
     intl = useIntl();
+  const panel = useSecretDemo(secret);
   const [settings, showSettings] = useState(!!settingsOpen);
   const [timeZone, setZone] = useState(
     Intl.DateTimeFormat()
@@ -567,7 +571,9 @@ export function Workspace({
       />
     );
   }
-  const spaces = workspaceControl?.(recovery !== undefined ? "failed" : state);
+  const spaces = workspaceControl?.(
+    panel?.active ? panel.save : recovery !== undefined ? "failed" : state,
+  );
   if (!signedIn) return <SignIn onSubmit={() => login(true)} />;
   if (settings)
     return (
@@ -588,6 +594,7 @@ export function Workspace({
       {spaces?.dialog}
       <div hidden={!!spaces?.page}>
         <Library
+          panel={panel}
           tree={
             nested
               ? {
@@ -634,7 +641,10 @@ export function Workspace({
           workspaceControl={spaces?.control}
           inbox={spaces?.inbox}
           canPurge={canPurge}
-          onSettings={() => showSettings(true)}
+          onSettings={() => {
+            if (panel?.active) panel.dismiss();
+            showSettings(true);
+          }}
           documents={(paginated && page !== "end"
             ? matches.slice(0, 40)
             : matches
@@ -810,7 +820,10 @@ export function Workspace({
                   },
                 }
           }
-          onSignOut={() => login(false)}
+          onSignOut={() => {
+            panel?.dismiss();
+            login(false);
+          }}
           username="Mira Patel"
           status={load}
           onRetry={() => {

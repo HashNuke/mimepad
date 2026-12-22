@@ -53,6 +53,7 @@ const inbox: Invitation[] = [
   { id: "archive", name: "Archive", from: "lucas", role: "viewer" },
 ];
 export type Scenario = {
+  secret?: Demo["secret"];
   release?: Demo["release"];
   start?: string;
   panel?: Panel | Section | "inbox" | "trash";
@@ -67,6 +68,7 @@ export type Scenario = {
   pane?: Demo["pane"];
 };
 export function Spaces({
+  secret,
   release = { current: "1.1.0" },
   start = "team",
   panel,
@@ -354,6 +356,9 @@ export function Spaces({
   }
   return (
     <Workspace
+      secret={
+        current.personal && secret ? (opened ? "locked" : secret) : undefined
+      }
       release={release}
       deleted={panel === "trash" && active === start ? "mixed" : undefined}
       initialTrash={panel === "trash" && !opened}
@@ -362,7 +367,7 @@ export function Spaces({
       memory={memory.get(active)}
       workspaceControl={menu}
       pane={pane}
-      empty={!["team", "view", "studio"].includes(active)}
+      empty={!secret && !["team", "view", "studio"].includes(active)}
       initial={viewer ? "readonly" : !opened ? initial : "saved"}
       canPurge={current.role === "admin"}
     />
