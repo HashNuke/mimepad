@@ -2,6 +2,78 @@ import { IntlProvider, useIntl } from "react-intl";
 import type { ReactNode } from "react";
 
 const en = {
+  "secret.remove": "Delete secret folder",
+  "secret.verify": "Verify your account",
+  "secret.account": "MimePad account password",
+  "secret.verifyHint":
+    "Enter your account password to delete {folder}. This won’t unlock the folder.",
+  "secret.danger":
+    "All notes in this folder, including its Trash, will be permanently deleted. You can’t undo this.",
+  "secret.type": "Type “{folder}” to confirm",
+  "secret.verifyError": "Couldn’t verify your account. Try again.",
+  "secret.deleting": "Deleting…",
+  "secret.verifyBusy": "Verifying…",
+  "secret.removeError": "Couldn’t delete this folder. Try again.",
+  "secret.expired": "Your session ended. Sign in again to continue.",
+  "secret.noAccess": "This folder is unavailable.",
+  "secret.newNote": "New secret note",
+  "secret.cancelSearch": "Cancel search",
+  "secret.clear": "Clear search",
+  "secret.new": "Secret folder",
+  "secret.create": "Create secret folder",
+  "secret.creating": "Creating…",
+  "secret.name": "Folder name",
+  "secret.password": "Folder password",
+  "secret.confirm": "Confirm password",
+  "secret.hint":
+    "Use a long, unique passphrase. You’ll need it each time you unlock this folder.",
+  "secret.ack":
+    "I understand that if I forget this password, I’ll lose access to these notes permanently.",
+  "secret.mismatch": "Passwords don’t match.",
+  "secret.createError":
+    "Couldn’t create the folder. Check your connection and try again.",
+  "secret.locked": "Locked folder {id}",
+  "secret.unlock": "Unlock folder",
+  "secret.unlocking": "Unlocking…",
+  "secret.prompt": "Enter this folder’s password to open it in this tab.",
+  "secret.wrong":
+    "Couldn’t unlock this folder. Check the password and try again.",
+  "secret.lock": "Lock now",
+  "secret.timing":
+    "Locks after 5 minutes of inactivity or 1 minute in the background.",
+  "secret.relocked": "Locked due to inactivity. Unlock to continue.",
+  "secret.draft":
+    "Unsaved changes remain in this tab. Unlock to retry before closing or reloading.",
+  "secret.hidden": "Content hidden",
+  "secret.privacy":
+    "Only available in this tab. Excluded from global search and MCP.",
+  "secret.empty": "Your secret folder is ready",
+  "secret.search": "Search this folder",
+  "secret.local":
+    "Search runs on this device. It may download every note in this folder.",
+  "secret.progress": "Checked {done} of {total} notes",
+  "secret.partial": "Partial results",
+  "secret.cancelled": "Search stopped. Results are incomplete.",
+  "secret.changed":
+    "This folder changed during the search. Results may be out of date.",
+  "secret.offline": "Connection lost. Some notes haven’t been checked.",
+  "secret.restart": "Restart search",
+  "secret.none": "No matches in this folder",
+  "secret.complete": "All notes checked",
+  "secret.unsafe": "Couldn’t encrypt changes. Locking will lose unsaved edits.",
+  "secret.preview": "Preview",
+  "secret.edit": "Edit",
+  "secret.trash": "Folder Trash",
+  "secret.retry": "Retry save",
+  "secret.discard": "Discard changes",
+  "secret.unsaved": "Changes haven’t synced",
+  "secret.leave":
+    "Retry saving or discard your changes before leaving this folder.",
+  "secret.unavailable": "This note couldn’t be opened. No changes were made.",
+  "secret.loading": "Opening note…",
+  "secret.loadingTitles": "Loading note titles…",
+  "secret.open": "Open a note",
+  "secret.resume": "Continue",
   "mcp.account": "Account settings",
   "mcp.connect": "Connect a client",
   "mcp.connections": "Connected clients",
@@ -329,6 +401,81 @@ const en = {
 };
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
+  "secret.remove": "Eliminar carpeta secreta",
+  "secret.verify": "Verifica tu cuenta",
+  "secret.account": "Contraseña de la cuenta de MimePad",
+  "secret.verifyHint":
+    "Introduce la contraseña de tu cuenta para eliminar {folder}. Esto no desbloqueará la carpeta.",
+  "secret.danger":
+    "Todas las notas de esta carpeta, incluida su papelera, se eliminarán para siempre. Esta acción es irreversible.",
+  "secret.type": "Escribe «{folder}» para confirmar",
+  "secret.verifyError": "No se pudo verificar tu cuenta. Inténtalo de nuevo.",
+  "secret.deleting": "Eliminando…",
+  "secret.verifyBusy": "Verificando…",
+  "secret.removeError": "No se pudo eliminar esta carpeta. Inténtalo de nuevo.",
+  "secret.expired":
+    "Tu sesión ha caducado. Vuelve a iniciar sesión para continuar.",
+  "secret.noAccess": "Esta carpeta no está disponible.",
+  "secret.newNote": "Nueva nota secreta",
+  "secret.cancelSearch": "Cancelar búsqueda",
+  "secret.clear": "Borrar búsqueda",
+  "secret.new": "Carpeta secreta",
+  "secret.create": "Crear carpeta secreta",
+  "secret.creating": "Creando…",
+  "secret.name": "Nombre de la carpeta",
+  "secret.password": "Contraseña de la carpeta",
+  "secret.confirm": "Confirmar contraseña",
+  "secret.hint":
+    "Usa una frase larga y única. La necesitarás cada vez que desbloquees la carpeta.",
+  "secret.ack":
+    "Entiendo que si olvido esta contraseña, perderé el acceso a estas notas para siempre.",
+  "secret.mismatch": "Las contraseñas no coinciden.",
+  "secret.createError":
+    "No se pudo crear la carpeta. Comprueba tu conexión e inténtalo de nuevo.",
+  "secret.locked": "Carpeta bloqueada {id}",
+  "secret.unlock": "Desbloquear carpeta",
+  "secret.unlocking": "Desbloqueando…",
+  "secret.prompt":
+    "Introduce la contraseña de esta carpeta para abrirla en esta pestaña.",
+  "secret.wrong":
+    "No se pudo desbloquear la carpeta. Comprueba la contraseña e inténtalo de nuevo.",
+  "secret.lock": "Bloquear ahora",
+  "secret.timing":
+    "Se bloquea tras 5 minutos de inactividad o 1 minuto en segundo plano.",
+  "secret.relocked": "Se bloqueó por inactividad. Desbloquea para continuar.",
+  "secret.draft":
+    "Hay cambios sin guardar en esta pestaña. Desbloquea para reintentar antes de cerrar o recargar.",
+  "secret.hidden": "Contenido oculto",
+  "secret.privacy":
+    "Solo disponible en esta pestaña. Se excluye de la búsqueda global y de MCP.",
+  "secret.empty": "Tu carpeta secreta está lista",
+  "secret.search": "Buscar en esta carpeta",
+  "secret.local":
+    "La búsqueda se realiza en este dispositivo y puede descargar todas las notas de la carpeta.",
+  "secret.progress": "{done} de {total} notas revisadas",
+  "secret.partial": "Resultados parciales",
+  "secret.cancelled": "Búsqueda detenida. Los resultados están incompletos.",
+  "secret.changed":
+    "La carpeta cambió durante la búsqueda. Los resultados pueden estar desactualizados.",
+  "secret.offline": "Se perdió la conexión. Quedan notas por revisar.",
+  "secret.restart": "Reiniciar búsqueda",
+  "secret.none": "Sin coincidencias en esta carpeta",
+  "secret.complete": "Se revisaron todas las notas",
+  "secret.unsafe":
+    "No se pudieron cifrar los cambios. Al bloquear se perderán los cambios sin guardar.",
+  "secret.preview": "Vista previa",
+  "secret.edit": "Editar",
+  "secret.trash": "Papelera de la carpeta",
+  "secret.retry": "Reintentar guardado",
+  "secret.discard": "Descartar cambios",
+  "secret.unsaved": "Hay cambios sin sincronizar",
+  "secret.leave":
+    "Intenta guardar de nuevo o descarta los cambios antes de salir de esta carpeta.",
+  "secret.unavailable": "No se pudo abrir esta nota. No se hicieron cambios.",
+  "secret.loading": "Abriendo nota…",
+  "secret.loadingTitles": "Cargando títulos…",
+  "secret.open": "Abre una nota",
+  "secret.resume": "Continuar",
   "mcp.account": "Ajustes de cuenta",
   "mcp.connect": "Conectar un cliente",
   "mcp.connections": "Clientes conectados",

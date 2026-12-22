@@ -58,7 +58,26 @@ const collections = {
 };
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
+export type LibraryPanel = {
+  active: boolean;
+  onLeave: (next: () => void) => void;
+  create?: {
+    label: string;
+    icon: ReactNode;
+    onClick: () => void;
+    pane?: "list" | "page";
+  };
+  rows: (open: () => void) => ReactNode;
+  render: (nav: {
+    showFolders: ReactNode;
+    list: () => void;
+    page: () => void;
+  }) => ReactNode;
+  dialog?: ReactNode;
+};
+
 export function Library({
+  panel,
   tree,
   folders,
   trash,
@@ -95,6 +114,7 @@ export function Library({
     scoped: boolean;
     onScoped: (enabled: boolean) => void;
   };
+  panel?: LibraryPanel;
   children: ReactNode;
   trashPreview?: TrashPreview;
   tools?: ReactNode;
@@ -162,6 +182,7 @@ export function Library({
     const key = (e: KeyboardEvent) => {
       if (input.current?.closest("[hidden]")) return;
       if (e.key === "Escape") setMenu(undefined);
+      if (panel?.active) return;
       if (
         !document.querySelector("dialog[open]") &&
         (e.metaKey || e.ctrlKey) &&
@@ -181,7 +202,7 @@ export function Library({
       document.removeEventListener("keydown", key);
       document.removeEventListener("click", close);
     };
-  }, [create]);
+  }, [create, panel?.active]);
   const [trashOpen, showTrash] = useState(!!trashPreview?.initialOpen);
   const [trashQuery, searchTrash] = useState("");
   const [trashSort, sortTrash] = useState("Recently edited");
@@ -277,14 +298,17 @@ export function Library({
     if (!results.current?.scrollTop && (windowRows[0]?.index ?? 0) === 0)
       reset.current = pagination?.resetKey;
   }, [last, pagination, visible.length, status]);
-  const go = (s: typeof scope) => {
-    showTrash(false);
-    onScope(s);
-    onSearch("");
-    setPane("list");
-    expand(false);
-    collapse(false);
-  };
+  const leavePanel = (next: () => void) =>
+    panel?.active ? panel.onLeave(next) : next();
+  const go = (s: typeof scope) =>
+    leavePanel(() => {
+      showTrash(false);
+      onScope(s);
+      onSearch("");
+      setPane("list");
+      expand(false);
+      collapse(false);
+    });
   const invalidFolder = (s: string) => s.startsWith(".") || s.includes("/");
   const invalid =
     (!tree || !tree.roots.length) &&
@@ -297,19 +321,22 @@ export function Library({
       ? tree.path(scope.folder)
       : [];
   const documentPath = tree && selected ? tree.path(selected.folder) : [];
+  const showFolders = (
+    <IconButton
+      label={t("library.show")}
+      className={"icon " + styles.railToggle}
+      onClick={() => {
+        collapse(false);
+        setPane("nav");
+      }}
+    >
+      <Menu />
+    </IconButton>
+  );
   const header = (
     <div className={styles.indexHead}>
       <div className="row">
-        <IconButton
-          label={t("library.show")}
-          className={"icon " + styles.railToggle}
-          onClick={() => {
-            collapse(false);
-            setPane("nav");
-          }}
-        >
-          <Menu />
-        </IconButton>
+        {showFolders}
         {folderPath.length > 1 && (
           <>
             <DetailTip
@@ -420,7 +447,7 @@ export function Library({
         <div className={styles.pop}>
           <button
             className={"primary " + styles.create}
-            disabled={!actions}
+            disabled={!actions || (panel?.active && !panel.create)}
             aria-expanded={menu === "new"}
             onClick={() => toggle("new")}
           >
@@ -430,16 +457,29 @@ export function Library({
           </button>
           {actions && menu === "new" && (
             <div className={styles.popup}>
-              {(Object.keys(formats) as Array<keyof typeof formats>).map(
-                (k) => {
-                  const Glyph = glyphs[k];
-                  return (
-                    <button key={k} onClick={() => open(k)}>
-                      <Glyph />
-                      {t(`library.new.${k}`)}
-                    </button>
-                  );
-                },
+              {!panel?.active &&
+                (Object.keys(formats) as Array<keyof typeof formats>).map(
+                  (k) => {
+                    const Glyph = glyphs[k];
+                    return (
+                      <button key={k} onClick={() => open(k)}>
+                        <Glyph />
+                        {t(`library.new.${k}`)}
+                      </button>
+                    );
+                  },
+                )}
+              {panel?.create && (
+                <button
+                  onClick={() => {
+                    setMenu(undefined);
+                    if (panel.create?.pane) setPane(panel.create.pane);
+                    panel.create?.onClick();
+                  }}
+                >
+                  {panel.create.icon}
+                  {panel.create.label}
+                </button>
               )}
             </div>
           )}
@@ -450,6 +490,7 @@ export function Library({
             <button
               key={label}
               aria-current={
+                !panel?.active &&
                 !browsing &&
                 (term
                   ? !scopedSearch && label === "All documents"
@@ -466,17 +507,19 @@ export function Library({
           {actions && (
             <button
               className={styles.trash}
-              aria-current={browsing}
+              aria-current={!panel?.active && browsing}
               aria-haspopup={trashPreview ? undefined : "dialog"}
-              onClick={() => {
-                if (trashPreview) {
-                  setPane("list");
-                  expand(false);
-                  collapse(false);
-                  searchTrash("");
-                }
-                showTrash(true);
-              }}
+              onClick={() =>
+                leavePanel(() => {
+                  if (trashPreview) {
+                    setPane("list");
+                    expand(false);
+                    collapse(false);
+                    searchTrash("");
+                  }
+                  showTrash(true);
+                })
+              }
             >
               <Trash2 />
               {t("trash.title")}
@@ -500,7 +543,10 @@ export function Library({
                 key={tree.generation}
                 {...tree}
                 selected={
-                  !browsing && (!term || scopedSearch) && "folder" in scope
+                  !panel?.active &&
+                  !browsing &&
+                  (!term || scopedSearch) &&
+                  "folder" in scope
                     ? scope.folder
                     : undefined
                 }
@@ -545,7 +591,11 @@ export function Library({
                 >
                   <button
                     aria-current={
-                      !browsing && "folder" in scope && name === title && !query
+                      !panel?.active &&
+                      !browsing &&
+                      "folder" in scope &&
+                      name === title &&
+                      !query
                     }
                     onClick={() => go({ folder: name })}
                   >
@@ -559,6 +609,11 @@ export function Library({
               ))
             )}
           </div>
+          {panel?.rows(() => {
+            showTrash(false);
+            expand(false);
+            setPane("list");
+          })}
         </div>
         <div className={styles.pop + " " + styles.account}>
           <button
@@ -646,7 +701,14 @@ export function Library({
           )}
         </div>
       </nav>
-      {browsing && actions && trashPreview ? (
+      {panel?.dialog}
+      {panel?.active ? (
+        panel.render({
+          showFolders,
+          list: () => setPane("list"),
+          page: () => setPane("page"),
+        })
+      ) : browsing && actions && trashPreview ? (
         <TrashBrowser
           header={header}
           entries={trash}
