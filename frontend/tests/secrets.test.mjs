@@ -176,3 +176,28 @@ test("large protected files preserve arbitrary bytes and reject changed file dat
     unpack(key, ctx, body, [{ ...files[0], payload: encode(changed) }]),
   );
 });
+
+test("locking during image decryption stops the rest of the scene", async () => {
+  const key = await root(random(32));
+  const stop = new AbortController();
+  const ids = ["first", "second"];
+  const files = ids.map((id) => ({ id, payload: id }));
+  const body = JSON.stringify({
+    elements: ids.map((fileId) => ({ type: "image", fileId })),
+    manifest: ids.map((id) => [id, id]),
+  });
+  const calls = [];
+  const codec = sceneCodec(seal, async (_, __, id) => {
+    calls.push(id);
+    stop.abort();
+    return JSON.stringify({
+      id,
+      mimeType: "image/png",
+      dataURL: "data:image/png;base64,QUJD",
+    });
+  });
+  await assert.rejects(codec.unpack(key, [], body, files, stop.signal), {
+    name: "AbortError",
+  });
+  assert.deepEqual(calls, ["first"]);
+});

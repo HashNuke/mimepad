@@ -110,7 +110,9 @@ export function sceneCodec(
     ctx: string[],
     body: string,
     boxes: BlobBox[],
+    signal?: AbortSignal,
   ) {
+    signal?.throwIfAborted();
     const { elements, appState, manifest } = JSON.parse(body);
     const scene: Scene = { elements, appState, files: Object.create(null) };
     const ids = images(scene);
@@ -120,11 +122,11 @@ export function sceneCodec(
     for (const [fileId, id] of manifest) {
       const box = boxes.find((b) => b.id === id);
       if (!box || !ids.delete(fileId)) throw Error();
-      const file = checked(
-        JSON.parse(await unseal(key, [...ctx, "file", id], box.payload)),
-        fileId,
-      );
+      const data = await unseal(key, [...ctx, "file", id], box.payload);
+      signal?.throwIfAborted();
+      const file = checked(JSON.parse(data), fileId);
       await validateImage(file.dataURL);
+      signal?.throwIfAborted();
       scene.files[fileId] = file;
       cache.push({
         key,

@@ -51,7 +51,7 @@ export class SecretSession {
   private lifetime?: KeyLifetime;
   private vault?: Vault;
   private held: HeldDrafts;
-  private readTicket = 0;
+  private reading?: AbortController;
   private trashGeneration = 0;
   private target?: Prompt;
   private active = false;
@@ -145,6 +145,7 @@ export class SecretSession {
         this.schedule();
       } else {
         if (!this.lifetime.resume(now)) flushSync(() => this.lock(true));
+        else this.schedule();
         document.documentElement.removeAttribute("data-conceal-secrets");
       }
     };
@@ -155,6 +156,9 @@ export class SecretSession {
     for (const event of events)
       document.addEventListener(event, activity, true);
     document.addEventListener("visibilitychange", visibility);
+    document.addEventListener("resume", visibility);
+    window.addEventListener("focus", visibility);
+    window.addEventListener("pageshow", visibility);
     window.addEventListener("pagehide", exit);
     window.addEventListener("mimepad-expired", exit);
     window.addEventListener("beforeunload", protect);
@@ -164,6 +168,9 @@ export class SecretSession {
       for (const event of events)
         document.removeEventListener(event, activity, true);
       document.removeEventListener("visibilitychange", visibility);
+      document.removeEventListener("resume", visibility);
+      window.removeEventListener("focus", visibility);
+      window.removeEventListener("pageshow", visibility);
       window.removeEventListener("pagehide", exit);
       window.removeEventListener("mimepad-expired", exit);
       window.removeEventListener("beforeunload", protect);
@@ -193,7 +200,8 @@ export class SecretSession {
     this.update();
   }
   private resetEditor() {
-    this.readTicket++;
+    this.reading?.abort();
+    this.reading = undefined;
     this.editor?.stop();
     this.editor = undefined;
     this.status = undefined;
@@ -482,7 +490,8 @@ export class SecretSession {
     const v = this.vault;
     if (!v || !target.uid || !(await this.flush()) || v !== this.vault) return;
     this.resetEditor();
-    const ticket = this.readTicket;
+    this.reading = new AbortController();
+    const { signal } = this.reading;
     this.target = target;
     this.status = target.kind === "drawing" ? "files" : "body";
     this.update();
@@ -492,8 +501,8 @@ export class SecretSession {
       if (pending) {
         const record = await pending.draft;
         if (!record) throw Error();
-        const working = await reveal(v, record);
-        if (ticket !== this.readTicket) return;
+        const working = await reveal(v, record, signal);
+        signal.throwIfAborted();
         working.meta.revision--;
         this.show(working);
         this.editor!.restore(record, pending.remote);
@@ -501,10 +510,10 @@ export class SecretSession {
         if (!drafts!.size) this.held.delete(v.folder);
         return;
       }
-      const doc = await read(v, target.uid, this.gate.signal);
-      if (ticket === this.readTicket) this.show(doc);
+      const doc = await read(v, target.uid, signal);
+      if (!signal.aborted) this.show(doc);
     } catch {
-      if (ticket === this.readTicket) {
+      if (!signal.aborted) {
         this.status = target.kind === "drawing" ? "fileError" : "error";
         this.update();
       }

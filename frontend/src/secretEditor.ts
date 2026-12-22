@@ -18,16 +18,24 @@ export type Working = {
   scene?: Scene;
   cache: CachedFile[];
 };
-export async function reveal(v: Vault, record: Sealed): Promise<Working> {
+export async function reveal(
+  v: Vault,
+  record: Sealed,
+  signal: AbortSignal,
+): Promise<Working> {
+  signal.throwIfAborted();
   const { payload, files, ...meta } = record;
   const body = await unseal(v.key, identity(v, meta), payload);
+  signal.throwIfAborted();
   if (meta.kind === "note") return { meta, body, cache: [] };
   const { cache, ...scene } = await unpack(
     v.key,
     context(v, meta),
     body,
     files,
+    signal,
   );
+  signal.throwIfAborted();
   return { meta, scene, body: "", cache };
 }
 export async function read(v: Vault, uid: string, signal: AbortSignal) {
@@ -36,7 +44,7 @@ export async function read(v: Vault, uid: string, signal: AbortSignal) {
     signal,
   );
   if (record.uid !== uid) throw Error();
-  return reveal(v, record);
+  return reveal(v, record, signal);
 }
 export class SecretEditor {
   readonly queue: SecretQueue<Sealed>;
