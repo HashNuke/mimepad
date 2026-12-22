@@ -101,3 +101,18 @@ test("folder expansion requests exactly one parent and forwards cancellation", a
     [],
   );
 });
+
+test("the next document page uses the server cursor without requesting roots", async (t) => {
+  const { notebook } = await import("../src/api.ts");
+  setSession("first");
+  t.after(() => setSession(null));
+  t.mock.method(globalThis, "fetch", async (path) => {
+    const params = new URL(path, "http://localhost").searchParams;
+    assert.equal(params.get("cursor"), "next-page");
+    assert.equal(params.get("navigation"), "false");
+    assert.equal(params.get("folder"), "A");
+    assert.equal(params.has("offset"), false);
+    return Response.json({});
+  });
+  await notebook("8").page({ folder: "A" }, "next-page", false);
+});

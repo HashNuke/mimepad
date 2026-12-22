@@ -196,9 +196,20 @@ export function Workspace({
   const filterKey = JSON.stringify(params);
   const previous = useRef(filterKey);
   const paging = useRef(false);
-  async function refresh(append = false) {
+  const navigationDirty = useRef(false);
+  const reading = useRef<AbortController | null>(null);
+  useEffect(
+    () => () => {
+      reading.current?.abort();
+    },
+    [api, user.session, expired],
+  );
+  async function refresh(append = false, navigation = !append) {
     if (append && paging.current) return;
     const ticket = ++serial.current;
+    reading.current?.abort();
+    const controller = new AbortController();
+    reading.current = controller;
     paging.current = append;
     if (append) setMore("loading");
     else {
@@ -206,17 +217,30 @@ export function Workspace({
       filter(true);
     }
     try {
-      const next = await api.load({
-        ...params,
-        offset: append ? data.documents.length : 0,
-      });
+      const includeRoots = navigation || navigationDirty.current;
+      const next = await api.page(
+        params,
+        append ? data.cursor : null,
+        includeRoots,
+        controller.signal,
+      );
       if (ticket !== serial.current) return;
+      if (append && next.role !== data.role) {
+        if (next.role !== space.role) onRole(next.role);
+        setData((current) => ({ ...current, role: next.role }));
+        await refresh(false, true);
+        return;
+      }
+      if (includeRoots) navigationDirty.current = false;
       if (next.role !== space.role) onRole(next.role);
       setData((current) => {
-        if (!append || next.role !== current.role) return next;
+        const page = includeRoots
+          ? next
+          : { ...next, folders: current.folders };
+        if (!append || next.role !== current.role) return page;
         const seen = new Set(current.documents.map(keyOf));
         return {
-          ...next,
+          ...page,
           documents: [
             ...current.documents,
             ...next.documents.filter((d) => !seen.has(keyOf(d))),
@@ -240,7 +264,7 @@ export function Workspace({
   useEffect(() => {
     if (previous.current === filterKey) return;
     previous.current = filterKey;
-    void refresh();
+    void refresh(false, false);
   }, [filterKey]);
   useEffect(() => {
     if (!viewer) return;
@@ -522,6 +546,7 @@ export function Workspace({
     trashStatus("loading");
     try {
       const result = await api.load({
+        navigation: "false",
         collection: "Trash",
         query,
         title: String(title),
@@ -630,6 +655,7 @@ export function Workspace({
         before.length > 0 &&
         before.every((segment, i) => tree.path(id)[i] === segment);
       if (action !== "moveDocument") {
+        navigationDirty.current = true;
         if (folder && action !== "delete") {
           const path = parent ? tree.path(parent) : [];
           tree.remember(folder, [

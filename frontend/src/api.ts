@@ -50,6 +50,7 @@ export type FolderRow = {
   hasChildren: boolean;
 };
 export type Snapshot = {
+  cursor?: string | null;
   documents: Summary[];
   trashCount: number;
   trashMore: boolean;
@@ -114,6 +115,20 @@ export async function request<T>(
 export type Notebook = ReturnType<typeof notebook>;
 export function notebook(id: string) {
   const root = "/api/w/" + id;
+  const load = (
+    params: Record<string, string | number> = {},
+    signal?: AbortSignal,
+  ) => {
+    const query = new URLSearchParams(
+      Object.entries(params).map(([k, v]) => [k, String(v)]),
+    ).toString();
+    return request<Snapshot>(
+      root + "/library" + (query ? "?" + query : ""),
+      "GET",
+      undefined,
+      signal,
+    );
+  };
   return {
     resolveImage(src: string, origin = location.origin) {
       const path = src.startsWith(origin + "/")
@@ -125,20 +140,21 @@ export function notebook(id: string) {
         : "";
     },
     image: (image: number) => root + "/attachments/" + image,
-    load: (
-      params: Record<string, string | number> = {},
+    load,
+    page: (
+      params: Record<string, string | number>,
+      cursor: string | null | undefined,
+      navigation: boolean,
       signal?: AbortSignal,
-    ) => {
-      const query = new URLSearchParams(
-        Object.entries(params).map(([k, v]) => [k, String(v)]),
-      ).toString();
-      return request<Snapshot>(
-        root + "/library" + (query ? "?" + query : ""),
-        "GET",
-        undefined,
+    ) =>
+      load(
+        {
+          ...params,
+          ...(cursor ? { cursor } : {}),
+          navigation: String(navigation),
+        },
         signal,
-      );
-    },
+      ),
     children: async (parent: string, signal: AbortSignal) => {
       const params = new URLSearchParams({ children: parent });
       const data = await request<Pick<Snapshot, "folders">>(
