@@ -318,7 +318,7 @@ impl NotesServer {
 
     #[tool(
         meta = tool_meta(crate::auth::NOTES),
-        description = "List top-level note folders.",
+        description = "List authorized folder keys, including subfolders. Use each key as returned.",
         annotations(
             read_only_hint = true,
             destructive_hint = false,

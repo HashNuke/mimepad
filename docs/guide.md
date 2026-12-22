@@ -20,6 +20,8 @@ Open **Settings → MCP** and choose your client to copy commands with your serv
 
 Check the requesting client and the MimePad address in your browser. The info icon shows the client ID and server URL. Sign in with your MimePad credentials. Choose **Selected workspaces** to share individual folders or all current and future folders in each selected workspace. **All current and future workspaces** also includes every folder in workspaces you join later. Choose **Allow access**, then ask the client to list your workspaces and the folders of one approved workspace.
 
+Choosing an individual folder shares only that folder. Select each subfolder separately to include it. MCP tools use the flat keys returned by `list_folders`. Refresh the list after restoring a branch, renaming a root folder or moving a folder to or from the top level.
+
 Each connection follows your current permissions. Leaving a workspace suspends access. Rejoining restores only what you approved. Deleting a folder suspends explicit access to it. Restoring the original folder can restore that access during the 31-day recovery period. A replacement folder with the same name receives no explicit permission.
 
 Use **Settings → MCP → Connected clients** to inspect and revoke individual connections. Hover over the connection time or focus it to see the UTC timestamp. Revoking a connection invalidates its tokens immediately. To change the selection, revoke the existing connection first, then reconnect. Approving a new connection leaves every earlier grant active.
@@ -42,10 +44,11 @@ See the [sample configuration](../config.example.toml) for a server behind an HT
 
 Visit the configured `base_url` and sign in with a local account. To make the notebook available behind a reverse proxy, forward `/`, `/assets/*`, `/fonts/*`, `/invite`, `/settings`, `/settings/mcp`, `/w/*`, `/notes/*`, `/drawings/*` and `/api/*` on that origin in addition to the MCP and OAuth paths. Preserve the request origin and use HTTPS for public access. Keep the restricted tunnel setup above separate if the notebook should remain private.
 
-- Open the account menu and choose **Settings** to change the time zone. Search checks note titles and Markdown bodies, plus drawing titles.
+- Expand a folder to load its immediate children. Select its name to see every note and drawing in the branch, including collapsed folders. Use the folder menu to create, rename or move a subfolder. A compact location shows the nearest folder. Hover over it or focus the path control to see the full path.
+- Open the account menu and choose **Settings** to change the time zone. Search checks note titles and Markdown bodies, plus drawing titles. Search starts across the workspace. Check the folder option to search only the selected branch. Changing folders resets that choice.
 - Type directly into a note or switch to source. Images pasted or selected in the editor are stored in SQLite. PNG, JPEG, WebP and GIF uploads are limited to 8 MiB each and must pass decoder size checks.
 - To show a drawing in a note, use Markdown such as `![Plan](/drawings/12)`. Click its thumbnail to open the board. To link back, drag a note from the list onto the board. Document and image links require access to the workspace.
-- Deleting a folder moves its documents to Trash individually. Restore each document within 31 days. Its original folder is recreated if necessary, with a suffix if the name is taken. Empty folders cannot be restored. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
+- Deleting a folder removes the entire branch and moves its documents to Trash individually. Restore each document within 31 days. Its original folder and missing ancestors are recreated if necessary, with a suffix if the name is taken. Empty folders cannot be restored. Expired items become inaccessible even if the server was offline at the deadline. Cleanup runs at startup and hourly. Back up the entire database to include drawings and image data.
 
 #### Workspaces and invitations
 
@@ -63,7 +66,7 @@ In a shared workspace, open **Members** to invite someone by username or generat
 
 Roles apply separately in each workspace. The last Admin must appoint another Admin before leaving. Leaving removes your favorites in that workspace and keeps shared documents in place.
 
-Lists load 50 summaries at a time. Scroll or choose **Load more** to continue. Open a row to fetch its contents. Search covers the entire workspace. Open **Trash** to search deleted documents separately.
+Lists load 50 summaries at a time. Scroll or choose **Load more** to continue. Open a row to fetch its contents. By default, search covers the entire workspace. Open **Trash** to search deleted documents separately.
 
 #### Markdown tables
 
@@ -97,17 +100,17 @@ For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `
 
 ### Install a release
 
-Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.4.2 archives are `mimepad-v1.4.2-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.4.2-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.5.0 archives are `mimepad-v1.5.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.5.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
 
 In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
 
 ```sh
 # Linux x86-64
-archive=mimepad-v1.4.2-x86_64-unknown-linux-gnu.tar.gz
+archive=mimepad-v1.5.0-x86_64-unknown-linux-gnu.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c -
 
 # macOS Apple Silicon
-archive=mimepad-v1.4.2-aarch64-apple-darwin.tar.gz
+archive=mimepad-v1.5.0-aarch64-apple-darwin.tar.gz
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -123,7 +126,7 @@ Builds with update notices show the running version in the account menu. For old
 4. Restart the service with its existing config. Reload the notebook, sign in, verify the running version in the account menu if available and open an existing note.
 
 
-Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 11 to version 12 using compiled Laravel migrations. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords keep working. Clients with a grant that includes `notes` retain notebook access. When refreshing, omit the scope or request only `notes`. Clients that repeat a retired scope must update their configuration. Grants without `notes` no longer authorize access or refresh.
+Stop the old service before starting the new binary or running its account commands. Save a private backup of the config and the complete SQLite database, including any associated journal or WAL files. On first open, MimePad upgrades versions 5 through 12 to version 13 using compiled Laravel migrations. Existing folders stay at the top level. Allow extra time and disk space on first startup for the local SQLite full-text index. Single-user installations keep their folders, notes and grants under `owner`. Each existing account keeps its notebook in Personal. Earlier binaries cannot open the upgraded database. The built-in issuer imports the legacy Argon2id hash into SQLite and removes `oauth.owner_password_hash` from the writable config after committing. Existing passwords keep working. Clients with a grant that includes `notes` retain notebook access. When refreshing, omit the scope or request only `notes`. Clients that repeat a retired scope must update their configuration. Grants without `notes` no longer authorize access or refresh.
 
 If cleanup fails, restore write access and retry. A conflicting legacy hash stops startup. Verify that the database and config belong together before removing the obsolete field. To roll back, stop the service and restore the matching pre-upgrade database and config together before running the old binary. Changes after that backup will be lost on rollback.
 
@@ -191,4 +194,4 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 2. Add a dated section at the top of CHANGELOG.md, such as `## 1.1.0 - 2026-12-19`. Commit the notes and version bump, then push to main.
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
-GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1 and 1.4.2 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1, 1.4.2 and 1.5.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
