@@ -148,3 +148,31 @@ test("an edit while encrypting cannot invalidate the previous scene", async () =
   const { body, files } = await pending;
   await unpack(key, ctx, body, files);
 });
+
+test("large protected files preserve arbitrary bytes and reject changed file data", async () => {
+  const { encode, decode } = await import("../src/secretBox.ts");
+  const bytes = Uint8Array.from({ length: 2 ** 21 + 1 }, (_, i) => i % 256);
+  const encoded = encode(bytes);
+  assert.deepEqual(decode(encoded), bytes);
+  assert.throws(() => decode("!not base64"));
+  const file = {
+    id: "image",
+    name: "private-name.png",
+    mimeType: "image/png",
+    dataURL: "data:image/png;base64," + encoded,
+  };
+  const scene = {
+    elements: [{ type: "image", fileId: file.id }],
+    files: { image: file },
+  };
+  const key = await root(random(32));
+  const ctx = ["workspace", "folder", "drawing", "uid"];
+  const { body, files } = await pack(key, ctx, scene, []);
+  assert(!body.includes(file.name));
+  assert.deepEqual((await unpack(key, ctx, body, files)).files.image, file);
+  const changed = decode(files[0].payload);
+  changed[changed.length - 1] ^= 1;
+  await assert.rejects(
+    unpack(key, ctx, body, [{ ...files[0], payload: encode(changed) }]),
+  );
+});

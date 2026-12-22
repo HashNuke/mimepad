@@ -6,8 +6,13 @@ export function encode(bytes: Uint8Array) {
     raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
   return btoa(raw);
 }
-export const decode = (value: string) =>
-  Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+export function decode(value: string) {
+  // Mapping a string iterator with Uint8Array.from builds a large temporary array.
+  const raw = atob(value);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
 export async function root(bytes: Uint8Array) {
   try {
     return await crypto.subtle.importKey(
