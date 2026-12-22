@@ -1145,6 +1145,14 @@ async fn nested_restore_tracks_surviving_ancestors_and_collisions() -> Result<()
         json!({"op":"renameFolder","folder":"A","name":"Root"}),
     )?;
     child("Root", "B")?;
+    let preview = deleted_page(&lib)?;
+    assert!(
+        preview["trash"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["destination"][1] == "B (2)")
+    );
     for kind in ["note", "drawing"] {
         let entry = trash
             .iter()

@@ -211,6 +211,7 @@ fn resource_error(error: anyhow::Error, fallback: StatusCode) -> StatusCode {
         return match error {
             Error::Missing => StatusCode::NOT_FOUND,
             Error::Busy => StatusCode::SERVICE_UNAVAILABLE,
+            Error::Constraint("duplicate folder") => StatusCode::CONFLICT,
             Error::Constraint(_) => fallback,
             Error::Database => StatusCode::INTERNAL_SERVER_ERROR,
         };
@@ -341,6 +342,7 @@ fn resource_errors_keep_storage_failures_distinct() {
         (Error::Busy, StatusCode::SERVICE_UNAVAILABLE),
         (Error::Database, StatusCode::INTERNAL_SERVER_ERROR),
         (Error::Constraint("constraint"), StatusCode::BAD_REQUEST),
+        (Error::Constraint("duplicate folder"), StatusCode::CONFLICT),
     ] {
         assert_eq!(
             resource_error(error.into(), StatusCode::BAD_REQUEST),

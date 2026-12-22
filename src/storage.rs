@@ -62,6 +62,10 @@ impl From<laravel::Error> for Error {
                 )
             {
                 return Self::Constraint(match server.message.as_str() {
+                    "UNIQUE constraint failed: folders.workspace_id, folders.parent, folders.label"
+                    | "UNIQUE constraint failed: folders.workspace_id, folders.name" => {
+                        "duplicate folder"
+                    }
                     "last admin" => "last admin",
                     "UNIQUE constraint failed: workspaces.slug" => {
                         "UNIQUE constraint failed: workspaces.slug"

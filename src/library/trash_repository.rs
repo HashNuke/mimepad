@@ -126,21 +126,28 @@ impl Store<'_> {
         self.tx.each("SELECT t.id,t.folder,t.color,t.identity,(deleted_at+?1-unixepoch()+86399)/86400,
             CASE WHEN n.id IS NULL THEN 'drawing' ELSE 'note' END,coalesce(n.id,d.id),coalesce(n.title,d.title),
             CASE WHEN ?3 AND instr(n.content,char(0))=0 THEN substr(n.content,1,200) ELSE coalesce(n.content,'') END,t.deleted_at,
-            (WITH RECURSIVE lineage(label,parent,depth) AS (
-              SELECT label,parent,0 FROM recovery_folders WHERE workspace_id=t.workspace_id AND identity=t.identity
-              UNION ALL SELECT f.label,f.parent,l.depth+1 FROM lineage l JOIN recovery_folders f
+            (WITH RECURSIVE lineage(identity,label,parent,depth) AS (
+              SELECT identity,label,parent,0 FROM recovery_folders WHERE workspace_id=t.workspace_id AND identity=t.identity
+              UNION ALL SELECT f.identity,f.label,f.parent,l.depth+1 FROM lineage l JOIN recovery_folders f
                 ON f.workspace_id=t.workspace_id AND f.identity=l.parent)
-             SELECT json_group_array(label ORDER BY depth DESC) FROM lineage)
+             SELECT json_group_array(json_array(l.label,
+               (WITH RECURSIVE choices(label,n) AS (
+                 SELECT l.label,1 UNION ALL SELECT l.label||' ('||(n+1)||')',n+1 FROM choices
+                 WHERE EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=t.workspace_id AND f.identity<>l.identity
+                    AND f.parent=l.parent AND f.label=choices.label)
+                    OR (l.parent IS NULL AND EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=t.workspace_id
+                       AND f.identity<>l.identity AND f.name=choices.label)))
+                SELECT label FROM choices ORDER BY n DESC LIMIT 1)) ORDER BY depth DESC) FROM lineage l)
             FROM trash t LEFT JOIN notes n ON n.workspace_id=t.workspace_id AND n.trash_id=t.id
             LEFT JOIN drawings d ON d.workspace_id=t.workspace_id AND d.trash_id=t.id
             WHERE t.workspace_id=?2 AND t.deleted_at>unixepoch()-?1
             ORDER BY (t.id=?6) DESC, CASE WHEN NOT ?4 THEN t.deleted_at END DESC,t.id DESC LIMIT ?7 OFFSET ?5",
             bind![RETENTION,self.workspace,results.term.is_empty(),page.title,offset,page.focus,limit],
             |(id,folder,color,identity,days,kind,doc,title,body,deleted,path):(i64,String,String,String,i64,String,i64,String,String,i64,String)|{
-                let mut path=serde_json::from_str::<Vec<String>>(&path).unwrap_or_default();
+                let (mut path,destination):(Vec<_>,Vec<_>)=serde_json::from_str::<Vec<(String,String)>>(&path).unwrap_or_default().into_iter().unzip();
                 if path.is_empty(){path.push(folder.clone());}
                 results.push(&title,&body,page.focus==Some(id),|snippet|json!({
-                    "id":id,"folder":folder,"path":path,"color":color,"originalFolderId":identity,
+                    "id":id,"folder":folder,"path":path,"destination":destination,"color":color,"originalFolderId":identity,
                     "kind":"document","daysRemaining":days,"deleted":deleted*1000,
                     "documents":[{"kind":kind,"id":doc,"title":title,"snippet":snippet}]
                 }));
@@ -185,7 +192,7 @@ impl Store<'_> {
         for (identity, parent, label, color) in chain {
             folder=self.tx.one("WITH RECURSIVE choices(label,n) AS (
                 SELECT ?3,1 UNION ALL SELECT ?3||' ('||(n+1)||')',n+1 FROM choices
-                WHERE EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=?1 AND f.parent IS ?2 AND coalesce(f.label,f.name)=choices.label)
+                WHERE EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=?1 AND f.parent=?2 AND f.label=choices.label)
                 OR (?2 IS NULL AND EXISTS(SELECT 1 FROM folders f WHERE f.workspace_id=?1 AND f.name=choices.label)))
               INSERT INTO folders(workspace_id,name,identity,parent,label,color)
               SELECT ?1,CASE WHEN ?2 IS NULL THEN label ELSE 'folder-'||lower(hex(randomblob(16))) END,

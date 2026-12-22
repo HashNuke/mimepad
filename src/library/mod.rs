@@ -216,7 +216,10 @@ impl Library {
             }
             Command::Folder { name } => {
                 validate_folder(&name)?;
-                ensure!(store.insert_folder(&name)?, "folder exists");
+                ensure!(
+                    store.insert_folder(&name)?,
+                    crate::storage::Error::Constraint("duplicate folder")
+                );
                 result = json!({"folder":name});
             }
             Command::Subfolder { parent, name } => {
