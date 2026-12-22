@@ -105,6 +105,8 @@ impl std::error::Error for Conflict {}
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Page {
+    #[serde(skip)]
+    cancelled: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     children: Option<String>,
     cursor: Option<String>,
     navigation: Option<bool>,

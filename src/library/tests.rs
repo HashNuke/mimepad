@@ -1315,3 +1315,18 @@ async fn nested_page_profile() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn nested_cancelled_search_does_not_return_stale_results() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create("A", Some("doc"), "short")?;
+    let mut page = Page {
+        query: "sh".into(),
+        ..Page::default()
+    };
+    let guard = page.cancel_on_drop();
+    drop(guard);
+    assert!(lib.page(page).is_err());
+    Ok(())
+}

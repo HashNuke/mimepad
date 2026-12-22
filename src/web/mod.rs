@@ -275,12 +275,13 @@ async fn page(
     }
 }
 async fn library(
-    axum::extract::Query(page): axum::extract::Query<crate::library::Page>,
+    axum::extract::Query(mut page): axum::extract::Query<crate::library::Page>,
     State(web): State<Web>,
     h: HeaderMap,
     path: Params,
 ) -> Http<Json<serde_json::Value>> {
     let service = Library(scoped(web, h, &path).await?);
+    let _cancel = page.cancel_on_drop();
     resource(move || service.page(page), StatusCode::NOT_FOUND)
         .await
         .map(Json)

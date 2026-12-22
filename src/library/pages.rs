@@ -5,6 +5,33 @@ use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+pub(crate) struct CancelPage(Arc<AtomicBool>);
+
+impl Drop for CancelPage {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+impl Page {
+    pub(crate) fn cancel_on_drop(&mut self) -> CancelPage {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.cancelled = Some(cancelled.clone());
+        CancelPage(cancelled)
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancelled
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Relaxed))
+    }
+}
+
 impl Store<'_> {
     fn scope(&self, page: &Page) -> u64 {
         let mut h = DefaultHasher::new();
@@ -95,8 +122,10 @@ impl Store<'_> {
         if page.title {
             values[6] = crate::storage::value(boundary);
         }
+        ensure!(!page.cancelled(), "Request cancelled");
         self.tx.each_while(sql,values,
           |row:Hit|{
+            if page.cancelled(){return false;}
             let Some(snippet)=snippet(&row.title,&row.body,&term) else{return true;};
             if skip>0{skip-=1;return true;}
             let path=match serde_json::from_str::<Vec<(String,String)>>(&row.trail){
@@ -109,6 +138,7 @@ impl Store<'_> {
                 "path":labels,"pathIds":ids}));
             rows.len()<51
           })?;
+        ensure!(!page.cancelled(), "Request cancelled");
         if let Some(e) = error {
             return Err(e.into());
         }
