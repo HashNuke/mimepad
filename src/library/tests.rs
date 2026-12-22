@@ -620,6 +620,18 @@ async fn scoped_mcp_intersects_membership_and_live_folder_identity() -> Result<(
     let scoped = repo.tool_notebook(&access, 3);
     let restricted = Library(repo.tool_notebook(&access, 3));
     assert!(restricted.read("notes", 1).is_err());
+    db.batch("UPDATE folders SET label='Visible',parent=(SELECT identity FROM folders WHERE workspace_id=3 AND name='hidden') WHERE name='public' AND workspace_id=3")?;
+    let virtual_roots = restricted.snapshot()?;
+    assert_eq!(virtual_roots["folders"][0]["label"], "Visible");
+    assert!(!virtual_roots.to_string().contains("hidden"));
+    assert!(
+        command(
+            &restricted,
+            json!({"op":"subfolder","name":"leak","parent":"hidden"})
+        )
+        .is_err()
+    );
+    db.batch("UPDATE folders SET label=NULL,parent=NULL WHERE name='public' AND workspace_id=3")?;
     assert!(
         command(
             &restricted,
@@ -1014,6 +1026,92 @@ async fn attachment_associations_batch_without_claiming_unresolved_ids() -> Resu
     assert!(
         queries <= 11,
         "association writes took {queries} statements"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn nested_folder_page_and_lazy_children() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let lib = Library(repo.for_user(1)?);
+    lib.0.create("A", Some("direct"), "text")?;
+    lib.0.create("outside", Some("other"), "text")?;
+    let child = |parent: &str, name: &str| {
+        command(&lib, json!({"op":"subfolder","parent":parent,"name":name}))
+    };
+    let b = child("A", "B")?["folder"].as_str().unwrap().to_owned();
+    let c = child("A", "C")?["folder"].as_str().unwrap().to_owned();
+    let d = child(&b, "D")?["folder"].as_str().unwrap().to_owned();
+    assert!(child("A", "B").is_err());
+    child(&c, "D")?;
+    for (folder, title) in [(&b, "child"), (&c, "sibling"), (&d, "deep")] {
+        command(
+            &lib,
+            json!({"op":"create","kind":"drawing","folder":folder,"title":title}),
+        )?;
+    }
+    let page = |args| lib.page(serde_json::from_value(args)?);
+    let roots = page(json!({"folder":"A"}))?;
+    assert_eq!(roots["folders"].as_array().unwrap().len(), 2);
+    assert_eq!(roots["documents"].as_array().unwrap().len(), 4);
+    let deep = roots["documents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["title"] == "deep")
+        .unwrap();
+    assert_eq!(deep["path"], json!(["A", "B", "D"]));
+    let children = page(json!({"children":"A"}))?;
+    assert_eq!(children["folders"].as_array().unwrap().len(), 2);
+    assert_eq!(children["folders"][0]["hasChildren"], true);
+    assert!(children.get("documents").is_none());
+    assert_eq!(
+        page(json!({"folder":b,"query":"sibling","scoped":true}))?["documents"],
+        json!([])
+    );
+    assert!(command(&lib, json!({"op":"moveFolder","folder":"A","parent":d})).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn nested_identity_isolation_and_query_count() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let a = Library(repo.for_user(1)?);
+    let b = Library(repo.for_user(2)?);
+    a.0.create_folder("A")?;
+    b.0.create_folder("private")?;
+    assert!(command(&a, json!({"op":"subfolder","name":"B","parent":"private"})).is_err());
+    let nested = command(&a, json!({"op":"subfolder","name":"B","parent":"A"}))?;
+    let key = nested["folder"].as_str().unwrap();
+    a.0.create(key, Some("entry"), "markdown")?;
+    command(&a, json!({"op":"renameFolder","folder":key,"name":"B2"}))?;
+    assert_eq!(a.0.read(1, 1, 1)?["folder"], key);
+    assert!(
+        command(
+            &b,
+            json!({"op":"moveFolder","folder":key,"parent":"private"})
+        )
+        .is_err()
+    );
+    let tx = a.0.tool_read()?.0;
+    let (page, queries) = crate::storage::count_queries(|| {
+        a.0.store(&tx).documents(&Page {
+            folder: Some("A".into()),
+            ..Page::default()
+        })
+    });
+    assert_eq!(page?[0]["path"], json!(["A", "B2"]));
+    assert_eq!(queries, 1);
+    drop(tx);
+    let moved = command(&a, json!({"op":"moveFolder","folder":key,"parent":null}))?;
+    assert_eq!(moved["folder"], "B2");
+    assert_eq!(a.0.read(1, 1, 1)?["folder"], "B2");
+    assert_eq!(
+        a.page(Page {
+            folder: Some("A".into()),
+            ..Page::default()
+        })?["documents"],
+        json!([])
     );
     Ok(())
 }

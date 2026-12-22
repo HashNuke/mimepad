@@ -5,6 +5,7 @@ mod repository;
 mod targets;
 use targets::Targets;
 mod trash_repository;
+mod tree_repository;
 const RETENTION: i64 = 31 * 24 * 3600;
 use crate::notes::{Notebook, validate_folder};
 use anyhow::{Result, ensure};
@@ -38,6 +39,14 @@ pub enum Command {
     },
     Folder {
         name: String,
+    },
+    Subfolder {
+        parent: String,
+        name: String,
+    },
+    MoveFolder {
+        folder: String,
+        parent: Option<String>,
     },
     RenameFolder {
         folder: String,
@@ -95,6 +104,8 @@ impl std::error::Error for Conflict {}
 #[derive(Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 pub struct Page {
+    children: Option<String>,
+    scoped: bool,
     offset: u32,
     focus: Option<i64>,
     query: String,
@@ -119,11 +130,16 @@ impl Library {
         };
         let (role, address) = self.0.authorize(&tx, Permission::Read)?;
 
+        if let Some(parent) = page.children.as_deref() {
+            let folders = store.children(Some(parent))?;
+            tx.commit()?;
+            return Ok(json!({"folders":folders}));
+        }
         let mut documents = store.documents(&page)?;
         let more = documents.len() > 50;
         documents.truncate(50);
         let browsing = page.collection == "Trash";
-        let count = if role >= Permission::Edit {
+        let count = if self.0.access.is_none() && role >= Permission::Edit {
             store.trash_count()?
         } else {
             0
@@ -152,11 +168,14 @@ impl Library {
             Permission::Edit => "editor",
             Permission::Admin => "admin",
         };
-        let result = json!({"folders":store.folders()?,"documents":documents,"trash":trash,"trashCount":count,"trashMore":trash_more,"more":more,"role":role,"address":address});
+        let result = json!({"folders":store.children(None)?,"documents":documents,"trash":trash,"trashCount":count,"trashMore":trash_more,"more":more,"role":role,"address":address});
         tx.commit()?;
         Ok(result)
     }
     pub fn execute(&self, command: Command) -> Result<Value> {
+        // Browser-only commands include workspace-wide operations. Tool
+        // actions enter through Notebook with their own exact-folder checks.
+        ensure!(self.0.access.is_none(), policy::Denied);
         self.0.mutate(command.permission(), |store, address| {
             self.apply(command, store, address)
         })
@@ -209,10 +228,18 @@ impl Library {
             Command::Folder { name } => {
                 validate_folder(&name)?;
                 ensure!(store.insert_folder(&name)?, "folder exists");
+                result = json!({"folder":name});
+            }
+            Command::Subfolder { parent, name } => {
+                validate_folder(&name)?;
+                result = json!({"folder":store.subfolder(&parent,&name)?});
+            }
+            Command::MoveFolder { folder, parent } => {
+                result = json!({"folder":store.move_folder(&folder,parent.as_deref())?});
             }
             Command::RenameFolder { folder, name } => {
                 validate_folder(&name)?;
-                store.rename_folder(&folder, &name)?;
+                result = json!({"folder":store.rename_folder(&folder,&name)?});
             }
             Command::Color { folder, color } => store.color(&folder, &color)?,
             Command::TimeZone { zone } => {

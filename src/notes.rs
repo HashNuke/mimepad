@@ -105,7 +105,7 @@ impl Repository {
                 );
             } else {
                 ensure!(
-                    matches!(version, 5..=12) && app == 1296649537,
+                    matches!(version, 5..=13) && app == 1296649537,
                     "unrecognized MimePad database version"
                 );
             }
@@ -152,7 +152,7 @@ impl Repository {
             application: app.clone(),
         };
         ensure!(
-            db.one::<i64>("PRAGMA user_version", [])? == 12,
+            db.one::<i64>("PRAGMA user_version", [])? == 13,
             "incomplete migrations"
         );
         ensure!(
@@ -258,7 +258,7 @@ mod tests {
         for _ in 0..2 {
             let (repo, _) = Repository::open(dir.path(), &url).await?;
             let db = repo.connect()?;
-            assert_eq!(db.one::<i64>("PRAGMA user_version", [])?, 12);
+            assert_eq!(db.one::<i64>("PRAGMA user_version", [])?, 13);
             db.rows("SELECT scene, revision, trash_id FROM drawings", [])?;
             db.rows("SELECT revision,auto_title,starred,trash_id FROM notes", [])?;
             db.rows("SELECT digest,bytes FROM attachments", [])?;
