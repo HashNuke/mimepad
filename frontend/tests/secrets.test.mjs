@@ -201,3 +201,36 @@ test("locking during image decryption stops the rest of the scene", async () => 
   });
   assert.deepEqual(calls, ["first"]);
 });
+
+test("rapid drawing edits share pending image encryption and retry after failure", async () => {
+  const key = await root(random(32));
+  const ctx = ["workspace", "folder", "drawing", "uid"];
+  const scene = {
+    elements: [{ type: "image", fileId: "p" }],
+    files: {
+      p: {
+        id: "p",
+        mimeType: "image/png",
+        dataURL: "data:image/png;base64,QUJD",
+      },
+    },
+  };
+  let calls = 0;
+  const codec = sceneCodec(async (...args) => {
+    if (++calls === 1) throw Error("failed seal");
+    return seal(...args);
+  }, unseal);
+  await assert.rejects(codec.pack(key, ctx, scene, []));
+  const edits = await Promise.all(
+    Array.from({ length: 6 }, (_, x) => {
+      scene.elements[0].x = x;
+      return codec.pack(key, ctx, scene, []);
+    }),
+  );
+  assert.equal(calls, 2);
+  assert.equal(new Set(edits.map((e) => e.files[0].id)).size, 1);
+  assert.deepEqual(
+    edits.map((e) => JSON.parse(e.body).elements[0].x),
+    [0, 1, 2, 3, 4, 5],
+  );
+});

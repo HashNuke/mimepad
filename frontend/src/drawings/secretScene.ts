@@ -62,6 +62,32 @@ export function sceneCodec(
   seal: (key: CryptoKey, ctx: string[], value: string) => Promise<string>,
   unseal: (key: CryptoKey, ctx: string[], value: string) => Promise<string>,
 ) {
+  // One codec per editor. Pointer updates can arrive while a paste is sealing.
+  const pending = new Map<
+    string,
+    {
+      key: CryptoKey;
+      scope: string;
+      url: string;
+      result: Promise<CachedFile>;
+    }
+  >();
+  async function sealFile(
+    key: CryptoKey,
+    ctx: string[],
+    file: BinaryFiles[string],
+  ) {
+    await validateImage(file.dataURL);
+    const id = crypto.randomUUID();
+    const payload = await seal(key, [...ctx, "file", id], JSON.stringify(file));
+    return {
+      key,
+      scope: JSON.stringify(ctx),
+      fileId: file.id,
+      url: file.dataURL,
+      box: { id, payload },
+    };
+  }
   async function pack(
     key: CryptoKey,
     ctx: string[],
@@ -69,13 +95,14 @@ export function sceneCodec(
     previous: CachedFile[],
   ) {
     scene = structuredClone(scene);
+    const scope = JSON.stringify(ctx);
     const cache: CachedFile[] = [];
     for (const fileId of images(scene)) {
       const file = checked(scene.files[fileId], fileId);
       const same = previous.find(
         (c) =>
           c.key === key &&
-          c.scope === JSON.stringify(ctx) &&
+          c.scope === scope &&
           c.fileId === fileId &&
           c.url === file.dataURL,
       );
@@ -83,20 +110,22 @@ export function sceneCodec(
         cache.push(same);
         continue;
       }
-      await validateImage(file.dataURL);
-      const id = crypto.randomUUID();
-      const payload = await seal(
-        key,
-        [...ctx, "file", id],
-        JSON.stringify(file),
-      );
-      cache.push({
-        key,
-        scope: JSON.stringify(ctx),
-        fileId,
-        url: file.dataURL,
-        box: { id, payload },
-      });
+      const task = pending.get(fileId);
+      if (
+        task?.key === key &&
+        task.scope === scope &&
+        task.url === file.dataURL
+      ) {
+        cache.push(await task.result);
+        continue;
+      }
+      const result = sealFile(key, ctx, file);
+      pending.set(fileId, { key, scope, url: file.dataURL, result });
+      try {
+        cache.push(await result);
+      } finally {
+        if (pending.get(fileId)?.result === result) pending.delete(fileId);
+      }
     }
     const body = JSON.stringify({
       elements: scene.elements,

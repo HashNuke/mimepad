@@ -10,7 +10,7 @@ import { context, identity, type Meta, type Vault } from "./secretRecords";
 import { SecretQueue } from "./secretQueue";
 import { seal, unseal } from "./secretBox";
 import type { SaveState } from "./types";
-const { pack, unpack } = sceneCodec(seal, unseal);
+const { unpack } = sceneCodec(seal, unseal);
 export type Sealed = Meta & { payload: string; files: BlobBox[] };
 export type Working = {
   meta: Meta;
@@ -48,6 +48,7 @@ export async function read(v: Vault, uid: string, signal: AbortSignal) {
 }
 export class SecretEditor {
   readonly queue: SecretQueue<Sealed>;
+  private readonly pack = sceneCodec(seal, unseal).pack;
   private remote: Set<string>;
   private controller = new AbortController();
   private v: Vault;
@@ -79,7 +80,7 @@ export class SecretEditor {
     const ticket = ++this.ticket;
     this.queue.edit(async () => {
       const packed = scene
-        ? await pack(this.v.key, context(this.v, next), scene, cache)
+        ? await this.pack(this.v.key, context(this.v, next), scene, cache)
         : undefined;
       if (packed && this.ticket === ticket) this.current.cache = packed.cache;
       const payload = await seal(
