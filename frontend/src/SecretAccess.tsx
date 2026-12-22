@@ -1,7 +1,15 @@
 import { useState, type ReactNode } from "react";
-import { LockKeyhole, ShieldAlert, FolderLock } from "lucide-react";
-import { Modal } from "./Controls";
+import {
+  FileText,
+  PenTool,
+  LockKeyhole,
+  ShieldAlert,
+  FolderLock,
+} from "lucide-react";
+import { Modal, Skeleton } from "./Controls";
 import { useText } from "./i18n";
+import lib from "./Library.module.css";
+
 import s from "./SecretFolder.module.css";
 
 type Submit = "ready" | "pending" | "error";
@@ -69,6 +77,7 @@ export function CreateSecretFolder({
           />
         </label>
         {mismatch && <span role="alert">{t("secret.mismatch")}</span>}
+        <div className={s.hint}>{t("secret.titles")}</div>
         <label className={s.ack}>
           <input
             type="checkbox"
@@ -107,12 +116,24 @@ export function SecretAccess({
   name,
   state,
   showFolders,
+  documents,
+  selected,
+  onSelect,
+  onCancel,
+  onMore,
+  paging,
   onUnlock,
   onRemove,
 }: {
   name: string;
   state: LockState;
   showFolders: ReactNode;
+  documents: { id: number; title: string; kind?: "drawing" | "note" }[];
+  selected?: string;
+  onSelect: (id?: number) => void;
+  onCancel: () => void;
+  onMore: () => void;
+  paging: "more" | "loading" | "error" | "end";
   onUnlock: (password: string) => void;
   onRemove: () => void;
 }) {
@@ -120,66 +141,130 @@ export function SecretAccess({
     busy = state === "unlocking";
   const [password, change] = useState("");
   const concealed = state === "hidden" || state === "unavailable";
-  return (
-    <main className={s.gate}>
-      <div className={s.toggle}>{showFolders}</div>
-      <div className={s.center}>
-        <div className={s.seal}>
-          <LockKeyhole />
+  if (concealed)
+    return (
+      <main className={s.gate}>
+        <div className={s.toggle}>{showFolders}</div>
+        <div className={s.center}>
+          <div className={s.seal}>
+            <LockKeyhole />
+          </div>
+          <h2>{t(state === "hidden" ? "secret.hidden" : "secret.noAccess")}</h2>
         </div>
-        <h2>
-          {state === "hidden"
-            ? t("secret.hidden")
-            : state === "unavailable"
-              ? t("secret.noAccess")
-              : name}
-        </h2>
-        {!concealed && (
-          <>
-            <p role="status">
-              {t(
-                state === "relocked"
-                  ? "secret.relocked"
-                  : state === "draft"
-                    ? "secret.draft"
-                    : "secret.prompt",
-              )}
+      </main>
+    );
+  return (
+    <>
+      <section className={lib.index} aria-label={name}>
+        <div className={s.listTop}>
+          <div className={s.line}>
+            {showFolders}
+            <LockKeyhole />
+            <h2 className="truncate">{name}</h2>
+          </div>
+          <div className={s.hint}>{t("secret.pick")}</div>
+          {(state === "draft" || state === "relocked") && (
+            <p role="status" className={s.warning}>
+              {t(state === "draft" ? "secret.draft" : "secret.relocked")}
             </p>
-            <form
-              autoComplete="off"
-              aria-busy={busy}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (password && !busy) {
-                  onUnlock(password);
-                  change("");
-                }
-              }}
+          )}
+        </div>
+        <div className={s.rows} aria-busy={paging === "loading"}>
+          {documents.map((doc) => (
+            <button
+              key={doc.id}
+              className={s.item}
+              onClick={() => onSelect(doc.id)}
             >
-              <label>
-                {t("secret.password")}
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => change(e.target.value)}
-                  aria-invalid={state === "wrong"}
-                />
-              </label>
-              {state === "wrong" && <div role="alert">{t("secret.wrong")}</div>}
-              <button className="primary" disabled={busy || !password}>
-                {t(busy ? "secret.unlocking" : "secret.unlock")}
-              </button>
-            </form>
-            <p className={s.hint}>{t("secret.timing")}</p>
-            <button className={s.secondary} onClick={onRemove} disabled={busy}>
-              {t("secret.remove")}
+              {doc.kind === "drawing" ? (
+                <PenTool aria-label={t("library.drawing")} />
+              ) : (
+                <FileText aria-label={t("library.note")} />
+              )}
+              <span className="truncate">
+                {doc.title ||
+                  t(
+                    doc.kind === "drawing"
+                      ? "secret.untitled"
+                      : "library.untitled",
+                  )}
+              </span>
             </button>
-          </>
-        )}
-      </div>
-    </main>
+          ))}
+          {paging === "loading" ? (
+            <Skeleton label={t("secret.loadingTitles")} rows={2} />
+          ) : (
+            paging !== "end" && (
+              <>
+                {paging === "error" && (
+                  <p role="alert">{t("secret.moreError")}</p>
+                )}
+                <button className={s.more} onClick={onMore}>
+                  {t(paging === "error" ? "shared.retry" : "library.more")}
+                </button>
+              </>
+            )
+          )}
+        </div>
+        <div className={s.footer}>
+          <button onClick={() => onSelect()}>{t("secret.unlock")}</button>
+          <button className={s.secondary} onClick={onRemove}>
+            {t("secret.remove")}
+          </button>
+        </div>
+      </section>
+      <main className={lib.page}>
+        <div className={s.center}>
+          <div className={s.seal}>
+            <LockKeyhole />
+          </div>
+          <h2>{name}</h2>
+          <p>{t("secret.protected")}</p>
+          <small className={s.hint}>{t("secret.titles")}</small>
+        </div>
+      </main>
+      {selected !== undefined && (
+        <Modal
+          title={t("secret.unlock")}
+          onClose={() => {
+            change("");
+            onCancel();
+          }}
+        >
+          <p className={s.target}>{selected}</p>
+          <p>{t("secret.prompt")}</p>
+          <form
+            autoComplete="off"
+            aria-busy={busy}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (password && !busy) {
+                onUnlock(password);
+                change("");
+              }
+            }}
+          >
+            <label>
+              {t("secret.password")}
+              <input
+                data-initial-focus
+                type="password"
+                autoComplete="off"
+                value={password}
+                disabled={busy}
+                onChange={(e) => change(e.target.value)}
+                aria-invalid={state === "wrong"}
+              />
+            </label>
+            {state === "wrong" && <div role="alert">{t("secret.wrong")}</div>}
+            <button className="primary" disabled={busy || !password}>
+              {t(busy ? "secret.unlocking" : "secret.unlock")}
+            </button>
+          </form>
+          <p className={s.hint}>{t("secret.timing")}</p>
+        </Modal>
+      )}
+    </>
   );
 }
 

@@ -2,13 +2,24 @@ import { IntlProvider, useIntl } from "react-intl";
 import type { ReactNode } from "react";
 
 const en = {
+  "secret.titles":
+    "Titles are visible while locked and stored unencrypted. Keep private details inside the document.",
+  "secret.pick": "Choose a document to unlock this folder.",
+  "secret.protected": "Note text, drawings and embedded files are encrypted.",
+  "secret.drawing": "Drawing title",
+  "secret.files": "Opening encrypted drawing and files…",
+  "secret.fileError":
+    "Couldn’t open an encrypted file. The drawing hasn’t been changed.",
+  "secret.plain": "Titles are unencrypted",
+  "secret.untitled": "Untitled drawing",
+  "secret.moreError": "Couldn’t load more titles.",
   "secret.remove": "Delete secret folder",
   "secret.verify": "Verify your account",
   "secret.account": "MimePad account password",
   "secret.verifyHint":
     "Enter your account password to delete {folder}. This won’t unlock the folder.",
   "secret.danger":
-    "All notes in this folder, including its Trash, will be permanently deleted. You can’t undo this.",
+    "All notes, drawings and embedded files, including those in this folder’s Trash, will be permanently deleted. You can’t undo this.",
   "secret.type": "Type “{folder}” to confirm",
   "secret.verifyError": "Couldn’t verify your account. Try again.",
   "secret.deleting": "Deleting…",
@@ -28,7 +39,7 @@ const en = {
   "secret.hint":
     "Use a long, unique passphrase. You’ll need it each time you unlock this folder.",
   "secret.ack":
-    "I understand that if I forget this password, I’ll lose access to these notes permanently.",
+    "I understand that if I forget this password, I’ll permanently lose access to all notes, drawings and embedded files, including those in Trash.",
   "secret.mismatch": "Passwords don’t match.",
   "secret.createError":
     "Couldn’t create the folder. Check your connection and try again.",
@@ -51,7 +62,7 @@ const en = {
   "secret.search": "Search this folder",
   "secret.local":
     "Search runs on this device. It may download every note in this folder.",
-  "secret.progress": "Checked {done} of {total} notes",
+  "secret.progress": "Checked {done} of {total} documents",
   "secret.partial": "Partial results",
   "secret.cancelled": "Search stopped. Results are incomplete.",
   "secret.changed":
@@ -59,7 +70,7 @@ const en = {
   "secret.offline": "Connection lost. Some notes haven’t been checked.",
   "secret.restart": "Restart search",
   "secret.none": "No matches in this folder",
-  "secret.complete": "All notes checked",
+  "secret.complete": "All documents checked",
   "secret.unsafe": "Couldn’t encrypt changes. Locking will lose unsaved edits.",
   "secret.preview": "Preview",
   "secret.edit": "Edit",
@@ -401,13 +412,25 @@ const en = {
 };
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
+  "secret.titles":
+    "Los títulos se ven con la carpeta bloqueada y se guardan sin cifrar. Guarda los datos privados dentro del documento.",
+  "secret.pick": "Elige un documento para desbloquear la carpeta.",
+  "secret.protected":
+    "El texto, los dibujos y los archivos incluidos están cifrados.",
+  "secret.drawing": "Título del dibujo",
+  "secret.files": "Abriendo el dibujo y sus archivos cifrados…",
+  "secret.fileError":
+    "No se pudo abrir un archivo cifrado. El dibujo no se ha modificado.",
+  "secret.plain": "Los títulos no se cifran",
+  "secret.untitled": "Dibujo sin título",
+  "secret.moreError": "No se pudieron cargar más títulos.",
   "secret.remove": "Eliminar carpeta secreta",
   "secret.verify": "Verifica tu cuenta",
   "secret.account": "Contraseña de la cuenta de MimePad",
   "secret.verifyHint":
     "Introduce la contraseña de tu cuenta para eliminar {folder}. Esto no desbloqueará la carpeta.",
   "secret.danger":
-    "Todas las notas de esta carpeta, incluida su papelera, se eliminarán para siempre. Esta acción es irreversible.",
+    "Todas las notas, dibujos y archivos incluidos, también los de la papelera, se eliminarán para siempre. Esta acción es irreversible.",
   "secret.type": "Escribe «{folder}» para confirmar",
   "secret.verifyError": "No se pudo verificar tu cuenta. Inténtalo de nuevo.",
   "secret.deleting": "Eliminando…",
@@ -428,7 +451,7 @@ const es: Record<Message, string> = {
   "secret.hint":
     "Usa una frase larga y única. La necesitarás cada vez que desbloquees la carpeta.",
   "secret.ack":
-    "Entiendo que si olvido esta contraseña, perderé el acceso a estas notas para siempre.",
+    "Entiendo que si olvido esta contraseña, perderé para siempre el acceso a notas, dibujos y archivos, incluidos los de la papelera.",
   "secret.mismatch": "Las contraseñas no coinciden.",
   "secret.createError":
     "No se pudo crear la carpeta. Comprueba tu conexión e inténtalo de nuevo.",
@@ -452,7 +475,7 @@ const es: Record<Message, string> = {
   "secret.search": "Buscar en esta carpeta",
   "secret.local":
     "La búsqueda se realiza en este dispositivo y puede descargar todas las notas de la carpeta.",
-  "secret.progress": "{done} de {total} notas revisadas",
+  "secret.progress": "{done} de {total} documentos revisados",
   "secret.partial": "Resultados parciales",
   "secret.cancelled": "Búsqueda detenida. Los resultados están incompletos.",
   "secret.changed":
@@ -460,7 +483,7 @@ const es: Record<Message, string> = {
   "secret.offline": "Se perdió la conexión. Quedan notas por revisar.",
   "secret.restart": "Reiniciar búsqueda",
   "secret.none": "Sin coincidencias en esta carpeta",
-  "secret.complete": "Se revisaron todas las notas",
+  "secret.complete": "Se revisaron todos los documentos",
   "secret.unsafe":
     "No se pudieron cifrar los cambios. Al bloquear se perderán los cambios sin guardar.",
   "secret.preview": "Vista previa",

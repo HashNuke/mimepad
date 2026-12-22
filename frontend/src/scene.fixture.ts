@@ -89,3 +89,49 @@ export async function thumbnail() {
     new Blob([svg.outerHTML], { type: "image/svg+xml" }),
   );
 }
+
+// A self-contained image file referenced by a native, editable Excalidraw scene.
+export function trailMap() {
+  const file = {
+    id: "lake-view",
+    mimeType: "image/svg+xml",
+    created: 1,
+    dataURL:
+      "data:image/svg+xml;base64," +
+      btoa(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="360" height="210" viewBox="0 0 360 210"><rect width="360" height="210" fill="#cfe8ff"/><circle cx="266" cy="51" r="29" fill="#ffda79"/><path d="M0 130L105 28L170 110L222 58L360 147V210H0" fill="#618a86"/><path d="M68 64L105 28L135 66L108 54L93 62L84 54" fill="white"/><path d="M0 138Q55 98 144 129T360 105V210H0" fill="#235555"/><path d="M0 149H360V210H0" fill="#609cbd"/><path d="M217 158h64m-50 10h63m-88 12h60" stroke="#fff1ba" stroke-width="4"/></svg>',
+      ),
+  } as import("@excalidraw/excalidraw/types").BinaryFileData;
+  const elements = convertToExcalidrawElements([
+    {
+      type: "image",
+      fileId: file.id,
+      status: "saved",
+      x: 0,
+      y: 0,
+      width: 360,
+      height: 210,
+    },
+    {
+      type: "ellipse",
+      x: 65,
+      y: 93,
+      width: 95,
+      height: 60,
+      strokeColor: "#6741d9",
+      strokeWidth: 3,
+    },
+    {
+      type: "arrow",
+      x: 113,
+      y: 230,
+      points: [
+        [0, 0],
+        [-24, -37],
+        [5, -78],
+      ],
+      strokeColor: "#6741d9",
+    },
+  ]);
+  return { elements, files: { [file.id]: file }, scrollToContent: true };
+}

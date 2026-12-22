@@ -1472,11 +1472,56 @@ export const SecretLocked: Story = {
   args: { secret: "locked" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await expect(
-      c.getByLabelText(/Folder password|Contraseña de la carpeta/),
-    ).toBeVisible();
+    await expect(c.getByText("First light")).toBeVisible();
+    await expect(c.getByText("Trail map")).toBeVisible();
     await expect(c.queryByText("Field journal")).toBeNull();
-    await expect(c.queryByText("First light")).toBeNull();
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(c.queryByText(/footbridge/)).toBeNull();
+    await expect(canvasElement.querySelector("canvas,textarea")).toBeNull();
+  },
+};
+export const SecretPage: Story = {
+  args: { secret: "locked" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(
+      c.getByRole("button", { name: /Load more|Cargar más/ }),
+    );
+    await expect(c.getByText("Winter walk")).toBeVisible();
+    await userEvent.click(c.getByText("Winter walk"));
+    await expect(c.getByRole("dialog")).toBeVisible();
+    await userEvent.click(
+      within(c.getByRole("dialog")).getByRole("button", {
+        name: /^Close$|^Cerrar$/,
+      }),
+    );
+    await expect(c.queryByRole("dialog")).toBeNull();
+    await expect(c.getByText("Winter walk")).toBeVisible();
+  },
+};
+export const SecretDrawing: Story = {
+  args: { secret: "drawing", pane: "page" },
+};
+export const SecretDrawingFiles: Story = {
+  args: { secret: "files", pane: "page" },
+};
+export const SecretFileError: Story = {
+  args: { secret: "fileError", pane: "page" },
+};
+export const SecretOpenDrawing: Story = {
+  args: { secret: "locked" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(c.getByText("Trail map"));
+    await expect(canvasElement.querySelector("canvas")).toBeNull();
+    await userEvent.type(
+      c.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "example{enter}",
+    );
+    await waitFor(
+      () => expect(canvasElement.querySelector(".board canvas")).toBeTruthy(),
+      { timeout: 5000 },
+    );
   },
 };
 export const SecretCreate: Story = { args: { secret: "create" } };
@@ -1511,9 +1556,7 @@ export const SecretRelock: Story = {
     );
     await expect(c.queryByText("Field journal")).toBeNull();
     await expect(c.queryByDisplayValue("First light")).toBeNull();
-    await expect(
-      c.getByLabelText(/Folder password|Contraseña de la carpeta/),
-    ).toBeVisible();
+    await expect(c.getByText("First light")).toBeVisible();
   },
 };
 export const SecretSearch: Story = { args: { secret: "scanning" } };
@@ -1616,6 +1659,7 @@ export const SecretUnlock: Story = {
   args: { secret: "locked" },
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
+    await userEvent.click(c.getByText("First light"));
     await userEvent.type(
       c.getByLabelText(/Folder password|Contraseña de la carpeta/),
       "example{enter}",
@@ -1623,9 +1667,12 @@ export const SecretUnlock: Story = {
     await expect(
       c.getByRole("button", { name: /Unlocking|Desbloqueando/ }),
     ).toBeDisabled();
-    await waitFor(() => expect(c.getByText("First light")).toBeVisible(), {
-      timeout: 2500,
-    });
+    await waitFor(
+      () => expect(c.getByDisplayValue("First light")).toBeVisible(),
+      {
+        timeout: 2500,
+      },
+    );
   },
 };
 export const SecretCreateAndWrite: Story = {
@@ -1677,7 +1724,7 @@ export const SecretSearchRetry: Story = {
     await waitFor(
       () =>
         expect(
-          c.getByText(/All notes checked|Se revisaron todas/),
+          c.getByText(/All documents checked|Se revisaron todos/),
         ).toBeVisible(),
       { timeout: 2000 },
     );
@@ -1711,7 +1758,7 @@ export const SecretLockSearch: Story = {
       c.getAllByRole("button", { name: /Lock now|Bloquear ahora/ })[0],
     );
     await expect(c.queryByDisplayValue("lake")).toBeNull();
-    await expect(c.queryByText("Sketchbook ideas")).toBeNull();
+    await expect(c.queryByText(/Three small studies/)).toBeNull();
     await expect(c.queryByRole("progressbar")).toBeNull();
   },
 };
@@ -1732,14 +1779,17 @@ export const SecretEdit: Story = {
       c.getAllByRole("button", { name: /Lock now|Bloquear ahora/ })[0],
     );
     await expect(c.queryByDisplayValue(/A heron/)).toBeNull();
+    await userEvent.click(c.getByText("First light"));
     await userEvent.type(
       c.getByLabelText(/Folder password|Contraseña de la carpeta/),
       "example{enter}",
     );
-    await waitFor(() => expect(c.getByText("First light")).toBeVisible(), {
-      timeout: 2000,
-    });
-    await userEvent.click(c.getByText("First light"));
+    await waitFor(
+      () => expect(c.getByDisplayValue("First light")).toBeVisible(),
+      {
+        timeout: 2000,
+      },
+    );
     await expect(c.getByDisplayValue(/A heron/)).toBeVisible();
   },
 };
@@ -1762,13 +1812,17 @@ export const SecretDiscardUnsealed: Story = {
     await userEvent.click(
       c.getAllByRole("button", { name: /Lock now|Bloquear ahora/ })[0],
     );
+    await userEvent.click(c.getByText("First light"));
     await userEvent.type(
       c.getByLabelText(/Folder password|Contraseña de la carpeta/),
       "example{enter}",
     );
-    await waitFor(() => expect(c.getByText("First light")).toBeVisible(), {
-      timeout: 2500,
-    });
+    await waitFor(
+      () => expect(c.getByDisplayValue("First light")).toBeVisible(),
+      {
+        timeout: 2500,
+      },
+    );
     await expect(c.queryByDisplayValue(/unsealed/)).toBeNull();
   },
 };
@@ -1790,6 +1844,9 @@ export const SecretDraftIsolation: Story = {
     await userEvent.click(
       c.getByRole("button", { name: /Locked folder 2|Carpeta bloqueada 2/ }),
     );
+    await userEvent.click(
+      c.getByRole("button", { name: /^Unlock folder$|^Desbloquear carpeta$/ }),
+    );
     await userEvent.type(
       c.getByLabelText(/Folder password|Contraseña de la carpeta/),
       "example{enter}",
@@ -1804,5 +1861,50 @@ export const SecretDraftIsolation: Story = {
       { timeout: 2500 },
     );
     await expect(c.queryByDisplayValue(/First light/)).toBeNull();
+  },
+};
+
+export const SecretPrompt: Story = { args: { secret: "prompt" } };
+export const SecretPageLoading: Story = { args: { secret: "paging" } };
+export const SecretPageError: Story = { args: { secret: "pageError" } };
+export const SecretChooseDrawing: Story = {
+  args: { secret: "failed", pane: "page" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.type(
+      c.getByLabelText(/Note title|Título de la nota/),
+      " draft",
+    );
+    await userEvent.click(
+      c.getAllByRole("button", { name: /Lock now|Bloquear ahora/ })[0],
+    );
+    await userEvent.click(c.getByText("Trail map"));
+    await userEvent.type(
+      c.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "example{enter}",
+    );
+    await waitFor(
+      () => expect(c.getByDisplayValue("Trail map")).toBeVisible(),
+      { timeout: 2500 },
+    );
+    await expect(c.queryByDisplayValue(/First light/)).toBeNull();
+  },
+};
+export const SecretSearchUnopened: Story = {
+  args: { secret: "reading" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.type(
+      c.getByLabelText(/Search this folder|Buscar en esta carpeta/),
+      "Snow tracks",
+    );
+    await waitFor(
+      () =>
+        expect(
+          c.getByText(/All documents checked|Se revisaron todos/),
+        ).toBeVisible(),
+      { timeout: 2500 },
+    );
+    await expect(c.getByText("Winter walk")).toBeVisible();
   },
 };

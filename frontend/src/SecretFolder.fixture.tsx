@@ -1,3 +1,5 @@
+import { Drawing } from "./drawings";
+import { trailMap } from "./scene.fixture";
 import { useEffect, useRef, useState } from "react";
 import { FolderLock, FilePlus2 } from "lucide-react";
 import { useText } from "./i18n";
@@ -24,6 +26,12 @@ const sample: SecretDocument[] = [
     body: "I reached the footbridge before sunrise. The whole lake was still, except for two grebes by the reeds.\n\n## Next visit\n\n- Bring the small sketchbook\n- Try the east trail at dawn\n- Check the water level by the bridge",
   },
   {
+    id: 6,
+    kind: "drawing",
+    title: "Trail map",
+    body: "",
+  },
+  {
     id: 2,
     title: "Sketchbook ideas",
     body: "Three small studies of the lake, each from the same bench at a different hour.",
@@ -38,6 +46,10 @@ const sample: SecretDocument[] = [
     title: "Seeds for spring",
     body: "Sweet peas along the fence and thyme by the steps.",
   },
+];
+const extra: SecretDocument[] = [
+  { id: 7, title: "Winter walk", body: "Snow tracks on the path." },
+  { id: 8, title: "May garden", body: "The beans have sprouted." },
 ];
 const latest = "A pair of grebes crossed the lake just before sunrise.";
 const scans: Scan[] = [
@@ -59,6 +71,12 @@ const locks: LockState[] = [
 export type SecretScene =
   | LockState
   | Scan
+  | "drawing"
+  | "files"
+  | "fileError"
+  | "paging"
+  | "pageError"
+  | "prompt"
   | "browse"
   | "create"
   | "createError"
@@ -96,7 +114,7 @@ function deleted(
       {
         id: note.id,
         title: note.title,
-        kind: "note",
+        kind: note.kind ?? "note",
         folder,
         snippet: "",
         date: "",
@@ -108,20 +126,43 @@ function deleted(
 // Storybook simulates outcomes with sample data. No authentication or storage.
 export function useSecretDemo(
   initial?: SecretScene,
-): (LibraryPanel & { save: SaveState; dismiss: () => void }) | undefined {
+  theme?: "light" | "dark",
+):
+  | (LibraryPanel & { locked: boolean; save: SaveState; dismiss: () => void })
+  | undefined {
   const t = useText();
-  const [scene, set] = useState<SecretScene>(initial ?? "browse");
+  const [scene, set] = useState<SecretScene>(
+    initial === "prompt" || initial === "paging" || initial === "pageError"
+      ? "locked"
+      : (initial ?? "browse"),
+  );
+  const [prompt, ask] = useState(
+    initial === "wrong" || initial === "unlocking" || initial === "prompt",
+  );
+  const [paging, more] = useState<"more" | "loading" | "error" | "end">(
+    initial === "paging"
+      ? "loading"
+      : initial === "pageError"
+        ? "error"
+        : "more",
+  );
   const [name, rename] = useState("Field journal");
   const [id, selectFolder] = useState(1);
   const [folders, setFolders] = useState([1, 2]);
-  const [notes, update] = useState(initial === "empty" ? [] : sample);
+  const [notes, update] = useState(
+    initial === "empty" ? [] : [...sample, ...extra],
+  );
   const [trash, move] = useState<SecretDocument[]>([
     { id: 5, title: "River walk", body: "The path by the lake is open again." },
   ]);
   const [draft, setDraft] = useState<SecretDocument>();
   // Only synthetic fixture data lives here. The app must retain sealed drafts only.
   const held = useRef(new Map<number, SecretDocument>());
-  const [selected, select] = useState(1);
+  const [selected, select] = useState(
+    initial === "drawing" || initial === "files" || initial === "fileError"
+      ? 6
+      : 1,
+  );
   const [query, change] = useState(
     initial === "none"
       ? "alpine"
@@ -172,6 +213,7 @@ export function useSecretDemo(
   function reset(next: SecretScene) {
     clearTimeout(timer.current);
     clearTimeout(write.current);
+    ask(false);
     setScan(undefined);
     change("");
     status("saved");
@@ -188,10 +230,10 @@ export function useSecretDemo(
       reset("browse");
       next();
     });
-  const add = () => {
+  const add = (kind: "drawing" | "note" = "note") => {
     const id =
-      Math.max(0, ...notes.map((n) => n.id), ...trash.map((n) => n.id)) + 1;
-    update([{ id, title: "", body: "" }, ...notes]);
+      Math.max(8, ...notes.map((n) => n.id), ...trash.map((n) => n.id)) + 1;
+    update([{ id, kind, title: "", body: "" }, ...notes]);
     select(id);
     reset("reading");
   };
@@ -199,12 +241,13 @@ export function useSecretDemo(
     .filter(
       (n) =>
         !query ||
-        [n.title, n.body].some((x) =>
+        [n.title, n.kind === "drawing" ? "" : n.body].some((x) =>
           x.toLowerCase().includes(query.trim().toLowerCase()),
         ),
     )
     .map((n) => ({
       id: n.id,
+      kind: n.kind,
       title: n.title,
       excerpt: query ? n.body : undefined,
     }));
@@ -233,6 +276,7 @@ export function useSecretDemo(
   };
   return {
     active,
+    locked,
     save,
     dismiss: () => {
       held.current.clear();
@@ -245,7 +289,7 @@ export function useSecretDemo(
       ? {
           label: t("secret.newNote"),
           icon: <FilePlus2 />,
-          onClick: () => proceed(add),
+          onClick: () => proceed(() => add()),
           pane: "page",
         }
       : {
@@ -266,9 +310,10 @@ export function useSecretDemo(
             if (key !== id || !active) {
               setDraft(undefined);
               reset(held.current.has(key) ? "draft" : "locked");
+              more("more");
               selectFolder(key);
               rename(key === 1 ? "Field journal" : "Garden plans");
-              update(key === 1 ? sample : []);
+              update(key === 1 ? [...sample, ...extra] : []);
               move([]);
               select(1);
             }
@@ -342,22 +387,46 @@ export function useSecretDemo(
         <SecretAccess
           key={id}
           showFolders={nav.showFolders}
+          documents={(id === 1 && paging !== "end"
+            ? notes.slice(0, 5)
+            : notes
+          ).map(({ id, title, kind }) => ({ id, title, kind }))}
+          paging={id === 1 && notes.length > 5 ? paging : "end"}
+          onMore={() => {
+            more("end");
+          }}
+          onSelect={(key) => {
+            select(key ?? 0);
+            ask(true);
+          }}
+          selected={
+            !remove && prompt
+              ? notes.find((n) => n.id === selected)?.title || label
+              : undefined
+          }
+          onCancel={() => {
+            ask(false);
+            reset(held.current.has(id) ? "draft" : "locked");
+          }}
           name={label}
           state={remove ? "locked" : (scene as LockState)}
           onRemove={() => set("verify")}
           onUnlock={() => {
             const retained = held.current.get(id);
-            const retryDraft = scene === "draft" || !!retained;
+            const recover = retained && (!selected || retained.id === selected);
+            const retryDraft = recover || (!retained && scene === "draft");
             set("unlocking");
             later(() => {
               set(retryDraft ? "failed" : "reading");
               if (retryDraft) status("failed");
-              if (retained) {
+              if (recover) {
                 select(retained.id);
                 setDraft(retained);
                 held.current.delete(id);
               }
-              nav.list();
+              ask(false);
+              if (recover || selected) nav.page();
+              else nav.list();
             });
           }}
         />
@@ -366,6 +435,16 @@ export function useSecretDemo(
           key={scene === "compare" ? "compare" : selected}
           {...nav}
           name={name}
+          onDrawing={() => proceed(() => add("drawing"))}
+          board={
+            note?.kind === "drawing" ? (
+              <Drawing
+                theme={theme}
+                initialData={note.id === 6 ? trailMap() : { elements: [] }}
+                onLinkOpen={(_, event) => event.preventDefault()}
+              />
+            ) : undefined
+          }
           notes={results}
           selected={note}
           query={query}
@@ -373,7 +452,11 @@ export function useSecretDemo(
           unsafe={scene === "unsafe"}
           latest={note?.title + "\n" + latest}
           status={
-            scene === "titles" || scene === "body" || scene === "error"
+            scene === "titles" ||
+            scene === "body" ||
+            scene === "error" ||
+            scene === "files" ||
+            scene === "fileError"
               ? scene
               : undefined
           }
@@ -410,9 +493,15 @@ export function useSecretDemo(
             proceed(() => {
               select(key);
               if (!scan) reset("reading");
+              const pending = held.current.get(id);
+              if (pending?.id === key) {
+                setDraft(pending);
+                status("failed");
+                held.current.delete(id);
+              }
             })
           }
-          onNew={() => proceed(add)}
+          onNew={() => proceed(() => add())}
           onEdit={edit}
           onRetry={retry}
           onKeep={retry}

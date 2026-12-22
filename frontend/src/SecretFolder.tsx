@@ -3,6 +3,7 @@ import Markdown from "react-markdown";
 import {
   ArrowLeft,
   FileText,
+  PenTool,
   LockKeyhole,
   LockKeyholeOpen,
   Plus,
@@ -22,13 +23,20 @@ import s from "./SecretFolder.module.css";
 
 export type Scan =
   "scanning" | "changed" | "cancelled" | "offline" | "complete";
-export type SecretSummary = { id: number; title: string; excerpt?: string };
+export type SecretSummary = {
+  kind?: "drawing" | "note";
+  id: number;
+  title: string;
+  excerpt?: string;
+};
 export type SecretDocument = SecretSummary & { body: string };
 type Props = {
   name: string;
   notes: SecretSummary[];
   selected?: SecretDocument;
-  status?: "titles" | "body" | "error";
+  status?: "titles" | "body" | "error" | "files" | "fileError";
+  board?: ReactNode;
+  onDrawing: () => void;
   save: SaveState;
   unsafe?: boolean;
   latest?: string;
@@ -83,6 +91,8 @@ export function SecretFolder({
   name,
   notes,
   selected: note,
+  board,
+  onDrawing,
   save,
   unsafe,
   latest,
@@ -112,6 +122,7 @@ export function SecretFolder({
   const t = useText();
   const [dialog, setDialog] = useState(initialDialog);
   const [preview, setPreview] = useState(!!initialPreview);
+  const drawing = note?.kind === "drawing";
   const close = () => setDialog(undefined);
   const create = () => {
     setPreview(false);
@@ -141,6 +152,15 @@ export function SecretFolder({
             <h2 className="truncate">{name}</h2>
             <IconButton label={t("secret.newNote")} onClick={create}>
               <Plus />
+            </IconButton>
+            <IconButton
+              label={t("library.new.drawing")}
+              onClick={() => {
+                onDrawing();
+                page();
+              }}
+            >
+              <PenTool />
             </IconButton>
             {lock}
           </div>
@@ -207,10 +227,19 @@ export function SecretFolder({
                   page();
                 }}
               >
-                <FileText />
+                {n.kind === "drawing" ? (
+                  <PenTool aria-label={t("library.drawing")} />
+                ) : (
+                  <FileText />
+                )}
                 <span>
                   <strong className="truncate">
-                    {n.title || t("library.untitled")}
+                    {n.title ||
+                      t(
+                        n.kind === "drawing"
+                          ? "secret.untitled"
+                          : "library.untitled",
+                      )}
                   </strong>
                   {n.excerpt && <small>{n.excerpt}</small>}
                 </span>
@@ -251,15 +280,17 @@ export function SecretFolder({
           {note && !status && (
             <>
               <SaveStatus state={save} />
-              <button
-                className="outline"
-                aria-pressed={preview}
-                onClick={() => setPreview(!preview)}
-              >
-                {t(preview ? "secret.edit" : "secret.preview")}
-              </button>
+              {!drawing && (
+                <button
+                  className="outline"
+                  aria-pressed={preview}
+                  onClick={() => setPreview(!preview)}
+                >
+                  {t(preview ? "secret.edit" : "secret.preview")}
+                </button>
+              )}
               <IconButton
-                label={t("menu.delete.note")}
+                label={t(drawing ? "menu.delete.drawing" : "menu.delete.note")}
                 onClick={() => setDialog("delete")}
               >
                 <Trash2 />
@@ -278,13 +309,22 @@ export function SecretFolder({
             <span>{t("secret.lock")}</span>
           </button>
         </div>
-        {status === "body" || status === "titles" ? (
+        {status === "body" || status === "titles" || status === "files" ? (
           <div className={s.paper}>
-            <Skeleton label={t("secret.loading")} rows={4} />
+            <Skeleton
+              label={t(status === "files" ? "secret.files" : "secret.loading")}
+              rows={4}
+            />
           </div>
-        ) : status === "error" ? (
+        ) : status === "error" || status === "fileError" ? (
           <div className={s.empty}>
-            <p role="alert">{t("secret.unavailable")}</p>
+            <p role="alert">
+              {t(
+                status === "fileError"
+                  ? "secret.fileError"
+                  : "secret.unavailable",
+              )}
+            </p>
             <button className="outline" onClick={onRetry}>
               {t("shared.retry")}
             </button>
@@ -308,41 +348,60 @@ export function SecretFolder({
                 </button>
               </div>
             ) : null}
-            <div className={s.paper}>
-              {preview ? (
-                <article>
-                  <h1>{note.title}</h1>
-                  <Markdown
-                    skipHtml
-                    disallowedElements={["img", "a"]}
-                    unwrapDisallowed
-                  >
-                    {note.body}
-                  </Markdown>
-                </article>
-              ) : (
-                <>
-                  <input
-                    className={s.title}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-label={t("library.noteTitle")}
-                    value={note.title}
-                    placeholder={t("library.untitled")}
-                    onChange={(e) => onEdit({ ...note, title: e.target.value })}
-                  />
-                  <textarea
-                    className={s.body}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-label={t("note.source")}
-                    placeholder={t("note.start")}
-                    value={note.body}
-                    onChange={(e) => onEdit({ ...note, body: e.target.value })}
-                  />
-                </>
-              )}
-            </div>
+            {drawing ? (
+              <>
+                <input
+                  className={s.drawingTitle}
+                  aria-label={t("secret.drawing")}
+                  value={note.title}
+                  placeholder={t("secret.untitled")}
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(e) => onEdit({ ...note, title: e.target.value })}
+                />
+                {board}
+              </>
+            ) : (
+              <div className={s.paper}>
+                {preview ? (
+                  <article>
+                    <h1>{note.title}</h1>
+                    <Markdown
+                      skipHtml
+                      disallowedElements={["img", "a"]}
+                      unwrapDisallowed
+                    >
+                      {note.body}
+                    </Markdown>
+                  </article>
+                ) : (
+                  <>
+                    <input
+                      className={s.title}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label={t("library.noteTitle")}
+                      value={note.title}
+                      placeholder={t("library.untitled")}
+                      onChange={(e) =>
+                        onEdit({ ...note, title: e.target.value })
+                      }
+                    />
+                    <textarea
+                      className={s.body}
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label={t("note.source")}
+                      placeholder={t("note.start")}
+                      value={note.body}
+                      onChange={(e) =>
+                        onEdit({ ...note, body: e.target.value })
+                      }
+                    />
+                  </>
+                )}
+              </div>
+            )}
           </>
         ) : (
           <div className={s.empty}>
@@ -353,7 +412,7 @@ export function SecretFolder({
         )}
         <div className={s.footer}>
           <ShieldCheck />
-          {t("secret.timing")}
+          {t("secret.plain")} · {t("secret.timing")}
         </div>
       </main>
       {dialog === "trash" && (
@@ -386,7 +445,10 @@ export function SecretFolder({
         />
       )}
       {dialog === "delete" && note && (
-        <Modal title={t("menu.delete.note")} onClose={close}>
+        <Modal
+          title={t(drawing ? "menu.delete.drawing" : "menu.delete.note")}
+          onClose={close}
+        >
           <p>{note.title}</p>
           <p>{t("trash.keep")}</p>
           <div className="modal-footer">

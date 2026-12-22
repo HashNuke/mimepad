@@ -123,7 +123,7 @@ export function Workspace({
 }: Demo) {
   const t = useText(),
     intl = useIntl();
-  const panel = useSecretDemo(secret);
+  const panel = useSecretDemo(secret, theme);
   const [settings, showSettings] = useState(!!settingsOpen);
   const [timeZone, setZone] = useState(
     Intl.DateTimeFormat()
@@ -830,7 +830,11 @@ export function Workspace({
             setLoad(undefined);
             open(docs[0]);
           }}
-          startPane={pane ?? (query || !item ? "list" : "page")}
+          startPane={
+            panel?.locked
+              ? "list"
+              : (pane ?? (query || !item ? "list" : "page"))
+          }
           onStar={(d) =>
             setItems((all) =>
               all.map((x) =>
