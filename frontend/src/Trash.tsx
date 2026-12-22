@@ -36,11 +36,13 @@ function title(entry: TrashEntry) {
 
 export function Trash({
   entries,
+  state,
   canPurge = true,
   actions,
   onClose,
 }: {
   entries: TrashEntry[];
+  state?: "loading" | "error";
   canPurge?: boolean;
   actions?: Pick<LibraryActions, "restore" | "purge">;
   onClose: () => void;
@@ -79,7 +81,11 @@ export function Trash({
   return (
     <Modal title={t("trash.title")} onClose={onClose}>
       <p className={styles.retention}>{t("trash.retention")}</p>
-      {entries.length === 0 ? (
+      {state === "error" ? (
+        <p role="alert">{t("space.failed")}</p>
+      ) : state === "loading" ? (
+        <p role="status">{t("library.loading")}</p>
+      ) : entries.length === 0 ? (
         <div role="status" className={styles.empty}>
           <Trash2 />
           {t("trash.empty")}
@@ -163,6 +169,7 @@ export function TrashBrowser({
   onList,
 }: {
   entries: TrashEntry[];
+  state?: "loading" | "error";
   preview: TrashPreview;
   header: ReactNode;
   term: string;

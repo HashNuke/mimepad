@@ -1,3 +1,4 @@
+import { PageTail, type PageState } from "./SecretAccess";
 import { RowMenu } from "./ItemMenu";
 import { useRef } from "react";
 import { useState, type ReactNode } from "react";
@@ -24,7 +25,13 @@ import lib from "./Library.module.css";
 import s from "./SecretFolder.module.css";
 
 export type Scan =
-  "scanning" | "changed" | "cancelled" | "offline" | "complete";
+  | "unavailable"
+  | "limited"
+  | "scanning"
+  | "changed"
+  | "cancelled"
+  | "offline"
+  | "complete";
 export type SecretSummary = {
   kind?: "drawing" | "note";
   id: number;
@@ -34,6 +41,11 @@ export type SecretSummary = {
 export type SecretDocument = SecretSummary & { body: string };
 type Props = {
   timers?: { idle: number; hidden: number };
+  paging?: PageState;
+  onMore?: () => void;
+  onTrash?: () => void;
+  trashState?: "loading" | "error";
+  deleting?: boolean;
   name: string;
   notes: SecretSummary[];
   selected?: SecretDocument;
@@ -106,6 +118,11 @@ export function SecretRows({
 export function SecretFolder({
   timers = { idle: 15, hidden: 15 },
   name,
+  paging,
+  onMore,
+  onTrash,
+  trashState,
+  deleting,
   notes,
   selected: note,
   board,
@@ -161,7 +178,7 @@ export function SecretFolder({
     empty = !notes.length && !search && !status;
   return (
     <>
-      <section className={lib.index} aria-label={t("secret.new")}>
+      <section data-secret className={lib.index} aria-label={t("secret.new")}>
         <div className={s.listTop}>
           <div className={s.line}>
             {showFolders}
@@ -214,7 +231,7 @@ export function SecretFolder({
                   aria-label={t("secret.search")}
                 />
               )}
-              {search.state !== "complete" && (
+              {search.state !== "complete" && search.state !== "limited" && (
                 <>
                   <span>
                     {t("secret.progress", {
@@ -263,6 +280,9 @@ export function SecretFolder({
               </button>
             ))
           )}
+          {!search && paging && onMore && (
+            <PageTail state={paging} next={onMore} />
+          )}
           {search?.state === "complete" && !notes.length && (
             <p role="status">{t("secret.none")}</p>
           )}
@@ -278,13 +298,26 @@ export function SecretFolder({
           )}
         </div>
         <div className={s.footer}>
-          <button onClick={() => setDialog("trash")}>
+          {trashState === "error" && (
+            <span role="alert">{t("space.failed")}</span>
+          )}
+          <button
+            onClick={() => {
+              onTrash?.();
+              setDialog("trash");
+            }}
+          >
             <Trash2 />
             {t("secret.trash")}
           </button>
         </div>
       </section>
-      <main className={lib.page}>
+      <main
+        data-secret
+        inert={deleting}
+        aria-busy={deleting}
+        className={lib.page}
+      >
         <div className={s.bar}>
           <IconButton
             label={t("library.back")}
@@ -435,6 +468,7 @@ export function SecretFolder({
       {dialog === "trash" && (
         <Trash
           entries={trash}
+          state={trashState}
           onClose={close}
           actions={{
             restore: (e) => {

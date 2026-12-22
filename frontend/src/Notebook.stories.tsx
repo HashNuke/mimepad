@@ -1509,6 +1509,19 @@ export const SecretPage: Story = {
 };
 export const SecretDrawing: Story = {
   args: { secret: "drawing", pane: "page" },
+  play: async ({ canvasElement }) => {
+    await waitFor(() =>
+      expect(canvasElement.querySelector(".board canvas")).toBeTruthy(),
+    );
+    const trigger = canvasElement.querySelector(
+      ".board .default-sidebar-trigger",
+    );
+    if (trigger) await expect(trigger).not.toBeVisible();
+    const shortcut = canvasElement.querySelector(
+      '.board input[aria-keyshortcuts="0"]',
+    );
+    if (shortcut) await expect(shortcut).not.toBeVisible();
+  },
 };
 export const SecretDrawingFiles: Story = {
   args: { secret: "files", pane: "page" },
@@ -1545,6 +1558,14 @@ export const SecretValidation: Story = {
     const fields = c
       .getByRole("dialog")
       .querySelectorAll('input[type="password"]');
+    for (const field of fields) await userEvent.type(field, "short");
+    await userEvent.click(form.getByRole("checkbox"));
+    await expect(
+      form.getByRole("button", {
+        name: /Create secret folder|Crear carpeta secreta/,
+      }),
+    ).toBeDisabled();
+    for (const field of fields) await userEvent.clear(field);
     await userEvent.type(fields[0], "story sample only");
     await userEvent.type(fields[1], "oops");
     await expect(form.getByRole("alert")).toBeVisible();
@@ -1624,6 +1645,17 @@ export const SecretConflict: Story = {
 };
 export const SecretCompare: Story = {
   args: { secret: "compare", pane: "page" },
+  play: async ({ canvasElement }) => {
+    const dialog = await within(canvasElement).findByRole("dialog");
+    const root = canvasElement.ownerDocument.documentElement;
+    try {
+      root.setAttribute("data-conceal-secrets", "");
+      await expect(dialog).not.toBeVisible();
+    } finally {
+      root.removeAttribute("data-conceal-secrets");
+    }
+    await expect(dialog).toBeVisible();
+  },
 };
 export const SecretLeave: Story = { args: { secret: "leave", pane: "page" } };
 export const SecretEncryptionFailed: Story = {

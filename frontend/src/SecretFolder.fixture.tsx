@@ -477,6 +477,7 @@ export function useSecretDemo(
           board={
             note?.kind === "drawing" ? (
               <Drawing
+                protectedContent
                 theme={theme}
                 initialData={note.id === 6 ? trailMap() : { elements: [] }}
                 onLinkOpen={(_, event) => event.preventDefault()}

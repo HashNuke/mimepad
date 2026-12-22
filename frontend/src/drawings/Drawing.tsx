@@ -5,11 +5,15 @@ import { Skeleton, SaveStatus } from "../Controls";
 import type { SaveState } from "../types";
 import { Excalidraw } from "@excalidraw/excalidraw";
 import "@excalidraw/excalidraw/index.css";
-import type { ExcalidrawProps } from "@excalidraw/excalidraw/types";
+import type {
+  ExcalidrawProps,
+  ExcalidrawImperativeAPI,
+} from "@excalidraw/excalidraw/types";
 import { useEffect, useMemo, useRef, type ReactNode, useState } from "react";
 import { parseTable } from "./render";
 import { Modal } from "../Controls";
 export function Drawing({
+  protectedContent,
   initialData,
   theme,
   onChange,
@@ -24,18 +28,49 @@ export function Drawing({
   | "viewModeEnabled"
   | "excalidrawAPI"
   | "onLinkOpen"
->) {
+> & { protectedContent?: boolean }) {
+  const api = useRef<ExcalidrawImperativeAPI | null>(null);
+  // Excalidraw persists Mermaid input and library publication settings locally.
+  // Keep these dialogs out of protected boards, including keyboard entry points.
+  const protectedChange: ExcalidrawProps["onChange"] = (
+    elements,
+    state,
+    files,
+  ) => {
+    if (state.openSidebar || state.openDialog?.name === "ttd") {
+      api.current?.updateScene({
+        appState: { openSidebar: null, openDialog: null },
+      });
+      return;
+    }
+    onChange?.(elements, state, files);
+  };
   return (
-    <div className="board">
+    <div className="board" data-protected={protectedContent}>
       <Excalidraw
+        validateEmbeddable={protectedContent ? () => false : undefined}
         initialData={initialData}
         theme={theme}
-        onChange={onChange}
+        aiEnabled={protectedContent ? false : undefined}
+        onChange={protectedContent ? protectedChange : onChange}
         viewModeEnabled={viewModeEnabled}
-        excalidrawAPI={excalidrawAPI}
+        excalidrawAPI={
+          protectedContent
+            ? (instance) => {
+                api.current = instance;
+                excalidrawAPI?.(instance);
+              }
+            : excalidrawAPI
+        }
         onLinkOpen={onLinkOpen}
         UIOptions={{
-          canvasActions: { loadScene: false, saveToActiveFile: false },
+          canvasActions: {
+            ...(protectedContent
+              ? { export: false as const, saveAsImage: false }
+              : {}),
+            loadScene: false,
+            saveToActiveFile: false,
+          },
         }}
       />
     </div>

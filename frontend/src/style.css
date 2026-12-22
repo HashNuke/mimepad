@@ -339,3 +339,15 @@ dialog pre {
 .mp dialog h2[tabindex="-1"]:focus {
   outline: none;
 }
+.board[data-protected]
+  .excalidraw
+  .sidebar-trigger__label-element:has(.default-sidebar-trigger),
+.board[data-protected] .excalidraw [data-testid="toolbar-embeddable"] {
+  display: none;
+}
+/* Native modal dialogs paint in the top layer, outside ancestor opacity. */
+html[data-conceal-secrets],
+html[data-conceal-secrets] *,
+html[data-conceal-secrets] dialog::backdrop {
+  visibility: hidden !important;
+}

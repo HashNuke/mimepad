@@ -36,7 +36,7 @@ const en = {
   "secret.password": "Folder password",
   "secret.confirm": "Confirm password",
   "secret.hint":
-    "Use a long, unique passphrase. You’ll need it each time you unlock this folder.",
+    "Use a unique passphrase of at least 15 characters. You’ll need it each time you unlock this folder.",
   "secret.ack":
     "I understand that if I forget this password, I’ll permanently lose access to all notes, drawings and embedded files, including those in Trash.",
   "secret.mismatch": "Passwords don’t match.",
@@ -68,6 +68,7 @@ const en = {
   "secret.offline": "Connection lost. Some notes haven’t been checked.",
   "secret.restart": "Restart search",
   "secret.none": "No matches in this folder",
+  "secret.limited": "Showing the first 100 matches. Refine your search.",
   "secret.complete": "All documents checked",
   "secret.unsafe": "Couldn’t encrypt changes. Locking will lose unsaved edits.",
   "secret.preview": "Preview",
@@ -445,7 +446,7 @@ const es: Record<Message, string> = {
   "secret.password": "Contraseña de la carpeta",
   "secret.confirm": "Confirmar contraseña",
   "secret.hint":
-    "Usa una frase larga y única. La necesitarás cada vez que desbloquees la carpeta.",
+    "Usa una frase única de al menos 15 caracteres. La necesitarás cada vez que desbloquees la carpeta.",
   "secret.ack":
     "Entiendo que si olvido esta contraseña, perderé para siempre el acceso a notas, dibujos y archivos, incluidos los de la papelera.",
   "secret.mismatch": "Las contraseñas no coinciden.",
@@ -478,6 +479,8 @@ const es: Record<Message, string> = {
   "secret.offline": "Se perdió la conexión. Quedan notas por revisar.",
   "secret.restart": "Reiniciar búsqueda",
   "secret.none": "Sin coincidencias en esta carpeta",
+  "secret.limited":
+    "Se muestran los primeros 100 resultados. Ajusta la búsqueda.",
   "secret.complete": "Se revisaron todos los documentos",
   "secret.unsafe":
     "No se pudieron cifrar los cambios. Al bloquear se perderán los cambios sin guardar.",

@@ -59,6 +59,7 @@ const collections = {
 const formats = { note: "note", drawing: "drawing", folder: "folder" };
 const glyphs = { note: FileText, drawing: PenTool, folder: FolderPlus };
 export type LibraryPanel = {
+  hasRows?: boolean;
   active: boolean;
   onLeave: (next: () => void) => void;
   create?: {
@@ -531,14 +532,14 @@ export function Library({
             {actions && (
               <IconButton
                 label={t("library.new.folder")}
-                onClick={() => open("folder")}
+                onClick={() => leavePanel(() => open("folder"))}
               >
                 <Plus />
               </IconButton>
             )}
           </div>
           <div className={styles.folderList}>
-            {tree ? (
+            {tree && !tree.roots.length && panel?.hasRows ? null : tree ? (
               <FolderTree
                 key={tree.generation}
                 {...tree}
@@ -561,8 +562,12 @@ export function Library({
                           actions={actions}
                           portal={portal}
                           onOpen={() => go({ folder: node.id })}
-                          onCreate={(kind) => open(kind, node.id)}
-                          onSubfolder={() => open("folder", node.id)}
+                          onCreate={(kind) =>
+                            leavePanel(() => open(kind, node.id))
+                          }
+                          onSubfolder={() =>
+                            leavePanel(() => open("folder", node.id))
+                          }
                           onMoveFolder={() =>
                             setFolderDialog({ action: "move", folder: node.id })
                           }
@@ -587,7 +592,7 @@ export function Library({
                   actions={actions}
                   onDialog={setDialog}
                   onOpen={() => go({ folder: name })}
-                  onCreate={(kind) => open(kind, name)}
+                  onCreate={(kind) => leavePanel(() => open(kind, name))}
                 >
                   <button
                     aria-current={

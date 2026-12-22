@@ -30,7 +30,10 @@ export function CreateSecretFolder({
     [checked, check] = useState(false);
   const mismatch = !!again && again !== password;
   const valid =
-    !!name.trim() && !!password.trim() && password === again && checked;
+    !!name.trim() &&
+    Array.from(password.trim()).length >= 15 &&
+    password === again &&
+    checked;
   return (
     <Modal title={t("secret.create")} onClose={onClose}>
       <form
