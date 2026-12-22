@@ -1474,7 +1474,11 @@ export const SecretLocked: Story = {
     const c = within(canvasElement);
     await expect(c.getByText("First light")).toBeVisible();
     await expect(c.getByText("Trail map")).toBeVisible();
-    await expect(c.queryByText("Field journal")).toBeNull();
+    await expect(
+      c
+        .getAllByText("Field journal")
+        .some((el) => el.getClientRects().length > 0),
+    ).toBe(true);
     await expect(c.queryByRole("dialog")).toBeNull();
     await expect(c.queryByText(/footbridge/)).toBeNull();
     await expect(canvasElement.querySelector("canvas,textarea")).toBeNull();
@@ -1558,7 +1562,11 @@ export const SecretRelock: Story = {
     await userEvent.click(
       c.getAllByRole("button", { name: /Lock now|Bloquear ahora/ })[0],
     );
-    await expect(c.queryByText("Field journal")).toBeNull();
+    await expect(
+      c
+        .getAllByText("Field journal")
+        .some((el) => el.getClientRects().length > 0),
+    ).toBe(true);
     await expect(c.queryByDisplayValue("First light")).toBeNull();
     await expect(c.getByText("First light")).toBeVisible();
   },
@@ -1650,12 +1658,7 @@ export const SecretConfirmDelete: Story = {
     });
     await expect(button).toBeDisabled();
     const field = confirm.getByRole("textbox");
-    await userEvent.type(
-      field,
-      field.closest("label")!.textContent!.includes("Escribe")
-        ? "Carpeta bloqueada 1"
-        : "Locked folder 1",
-    );
+    await userEvent.type(field, "Field journal");
     await expect(button).toBeEnabled();
   },
 };
@@ -1845,9 +1848,7 @@ export const SecretDraftIsolation: Story = {
       name: /Show folders|Mostrar carpetas/,
     });
     if (show) await userEvent.click(show);
-    await userEvent.click(
-      c.getByRole("button", { name: /Locked folder 2|Carpeta bloqueada 2/ }),
-    );
+    await userEvent.click(c.getByRole("button", { name: /^Garden plans$/ }));
     await userEvent.click(
       c.getByRole("button", { name: /^Unlock folder$|^Desbloquear carpeta$/ }),
     );
@@ -1925,14 +1926,12 @@ export const SecretFolderMenu: Story = {
     if (show) await userEvent.click(show);
     await userEvent.click(
       c.getByRole("button", {
-        name: /Actions for Locked folder 2|Acciones de Carpeta bloqueada 2/,
+        name: /Actions for Garden plans|Acciones de Garden plans/,
       }),
     );
     await userEvent.click(
       await c.findByRole("menuitem", { name: /^Delete$|^Eliminar$/ }),
     );
-    await expect(c.getByRole("dialog")).toHaveTextContent(
-      /Locked folder 2|Carpeta bloqueada 2/,
-    );
+    await expect(c.getByRole("dialog")).toHaveTextContent(/Garden plans/);
   },
 };

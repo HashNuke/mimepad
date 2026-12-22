@@ -7,6 +7,12 @@ listen = "127.0.0.1:8467"
 # For local-only access use "http://127.0.0.1:8467".
 base_url = "https://mimepad.example.com"
 
+# Secret folders lock at the earlier deadline. Hidden tabs conceal content immediately.
+# Each value defaults to 15 minutes. Restart MimePad after changing these settings.
+# [secret_notes]
+# idle_minutes = 15
+# hidden_minutes = 15
+
 [oauth]
 # Optional legacy setting. If present it must match base_url plus /mcp.
 # resource = "https://mimepad.example.com/mcp"

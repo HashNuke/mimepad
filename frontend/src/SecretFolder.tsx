@@ -33,6 +33,7 @@ export type SecretSummary = {
 };
 export type SecretDocument = SecretSummary & { body: string };
 type Props = {
+  timers?: { idle: number; hidden: number };
   name: string;
   notes: SecretSummary[];
   selected?: SecretDocument;
@@ -70,21 +71,20 @@ export function SecretRows({
   onDelete,
   onOpen,
 }: {
-  folders: { id: number; name?: string }[];
+  folders: { id: number; name: string; unlocked: boolean }[];
   active?: number;
   onDelete: (id: number) => void;
   onOpen: (id: number) => void;
 }) {
   const portal = useRef<HTMLDivElement>(null);
-  const t = useText();
   return (
     <>
-      {folders.map(({ id, name }) => (
+      {folders.map(({ id, name, unlocked }) => (
         <RowMenu
           key={id}
           folder
           portal={portal}
-          name={name ?? t("secret.locked", { id })}
+          name={name}
           onOpen={() => onOpen(id)}
           onDelete={() => onDelete(id)}
           row={
@@ -93,10 +93,8 @@ export function SecretRows({
               aria-current={active === id}
               onClick={() => onOpen(id)}
             >
-              {name ? <LockKeyholeOpen /> : <LockKeyhole />}
-              <span className="truncate">
-                {name ?? t("secret.locked", { id })}
-              </span>
+              {unlocked ? <LockKeyholeOpen /> : <LockKeyhole />}
+              <span className="truncate">{name}</span>
             </button>
           }
         />
@@ -106,6 +104,7 @@ export function SecretRows({
   );
 }
 export function SecretFolder({
+  timers = { idle: 15, hidden: 15 },
   name,
   notes,
   selected: note,
@@ -430,7 +429,7 @@ export function SecretFolder({
         )}
         <div className={s.footer}>
           <ShieldCheck />
-          {t("secret.plain")} · {t("secret.timing")}
+          {t("secret.plain")} · {t("secret.timing", timers)}
         </div>
       </main>
       {dialog === "trash" && (

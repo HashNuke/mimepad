@@ -3,13 +3,13 @@ import type { ReactNode } from "react";
 
 const en = {
   "secret.titles":
-    "Titles are visible while locked and stored unencrypted. Keep private details inside the document.",
+    "Folder names and document titles are stored unencrypted. Keep private details inside the document.",
   "secret.pick": "Choose a document to unlock this folder.",
   "secret.drawing": "Drawing title",
   "secret.files": "Opening encrypted drawing and files…",
   "secret.fileError":
     "Couldn’t open an encrypted file. The drawing hasn’t been changed.",
-  "secret.plain": "Titles are unencrypted",
+  "secret.plain": "Folder names and titles are unencrypted",
   "secret.untitled": "Untitled drawing",
   "secret.moreError": "Couldn’t load more titles.",
   "secret.remove": "Delete secret folder",
@@ -42,7 +42,6 @@ const en = {
   "secret.mismatch": "Passwords don’t match.",
   "secret.createError":
     "Couldn’t create the folder. Check your connection and try again.",
-  "secret.locked": "Locked folder {id}",
   "secret.unlock": "Unlock folder",
   "secret.unlocking": "Unlocking…",
   "secret.prompt": "Enter this folder’s password to open it in this tab.",
@@ -50,7 +49,7 @@ const en = {
     "Couldn’t unlock this folder. Check the password and try again.",
   "secret.lock": "Lock now",
   "secret.timing":
-    "Locks after 5 minutes of inactivity or 1 minute in the background.",
+    "Locks after {idle, plural, one {# minute} other {# minutes}} idle or {hidden, plural, one {# minute} other {# minutes}} hidden.",
   "secret.relocked": "Locked due to inactivity. Unlock to continue.",
   "secret.draft":
     "Unsaved changes remain in this tab. Unlock to retry before closing or reloading.",
@@ -412,13 +411,13 @@ const en = {
 type Message = keyof typeof en;
 const es: Record<Message, string> = {
   "secret.titles":
-    "Los títulos se ven con la carpeta bloqueada y se guardan sin cifrar. Guarda los datos privados dentro del documento.",
+    "Los nombres de carpetas y títulos se guardan sin cifrar. Guarda los datos privados dentro del documento.",
   "secret.pick": "Elige un documento para desbloquear la carpeta.",
   "secret.drawing": "Título del dibujo",
   "secret.files": "Abriendo el dibujo y sus archivos cifrados…",
   "secret.fileError":
     "No se pudo abrir un archivo cifrado. El dibujo no se ha modificado.",
-  "secret.plain": "Los títulos no se cifran",
+  "secret.plain": "Los nombres de carpetas y títulos no se cifran",
   "secret.untitled": "Dibujo sin título",
   "secret.moreError": "No se pudieron cargar más títulos.",
   "secret.remove": "Eliminar carpeta secreta",
@@ -452,7 +451,6 @@ const es: Record<Message, string> = {
   "secret.mismatch": "Las contraseñas no coinciden.",
   "secret.createError":
     "No se pudo crear la carpeta. Comprueba tu conexión e inténtalo de nuevo.",
-  "secret.locked": "Carpeta bloqueada {id}",
   "secret.unlock": "Desbloquear carpeta",
   "secret.unlocking": "Desbloqueando…",
   "secret.prompt":
@@ -461,7 +459,7 @@ const es: Record<Message, string> = {
     "No se pudo desbloquear la carpeta. Comprueba la contraseña e inténtalo de nuevo.",
   "secret.lock": "Bloquear ahora",
   "secret.timing":
-    "Se bloquea tras 5 minutos de inactividad o 1 minuto en segundo plano.",
+    "Se bloquea tras {idle, plural, one {# minuto} other {# minutos}} de inactividad o {hidden, plural, one {# minuto} other {# minutos}} en segundo plano.",
   "secret.relocked": "Se bloqueó por inactividad. Desbloquea para continuar.",
   "secret.draft":
     "Hay cambios sin guardar en esta pestaña. Desbloquea para reintentar antes de cerrar o recargar.",

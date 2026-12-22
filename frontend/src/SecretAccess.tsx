@@ -113,6 +113,7 @@ export type LockState =
   | "hidden"
   | "unavailable";
 export function SecretAccess({
+  timers = { idle: 15, hidden: 15 },
   name,
   state,
   showFolders,
@@ -125,6 +126,7 @@ export function SecretAccess({
   onUnlock,
 }: {
   name: string;
+  timers?: { idle: number; hidden: number };
   state: LockState;
   showFolders: ReactNode;
   documents: { id: number; title: string; kind?: "drawing" | "note" }[];
@@ -212,7 +214,10 @@ export function SecretAccess({
             onCancel();
           }}
         >
-          <p className={s.target}>{selected}</p>
+          <p className={s.target}>
+            {name}
+            {selected === name ? "" : " › " + selected}
+          </p>
           <p>{t("secret.prompt")}</p>
           <form
             autoComplete="off"
@@ -242,7 +247,7 @@ export function SecretAccess({
               {t(busy ? "secret.unlocking" : "secret.unlock")}
             </button>
           </form>
-          <p className={s.hint}>{t("secret.timing")}</p>
+          <p className={s.hint}>{t("secret.timing", timers)}</p>
         </Modal>
       )}
     </>

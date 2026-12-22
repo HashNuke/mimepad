@@ -4,7 +4,7 @@ pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     for sql in [
         "CREATE TABLE secret_folders (
           number INTEGER PRIMARY KEY AUTOINCREMENT, workspace INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-          folder TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, wrapped TEXT NOT NULL, name_box TEXT NOT NULL,
+          folder TEXT NOT NULL UNIQUE, salt TEXT NOT NULL, wrapped TEXT NOT NULL, name TEXT NOT NULL,
           version INTEGER NOT NULL DEFAULT 1, generation INTEGER NOT NULL DEFAULT 0,
           UNIQUE(workspace,folder))",
         "CREATE TABLE secret_documents (

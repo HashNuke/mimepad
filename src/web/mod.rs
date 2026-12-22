@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 #[derive(Clone)]
 struct Web {
+    timers: crate::LockTimes,
     endpoint: String,
     client: Option<String>,
     sessions: Sessions,
@@ -32,8 +33,14 @@ struct Web {
 
 type Http<T> = Result<T, StatusCode>;
 
-pub fn router(repo: Arc<Repository>, resource: &url::Url, oauth: &crate::auth::OAuth) -> Router {
+pub fn router(
+    repo: Arc<Repository>,
+    resource: &url::Url,
+    oauth: &crate::auth::OAuth,
+    timers: crate::LockTimes,
+) -> Router {
     let web = Web {
+        timers,
         endpoint: oauth.resource.clone(),
         client: oauth.client_metadata_url.clone(),
         sessions: Sessions::new(repo, !oauth.external()),
@@ -180,7 +187,7 @@ async fn profile(State(web): State<Web>, h: HeaderMap) -> Http<Json<serde_json::
     let tag = blocking(move || repo.latest_release()).await.ok().flatten();
     let release = releases::display(env!("CARGO_PKG_VERSION"), tag.as_deref());
     Ok(Json(
-        serde_json::json!({"endpoint":web.endpoint,"release":release,"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
+        serde_json::json!({"secretTimers":web.timers,"endpoint":web.endpoint,"release":release,"username":username,"timeZone":zone,"session":hash(&web.digest(&h)?)}),
     ))
 }
 async fn logout(State(web): State<Web>, h: HeaderMap) -> Http<Response> {

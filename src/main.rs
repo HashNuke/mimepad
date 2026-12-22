@@ -66,6 +66,8 @@ enum Command {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 struct Config {
+    #[serde(default)]
+    secret_notes: LockTimes,
     repository_path: Option<PathBuf>,
     base_url: Option<String>,
     listen: Option<SocketAddr>,
@@ -77,6 +79,21 @@ struct Config {
     #[serde(rename = "projects_dir")]
     _projects: Option<serde::de::IgnoredAny>,
     oauth: Option<auth::OAuth>,
+}
+
+#[derive(Deserialize, serde::Serialize, Clone, Copy)]
+#[serde(deny_unknown_fields, default)]
+struct LockTimes {
+    idle_minutes: std::num::NonZeroU16,
+    hidden_minutes: std::num::NonZeroU16,
+}
+impl Default for LockTimes {
+    fn default() -> Self {
+        Self {
+            idle_minutes: std::num::NonZeroU16::new(15).unwrap(),
+            hidden_minutes: std::num::NonZeroU16::new(15).unwrap(),
+        }
+    }
 }
 
 #[tokio::main]
@@ -159,7 +176,7 @@ async fn main() -> Result<()> {
         tokio::spawn(web::releases::maintain((*repo).clone()));
     }
     tokio::spawn(library::maintain(repo.clone()));
-    let browser = web::router(repo.clone(), &resource, &oauth);
+    let browser = web::router(repo.clone(), &resource, &oauth, config.secret_notes);
     let (guard, issuer_routes) = auth::Guard::new(oauth, repo.clone())?;
     let listener = tokio::net::TcpListener::bind(
         config
@@ -197,4 +214,15 @@ async fn main() -> Result<()> {
     eprintln!("MimePad listening on {}", local_address);
     axum::serve(listener, browser.fallback_service(app)).await?;
     Ok(())
+}
+
+#[test]
+fn secret_timer_defaults_and_overrides() {
+    let config: Config = toml::from_str("").unwrap();
+    assert_eq!(config.secret_notes.idle_minutes.get(), 15);
+    assert_eq!(config.secret_notes.hidden_minutes.get(), 15);
+    let config: Config = toml::from_str("[secret_notes]\nhidden_minutes=3").unwrap();
+    assert_eq!(config.secret_notes.idle_minutes.get(), 15);
+    assert_eq!(config.secret_notes.hidden_minutes.get(), 3);
+    assert!(toml::from_str::<Config>("[secret_notes]\nidle_minutes=0").is_err());
 }

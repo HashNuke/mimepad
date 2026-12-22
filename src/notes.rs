@@ -260,7 +260,7 @@ mod tests {
             let (repo, _) = Repository::open(dir.path(), &url).await?;
             let db = repo.connect()?;
             assert_eq!(db.one::<i64>("PRAGMA user_version", [])?, 14);
-            db.rows("SELECT wrapped,name_box FROM secret_folders", [])?;
+            db.rows("SELECT wrapped,name FROM secret_folders", [])?;
             db.rows("SELECT payload,revision FROM secret_documents", [])?;
             db.rows("SELECT payload FROM secret_files", [])?;
             db.rows("SELECT scene, revision, trash_id FROM drawings", [])?;
@@ -605,7 +605,7 @@ async fn secret_only_notebook_is_not_an_empty_seed() -> Result<()> {
         let (repo, _) = Repository::open(dir.path(), &url).await?;
         let db = repo.connect()?;
         assert!(!Repository::seed_has_data(&db)?);
-        db.batch("INSERT INTO secret_folders(workspace,folder,salt,wrapped,name_box) VALUES(1,'folder','salt','wrapped','name')")?;
+        db.batch("INSERT INTO secret_folders(workspace,folder,salt,wrapped,name) VALUES(1,'folder','salt','wrapped','name')")?;
     }
     let (repo, _) = Repository::open(dir.path(), &url).await?;
     assert!(Repository::seed_has_data(&repo.connect()?)?);

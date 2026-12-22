@@ -150,6 +150,12 @@ export function useSecretDemo(
         ? "error"
         : "more",
   );
+  const labels = useRef(
+    new Map([
+      [1, "Field journal"],
+      [2, "Garden plans"],
+    ]),
+  );
   const [name, rename] = useState("Field journal");
   const [id, selectFolder] = useState(1);
   const [folders, setFolders] = useState([1, 2]);
@@ -223,7 +229,7 @@ export function useSecretDemo(
   const active = scene !== "browse" && !create;
   const locked = locks.includes(scene as LockState) || remove;
   const open = active && !locked;
-  const label = t("secret.locked", { id });
+  const label = name;
   const note =
     draft?.id === selected ? draft : notes.find((n) => n.id === selected);
   function reset(next: SecretScene) {
@@ -318,13 +324,14 @@ export function useSecretDemo(
       <SecretRows
         folders={folders.map((key) => ({
           id: key,
-          name: open && key === id ? name : undefined,
+          name: labels.current.get(key)!,
+          unlocked: open && key === id,
         }))}
         active={active ? id : undefined}
         onDelete={(key) =>
           proceed(() => {
             if (key !== id) {
-              rename(key === 1 ? "Field journal" : "Garden plans");
+              rename(labels.current.get(key)!);
               update(key === 1 ? [...sample, ...extra] : []);
               move([]);
               select(1);
@@ -343,7 +350,7 @@ export function useSecretDemo(
               reset(held.current.has(key) ? "draft" : "locked");
               more("more");
               selectFolder(key);
-              rename(key === 1 ? "Field journal" : "Garden plans");
+              rename(labels.current.get(key)!);
               update(key === 1 ? [...sample, ...extra] : []);
               move([]);
               select(1);
@@ -390,6 +397,7 @@ export function useSecretDemo(
             setFolders([...folders, key]);
             setDraft(undefined);
             selectFolder(key);
+            labels.current.set(key, value);
             rename(value);
             update([]);
             move([]);
