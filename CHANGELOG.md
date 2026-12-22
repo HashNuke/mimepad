@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 - 2026-12-22
+
+- **Back up your database and configuration before upgrading.** Starting MimePad or running an account command upgrades the MimePad database schema to version 13. Existing folders become top-level folders. The first open builds a local search index and may need extra time and disk space. Restoring your backup is required to go back to an earlier binary.
+- Create, rename and move subfolders in the sidebar. Selecting a folder shows notes and drawings from the entire branch, including collapsed folders. Hover over a compact location or use the path control to see the full location.
+- Search all document titles and Markdown note bodies. Narrow results to the current branch with the search checkbox. The SQLite trigram index stays local and moving an unchanged note leaves its indexed text alone.
+- Deleting a branch moves its documents to Trash for 31 days. Restoring a document recreates missing parent folders. Empty folders cannot be restored.
+- MCP folder grants still apply to individual folders. Select children separately to share them. Tools keep flat folder keys, so use the values returned by `list_folders` instead of joining path segments.
+
 ## 1.4.2 - 2026-12-20
 
 - Laravel Rust models and relationships now handle routine storage operations across documents, workspaces, accounts and OAuth grants. The browser UI, MCP tool contracts, revision checks and database schema (version 12) are unchanged.
