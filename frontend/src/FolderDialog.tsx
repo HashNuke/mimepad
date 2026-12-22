@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Folders } from "lucide-react";
 import { Modal } from "./Controls";
 import { FolderTree, type FolderTreeProps } from "./FolderTree";
@@ -63,9 +63,8 @@ export function FolderDialog({
   const [protectedFolder, protect] = useState(false);
   const secret = allowSecret && protectedFolder;
   const [password, setPassword] = useState(""),
-    [again, repeat] = useState(""),
     [checked, check] = useState(false);
-  const mismatch = !!again && password !== again;
+  const warningsId = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<"failed" | "duplicate">();
   const saving = useRef<AbortController | null>(null);
@@ -92,10 +91,7 @@ export function FolderDialog({
   const invalid = naming && (next.startsWith(".") || next.includes("/"));
   const disabled =
     pending ||
-    (secret &&
-      (!checked ||
-        Array.from(password.trim()).length < 15 ||
-        password !== again)) ||
+    (secret && (!checked || Array.from(password.trim()).length < 15)) ||
     duplicate ||
     invalid ||
     (naming && (!next || next === original)) ||
@@ -149,10 +145,12 @@ export function FolderDialog({
           }
         }}
       >
-        <div className={s.path}>
-          <Folders aria-hidden />
-          {current}
-        </div>
+        {(action !== "create" || parent !== null) && (
+          <div className={s.path}>
+            <Folders aria-hidden />
+            {current}
+          </div>
+        )}
         {naming && (
           <label>
             {t("library.folderName")}
@@ -178,12 +176,11 @@ export function FolderDialog({
               onChange={(event) => {
                 protect(event.target.checked);
                 setPassword("");
-                repeat("");
                 check(false);
                 setError(undefined);
               }}
             />
-            {t("secret.new")}
+            {t("secret.createAs")}
           </label>
         )}
         {secret && (
@@ -200,29 +197,21 @@ export function FolderDialog({
               />
               <span className={secretStyles.hint}>{t("secret.hint")}</span>
             </label>
-            <label>
-              {t("secret.confirm")}
-              <input
-                type="password"
-                autoComplete="new-password"
-                required
-                aria-invalid={mismatch}
-                value={again}
-                disabled={pending}
-                onChange={(e) => repeat(e.target.value)}
-              />
-            </label>
-            {mismatch && <span role="alert">{t("secret.mismatch")}</span>}
-            <div className={secretStyles.hint}>{t("secret.titles")}</div>
             <label className={secretStyles.ack}>
               <input
                 type="checkbox"
+                required
+                aria-describedby={warningsId}
                 checked={checked}
                 disabled={pending}
                 onChange={(e) => check(e.target.checked)}
               />
               {t("secret.ack")}
             </label>
+            <ul id={warningsId} className={s.warnings}>
+              <li>{t("secret.contentsOnly")}</li>
+              <li>{t("secret.passwordLoss")}</li>
+            </ul>
           </>
         )}
         {moving && (

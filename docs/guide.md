@@ -52,7 +52,7 @@ Visit the configured `base_url` and sign in with a local account. To make the no
 
 #### Secret folders
 
-In **Personal**, choose **New → New folder** and check **Secret folder**. Give the folder a recognizable name and a unique passphrase of at least 15 characters. Save it in your password manager. **If you lose it, resetting your account password cannot recover the contents.**
+In **Personal**, choose **New → New folder** and check **Create as secret folder**. Give the folder a recognizable name and a unique passphrase of at least 15 characters. Save it in your password manager. **If you lose it, resetting your account password cannot recover the contents.**
 
 Find secret folders at the bottom of the folder list. You can browse titles while locked. Select a document or choose **Unlock folder** to enter the folder password. **New note** and **New drawing** use the selected secret folder and ask you to unlock it first if needed. Create new Markdown notes and drawings here. The browser encrypts note bodies, drawing scenes and embedded drawing images before upload. Folder names and document titles remain readable, including in the database. Keep sensitive details out of names and titles.
 

@@ -1552,13 +1552,22 @@ async function openSecretForm(root: HTMLElement) {
     c.getAllByRole("button", { name: /^(New folder|Nueva carpeta)$/ })[0],
   );
   const form = within(await c.findByRole("dialog"));
+  await expect(form.queryByText(/Top level|Nivel superior/)).toBeNull();
   const toggle = form.getByRole("checkbox", {
-    name: /Secret folder|Carpeta secreta/,
+    name: /Create as secret folder|Crear como carpeta secreta/,
   });
   await expect(toggle).not.toBeChecked();
   await expect(root.querySelectorAll('input[type="password"]')).toHaveLength(0);
   await userEvent.click(toggle);
-  await expect(root.querySelectorAll('input[type="password"]')).toHaveLength(2);
+  await expect(root.querySelectorAll('input[type="password"]')).toHaveLength(1);
+  await expect(form.getAllByRole("listitem")).toHaveLength(2);
+  const acknowledgement = form.getByRole("checkbox", {
+    name: /I understand the following|Entiendo lo siguiente/,
+  });
+  await expect(acknowledgement).toBeRequired();
+  await expect(acknowledgement).toHaveAccessibleDescription(
+    /Only document contents are encrypted.*permanently lose access|Solo se cifra.*perderás permanentemente/,
+  );
   return form;
 }
 export const SecretCreate: Story = {
@@ -1570,8 +1579,7 @@ export const SecretCreate: Story = {
 export const SecretValidation: Story = {
   args: { secret: "create", pane: "nav" },
   play: async ({ canvasElement }) => {
-    const c = within(canvasElement),
-      form = await openSecretForm(canvasElement);
+    const form = await openSecretForm(canvasElement);
     await userEvent.type(
       form.getByLabelText(/Folder name|Nombre de carpeta/),
       "Field journal",
@@ -1583,27 +1591,20 @@ export const SecretValidation: Story = {
     await userEvent.clear(name);
     await userEvent.type(name, "Personal");
     await expect(form.queryByRole("alert")).toBeNull();
-    const fields = c
-      .getByRole("dialog")
-      .querySelectorAll('input[type="password"]');
-    for (const field of fields) await userEvent.type(field, "short");
+    const password = form.getByLabelText(
+      /Folder password|Contraseña de la carpeta/,
+    );
+    const submit = form.getByRole("button", {
+      name: /Create secret folder|Crear carpeta secreta/,
+    });
+    await userEvent.type(password, "short");
     await userEvent.click(
       form.getByRole("checkbox", { name: /I understand|Entiendo/ }),
     );
-    await expect(
-      form.getByRole("button", {
-        name: /Create secret folder|Crear carpeta secreta/,
-      }),
-    ).toBeDisabled();
-    for (const field of fields) await userEvent.clear(field);
-    await userEvent.type(fields[0], "story sample only");
-    await userEvent.type(fields[1], "oops");
-    await expect(form.getByRole("alert")).toBeVisible();
-    await expect(
-      form.getByRole("button", {
-        name: /Create secret folder|Crear carpeta secreta/,
-      }),
-    ).toBeDisabled();
+    await expect(submit).toBeDisabled();
+    await userEvent.clear(password);
+    await userEvent.type(password, "story sample only");
+    await expect(submit).toBeEnabled();
   },
 };
 export const SecretRelock: Story = {
@@ -1655,10 +1656,10 @@ export const SecretCreateError: Story = {
       form.getByLabelText(/Folder name|Nombre de carpeta/),
       "Birdwatching",
     );
-    for (const field of canvasElement.querySelectorAll(
-      'input[type="password"]',
-    ))
-      await userEvent.type(field, "sample words only");
+    await userEvent.type(
+      form.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "sample words only",
+    );
     await userEvent.click(
       form.getByRole("checkbox", { name: /I understand|Entiendo/ }),
     );
@@ -1777,10 +1778,10 @@ export const SecretCreateAndWrite: Story = {
       form.getByLabelText(/Folder name|Nombre de carpeta/),
       "Birdwatching",
     );
-    for (const field of c
-      .getByRole("dialog")
-      .querySelectorAll('input[type="password"]'))
-      await userEvent.type(field, "sample words only");
+    await userEvent.type(
+      form.getByLabelText(/Folder password|Contraseña de la carpeta/),
+      "sample words only",
+    );
     const submit = form.getByRole("button", {
       name: /Create secret folder|Crear carpeta secreta/,
     });
@@ -1895,7 +1896,7 @@ export const SecretToggleOff: Story = {
       "discard me",
     );
     const toggle = form.getByRole("checkbox", {
-      name: /Secret folder|Carpeta secreta/,
+      name: /Create as secret folder|Crear como carpeta secreta/,
     });
     await userEvent.click(toggle);
     await expect(

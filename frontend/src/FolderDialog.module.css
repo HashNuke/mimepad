@@ -55,3 +55,11 @@
 :global(.mp) form.protected :global(.modal-footer) {
   margin-top: 2px;
 }
+.warnings {
+  margin: -6px 0 0 26px;
+  padding-left: 16px;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--sub);
+  list-style: disc;
+}

@@ -32,12 +32,12 @@ const en = {
   "secret.new": "Secret folder",
   "secret.create": "Create secret folder",
   "secret.password": "Folder password",
-  "secret.confirm": "Confirm password",
-  "secret.hint":
-    "Use a unique passphrase of at least 15 characters. You’ll need it each time you unlock this folder.",
-  "secret.ack":
-    "I understand that if I forget this password, I’ll permanently lose access to all notes, drawings and embedded files, including those in Trash.",
-  "secret.mismatch": "Passwords don’t match.",
+  "secret.createAs": "Create as secret folder",
+  "secret.hint": "At least 15 characters.",
+  "secret.ack": "I understand the following:",
+  "secret.contentsOnly": "Only document contents are encrypted.",
+  "secret.passwordLoss":
+    "If you forget the password you will permanently lose access to the documents in this folder",
   "secret.createError":
     "Couldn’t create the folder. Check your connection and try again.",
   "secret.unlock": "Unlock folder",
@@ -440,12 +440,12 @@ const es: Record<Message, string> = {
   "secret.new": "Carpeta secreta",
   "secret.create": "Crear carpeta secreta",
   "secret.password": "Contraseña de la carpeta",
-  "secret.confirm": "Confirmar contraseña",
-  "secret.hint":
-    "Usa una frase única de al menos 15 caracteres. La necesitarás cada vez que desbloquees la carpeta.",
-  "secret.ack":
-    "Entiendo que si olvido esta contraseña, perderé para siempre el acceso a notas, dibujos y archivos, incluidos los de la papelera.",
-  "secret.mismatch": "Las contraseñas no coinciden.",
+  "secret.createAs": "Crear como carpeta secreta",
+  "secret.hint": "Al menos 15 caracteres.",
+  "secret.ack": "Entiendo lo siguiente:",
+  "secret.contentsOnly": "Solo se cifra el contenido de los documentos.",
+  "secret.passwordLoss":
+    "Si olvidas la contraseña, perderás permanentemente el acceso a los documentos de esta carpeta",
   "secret.createError":
     "No se pudo crear la carpeta. Comprueba tu conexión e inténtalo de nuevo.",
   "secret.unlock": "Desbloquear carpeta",
