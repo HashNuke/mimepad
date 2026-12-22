@@ -565,6 +565,50 @@ async fn authenticated_note_workflow() -> Result<()> {
         let result = call(&client, "search_drawings", json!({"query":q})).await?;
         assert_eq!(result["drawings"].as_array().unwrap().len(), n);
     }
+    // Even an authenticated client with the entire Personal workspace cannot
+    // enumerate, open or rewrite encrypted records via the ordinary tools.
+    db.execute("INSERT INTO secret_folders(workspace,folder,salt,wrapped,name) VALUES(1,'vault','salt','wrapped','Private folder')",[])?;
+    db.execute("INSERT INTO secret_documents(id,workspace,folder,uid,kind,title,payload) VALUES(9001,1,'vault','a','note','PrivateTitleProbe','sealed'),(9002,1,'vault','b','drawing','PrivateTitleProbe','sealed')",[])?;
+    let mut edit = patch(1, "@@\n-sealed\n+changed");
+    edit["note_id"] = json!(9001);
+    for (name, args) in [
+        ("read_note", json!({"note_id":9001})),
+        ("edit_note", edit),
+        ("read_drawing", json!({"drawing_id":9002})),
+        (
+            "edit_drawing",
+            json!({"drawing_id":9002,"revision":1,"upsert":[{"type":"text","id":"a","text":"changed","x":1,"y":2}]}),
+        ),
+    ] {
+        let error = call(&client, name, args).await.unwrap_err().to_string();
+        assert!(!error.contains("PrivateTitleProbe") && !error.contains("sealed"));
+    }
+    assert_eq!(
+        call(&client, "grep_notes", json!({"args":["PrivateTitleProbe"]})).await?["lines"],
+        json!([])
+    );
+    assert_eq!(
+        call(
+            &client,
+            "search_drawings",
+            json!({"query":"PrivateTitleProbe"})
+        )
+        .await?["drawings"],
+        json!([])
+    );
+    assert!(
+        !call(&client, "list_folders", json!({}))
+            .await?
+            .to_string()
+            .contains("Private folder")
+    );
+    assert_eq!(
+        db.one::<i64>(
+            "SELECT count(*) FROM secret_documents WHERE revision=1 AND payload='sealed'",
+            []
+        )?,
+        2
+    );
     client.cancel().await?;
     Ok(())
 }
