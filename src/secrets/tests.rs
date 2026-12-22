@@ -197,3 +197,18 @@ async fn secret_retry_with_removed_image() -> Result<()> {
     assert_eq!(call(&repo, q)?["revision"], 3);
     Ok(())
 }
+#[tokio::test]
+async fn secret_ids_stay_out_of_ordinary_tools() -> Result<()> {
+    let (_dir, repo) = fixture().await?;
+    let book = repo.for_user(1)?;
+    call(&repo, folder())?;
+    let private = call(&repo, save("note"))?;
+    let id = private["id"].as_i64().unwrap();
+    assert!(book.read(id, 1, 100).is_err());
+    assert!(book.folders("").unwrap().is_empty());
+    let public = book.create("Visible", Some("Ordinary"), "Test")?;
+    assert!(public["note_id"].as_i64().unwrap() > id);
+    assert!(book.read(id, 1, 100).is_err());
+    assert_eq!(book.folders("")?, vec!["Visible"]);
+    Ok(())
+}

@@ -903,6 +903,32 @@ async fn notebook_browser_sessions() -> Result<()> {
         bind!["v999.0.0"],
     )?;
     let account = current().send().await?.json::<Value>().await?;
+    assert_eq!(
+        account["secretTimers"],
+        json!({"idle_minutes":15,"hidden_minutes":15})
+    );
+    let secret_list = || {
+        client
+            .post(format!("{origin}/api/w/1/secrets"))
+            .header("Cookie", cookie)
+            .json(&json!({"op":"folders"}))
+    };
+    assert_eq!(secret_list().send().await?.status(), 403);
+    assert_eq!(
+        secret_list()
+            .header("Origin", &origin)
+            .send()
+            .await?
+            .status(),
+        401
+    );
+    let response = secret_list()
+        .header("Origin", &origin)
+        .header("X-Mimepad-Session", account["session"].as_str().unwrap())
+        .send()
+        .await?;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.json::<Value>().await?, json!({"folders":[]}));
     assert_eq!(account["release"]["current"], env!("CARGO_PKG_VERSION"));
     assert_eq!(
         account["release"]["available"],
