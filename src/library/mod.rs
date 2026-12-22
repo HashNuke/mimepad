@@ -507,6 +507,7 @@ pub async fn maintain(repo: std::sync::Arc<crate::notes::Repository>) {
             tokio::task::spawn_blocking(move || {
                 let mut db = repo.connect()?;
                 while trash_repository::expire_batch(&mut db)? == 100 {}
+                crate::secrets::expire(&db)?;
                 while crate::images::sweep(&mut db, RETENTION)? == 100 {}
                 Ok::<_, anyhow::Error>(())
             })

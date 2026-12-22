@@ -10,6 +10,7 @@ mod notes;
 mod password;
 mod patch;
 mod search;
+mod secrets;
 mod spaces;
 mod storage;
 mod tools;

@@ -87,6 +87,10 @@ pub fn router(
                 .layer(DefaultBodyLimit::max(crate::images::MAX_BYTES + 65536)),
         )
         .route("/api/w/{ws}/attachments/{id}", get(image))
+        .route(
+            "/api/w/{ws}/secrets",
+            axum::routing::post(secret_action).layer(DefaultBodyLimit::max(34 * 1024 * 1024)),
+        )
         .route("/api/w/{ws}/{category}/{id}", get(document))
         .route("/notes/{id}", get(page))
         .route("/drawings/{id}", get(page))
@@ -364,4 +368,36 @@ fn resource_errors_keep_storage_failures_distinct() {
         ),
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+async fn secret_action(
+    State(web): State<Web>,
+    h: HeaderMap,
+    path: Params,
+    Json(mut action): Json<crate::secrets::Request>,
+) -> Http<Json<serde_json::Value>> {
+    if !h.contains_key("x-mimepad-session") {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    let digest = web.digest(&h)?;
+    let (actor, name, _) = web.user(&h).await?;
+    let workspace = path
+        .get("ws")
+        .and_then(|ws| ws.parse().ok())
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let verified = if let crate::secrets::Request::Verify { password, .. } = &mut action {
+        web.sessions
+            .verify_account(actor, &name, std::mem::take(password))
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    } else {
+        false
+    };
+    let book = web.sessions.repo.workspace(actor, workspace);
+    resource(
+        move || crate::secrets::execute(&book, &digest, action, verified),
+        StatusCode::NOT_FOUND,
+    )
+    .await
+    .map(Json)
 }

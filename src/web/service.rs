@@ -111,11 +111,33 @@ impl Sessions {
             )?;
             return Ok(None);
         }
+        if slug.is_some()
+            && crate::secrets::linked(&notebook, category.trim_end_matches('s'), id).is_ok()
+        {
+            return Ok(None);
+        }
         let doc = crate::library::Library(notebook).read(category, id)?;
         Ok(if slug.is_none() {
             doc["url"].as_str().map(str::to_owned)
         } else {
             None
         })
+    }
+}
+
+impl Sessions {
+    pub async fn verify_account(
+        &self,
+        actor: i64,
+        name: &str,
+        password: String,
+    ) -> anyhow::Result<bool> {
+        if !self.enabled || password.is_empty() || password.len() > 4096 {
+            return Ok(false);
+        }
+        let permit = self.permit(&self.attempts)?;
+        Ok(
+            matches!(crate::accounts::authenticate(&self.repo,name,password,permit).await?,crate::accounts::Authentication::Verified(id,_) if id==actor),
+        )
     }
 }
