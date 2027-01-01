@@ -81,6 +81,23 @@ export const NoteImages: Story = {
     ).toBeNull();
   },
 };
+export const FullScreenImages: Story = {
+  args: { photographs: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("img", { name: "Earthrise" }));
+    await userEvent.click(
+      c.getByRole("button", { name: /Full screen|Pantalla completa/ }),
+    );
+    const d = within(await c.findByRole("dialog"));
+    await expect(
+      d.getByRole("button", { name: /Previous image|Imagen anterior/ }),
+    ).toBeDisabled();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(d.getByRole("img", { name: "Lunar module" })).toBeVisible();
+  },
+};
+
 export const Drawing: Story = { args: { drawing: true } };
 export const InsertTable: Story = { args: { drawing: true, insert: true } };
 export const Search: Story = { args: { query: "sync" } };

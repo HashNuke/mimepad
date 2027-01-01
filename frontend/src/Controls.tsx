@@ -62,7 +62,16 @@ export function Modal({
   title,
   onClose,
   children,
-}: PropsWithChildren<{ title: string; onClose: () => void }>) {
+  className,
+  actions,
+  onKeyDown,
+}: PropsWithChildren<{
+  title: string;
+  onClose: () => void;
+  className?: string;
+  actions?: React.ReactNode;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDialogElement>;
+}>) {
   const t = useText();
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -76,6 +85,8 @@ export function Modal({
   return (
     <dialog
       ref={ref}
+      className={className}
+      onKeyDown={onKeyDown}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -84,6 +95,7 @@ export function Modal({
     >
       <div className="row">
         <h2 tabIndex={-1}>{title}</h2>
+        {actions}
         <IconButton label={t("shared.close")} onClick={onClose}>
           <X />
         </IconButton>

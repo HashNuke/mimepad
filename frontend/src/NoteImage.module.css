@@ -46,10 +46,11 @@
   white-space: nowrap;
   z-index: 1;
 }
-:global(.mp) .tools button:global(.icon) {
+:global(.mp) .tools button:global(.icon),
+:global(.mp) .tools a {
   color: var(--ink);
 }
-:global(.mp) .tools button:hover {
+:global(.mp) .tools :is(button, a):hover {
   color: var(--accent);
   background: var(--light);
 }
@@ -72,8 +73,15 @@
   color: var(--warning);
 }
 @media (max-width: 680px) {
-  :global(.mp) .tools button:global(.icon) {
+  :global(.mp) .tools button:global(.icon),
+  :global(.mp) .tools a {
     width: 38px;
     height: 38px;
   }
+}
+
+.frame[data-small="true"] .tools {
+  right: auto;
+  left: 2px;
+  top: 2px;
 }

@@ -64,12 +64,20 @@ export const ReadOnlyImages: Story = {
   play: async ({ canvasElement, args }) => {
     const c = within(canvasElement);
     await userEvent.click(await c.findByRole("img", { name: "Earthrise" }));
-
+    await expect(c.queryByRole("slider")).toBeNull();
+    await userEvent.click(
+      c.getByRole("button", { name: /Full screen|Pantalla completa/ }),
+    );
+    const d = within(await c.findByRole("dialog"));
+    await userEvent.keyboard("{ArrowRight}");
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(c.getByText(/Dec 20/)).toBeInTheDocument());
+    await expect(d.getByRole("img", { name: "Lunar module" })).toBeVisible();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(d.getByRole("img", { name: "The Blue Marble" })).toBeVisible();
     await expect(
-      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
-    ).toBeVisible();
+      d.getByRole("button", { name: /Next image|Imagen siguiente/ }),
+    ).toBeDisabled();
     await expect(args.onChange).not.toHaveBeenCalled();
   },
 };
@@ -83,8 +91,10 @@ export const MissingImage: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
     await c.findByRole("alert");
-    await expect(
-      c.getByRole("button", { name: /Retry|Reintentar/ }),
-    ).toBeVisible();
+    await userEvent.dblClick(c.getByRole("img", { name: "Earthrise" }));
+    const d = within(await c.findByRole("dialog"));
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(await d.findByRole("alert")).toBeVisible();
+    await expect(d.getByText(/2 (of|de) 3/)).toBeVisible();
   },
 };

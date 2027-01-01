@@ -36,11 +36,12 @@ import { changeList, editLink, formatKeys } from "./editorFormat";
 import { useText } from "./i18n";
 import {
   livePreview,
+  documentPhotos,
   refreshPreview,
   type ResolveImage,
 } from "./markdownPreview";
-import { NoteImage, type Photo } from "./NoteImage";
-
+import { NoteImage } from "./NoteImage";
+import type { Photo } from "./ImageViewer";
 import styles from "./MarkdownEditor.module.css";
 
 export interface EditorProps {
@@ -429,6 +430,7 @@ export function MarkdownEditor(props: EditorProps) {
         createPortal(
           <NoteImage
             image={photo}
+            gallery={() => documentPhotos(view, node, current.current.resolve)}
             onDismiss={() => {
               view.dispatch({ selection: { anchor: view.posAtDOM(node) } });
               view.focus();
