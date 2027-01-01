@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.5 - 2027-01-01
+
+- In the note body, Ctrl+K deletes the selection or clears from the cursor to the end of the line. Focus stays in the editor.
+- Use Tab and Shift+Tab to indent and outdent. Enter continues a list or steps out of an empty item. Press Escape followed by Tab to move focus out of the editor. New shortcuts let you edit links, switch heading levels, format lists and check off tasks.
+- Click an image in Live or a read-only note to select it. Use **Copy image**, ⌘C or Ctrl+C to copy it as a PNG. Double-click to open the full-screen viewer. Use the arrow keys or on-screen arrows to browse images in document order. Navigation stops at each end. **Download image** saves the original file.
+- Drag a corner to resize an image. MimePad saves each occurrence’s width in the Markdown, for example `![Earth](/api/attachments/1){width=360}`. Readers without image attribute support may show the braces as text. Consecutive images now leave room for the selection outline and resize handle.
+
 ## 1.6.0 - 2026-12-22
 
 - **Stop MimePad and back up your database and configuration before upgrading.** Starting MimePad or running an account command upgrades the MimePad database schema to version 14. To return to an earlier version, restore the backup and the previous executable.
