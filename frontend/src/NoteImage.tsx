@@ -1,13 +1,19 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { createPortal } from "react-dom";
+import { Check, Copy, Maximize2 } from "lucide-react";
 import { IconButton } from "./Controls";
+import {
+  DownloadImage,
+  ImageViewer,
+  type Gallery,
+  type Photo,
+} from "./ImageViewer";
 import { useText } from "./i18n";
 import styles from "./NoteImage.module.css";
 
-export type Photo = { url: string; alt: string };
-
 type Props = {
   image: Photo;
+  gallery?: () => Gallery;
   onDismiss?: () => void;
   onMeasure?: () => void;
 };
@@ -29,11 +35,25 @@ function copyPixels(img: HTMLImageElement) {
   return navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
 }
 
-export function NoteImage({ image, onDismiss, onMeasure }: Props) {
+function articleGallery(img: HTMLImageElement) {
+  const list = Array.from(
+    img.closest("article")!.querySelectorAll<HTMLElement>("[data-note-photo]"),
+  );
+  return {
+    images: list.map((el) => ({
+      url: el.dataset.notePhoto!,
+      alt: el.dataset.description!,
+    })),
+    start: list.indexOf(img),
+  };
+}
+
+export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
   const t = useText();
   const button = useRef<HTMLButtonElement>(null);
   const photo = useRef<HTMLImageElement>(null);
   const [selected, select] = useState(false);
+  const [viewer, open] = useState<Gallery>();
   const [copy, setCopy] = useState<"idle" | "pending" | "done" | "error">(
     "idle",
   );
@@ -45,11 +65,24 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
   }
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
+  const [small, setSmall] = useState(false);
+  useLayoutEffect(() => {
+    const el = button.current;
+    if (!el) return;
+    const measure = () => setSmall(el.offsetWidth < 184);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [failed]);
   const title = image.alt || t("photo.image");
   useLayoutEffect(() => {
     if (!selected) return;
     const outside = (e: Event) => {
-      if (!button.current?.parentElement?.contains(e.target as Node)) {
+      if (
+        !viewer &&
+        !button.current?.parentElement?.contains(e.target as Node)
+      ) {
         deselect();
       }
     };
@@ -59,7 +92,16 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside, true);
     };
-  }, [selected]);
+  }, [selected, viewer]);
+  function display() {
+    const img = photo.current!;
+    const slides =
+      gallery?.() ??
+      (img.closest("article")
+        ? articleGallery(img)
+        : { images: [image], start: 0 });
+    if (slides.start >= 0) open(slides);
+  }
   async function copyNow() {
     if (copy === "pending") return;
     const request = ++copyRequest.current;
@@ -73,7 +115,12 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
   }
   if (failed)
     return (
-      <span className={styles.failed} role="alert" data-note-photo={image.url}>
+      <span
+        className={styles.failed}
+        role="alert"
+        data-note-photo={image.url}
+        data-description={image.alt}
+      >
         {title} · {t("photo.error")}{" "}
         <button
           type="button"
@@ -91,8 +138,10 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
     <span
       className={styles.frame}
       data-selected={selected}
+      data-small={small}
       contentEditable={false}
       onKeyDown={(e) => {
+        if (viewer) return;
         if (
           (e.metaKey || e.ctrlKey) &&
           !e.shiftKey &&
@@ -118,14 +167,17 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
         type="button"
         aria-pressed={selected}
         onFocus={() => select(true)}
-        onClick={() => {
+        onClick={(e) => {
           button.current?.focus({ preventScroll: true });
           select(true);
+          if (!e.detail) display();
         }}
+        onDoubleClick={display}
       >
         <img
           key={attempt}
           data-note-photo={image.url}
+          data-description={image.alt}
           ref={photo}
           src={image.url}
           alt={title}
@@ -145,6 +197,10 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
             >
               {copy === "done" ? <Check /> : <Copy />}
             </IconButton>
+            <DownloadImage image={image} />
+            <IconButton label={t("photo.full")} onClick={display}>
+              <Maximize2 />
+            </IconButton>
           </span>
           {copy === "done" && (
             <span className="sr" role="status">
@@ -158,6 +214,17 @@ export function NoteImage({ image, onDismiss, onMeasure }: Props) {
           )}
         </>
       )}
+      {viewer &&
+        createPortal(
+          <ImageViewer
+            {...viewer}
+            onClose={() => {
+              open(undefined);
+              button.current?.focus({ preventScroll: true });
+            }}
+          />,
+          button.current!.closest(".mp")!,
+        )}
     </span>
   );
 }

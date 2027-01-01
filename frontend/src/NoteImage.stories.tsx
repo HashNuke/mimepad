@@ -6,7 +6,7 @@ import { photos } from "./noteImages.fixture";
 const meta = {
   title: "MimePad/Notebook/components/NoteImage",
   component: NoteImage,
-  args: { image: photos[0] },
+  args: { image: photos[0], gallery: () => ({ images: photos, start: 0 }) },
   decorators: [
     (Story) => (
       <div style={{ margin: 32 }}>
@@ -76,8 +76,48 @@ export const CopyDenied: Story = {
         c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
       );
       await expect(await c.findByRole("alert")).toBeVisible();
+      await expect(c.getByRole("link")).toHaveAttribute(
+        "download",
+        "Earthrise",
+      );
     } finally {
       write?.mockRestore();
+    }
+  },
+};
+
+export const SmallImage: Story = {
+  args: {
+    image: {
+      alt: "Folder badge",
+      url:
+        "data:image/svg+xml," +
+        encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><circle cx="16" cy="16" r="16" fill="#6554cf"/></svg>',
+        ),
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const photo = (await c.findByRole("img")) as HTMLImageElement;
+    await photo.decode();
+    await userEvent.click(photo);
+    for (const action of [
+      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
+      c.getByRole("link"),
+      c.getByRole("button", { name: /Full screen|Pantalla completa/ }),
+    ]) {
+      const box = action.getBoundingClientRect();
+      await expect(box.left).toBeGreaterThanOrEqual(0);
+      await expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+      await expect(
+        action.contains(
+          document.elementFromPoint(
+            box.x + box.width / 2,
+            box.y + box.height / 2,
+          ),
+        ),
+      ).toBe(true);
     }
   },
 };

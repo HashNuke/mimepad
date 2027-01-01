@@ -1,4 +1,4 @@
-import { photoNote, photoURL } from "./noteImages.fixture";
+import { photoLinks, photoNote, photoURL } from "./noteImages.fixture";
 import { fenced } from "./codeBlocks.fixture";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -273,14 +273,72 @@ export const ImageSelection: Story = {
     await userEvent.click(image);
     await expect(image).toBeVisible();
     await expect(
-      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
+      c.getByRole("button", { name: /Full screen|Pantalla completa/ }),
     ).toBeVisible();
-    await userEvent.keyboard("{Escape}");
-    await expect(
-      c.queryByRole("button", { name: /Copy image|Copiar imagen/ }),
-    ).toBeNull();
-    await expect(c.getByRole("textbox")).toHaveFocus();
+    await expect(c.queryByRole("dialog")).toBeNull();
     await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
+export const ImageSlideshow: Story = {
+  args: { source: photoNote, resolve: photoURL, onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const opener = await c.findByRole("img", { name: "Earthrise" });
+    await userEvent.dblClick(opener);
+    const d = within(await c.findByRole("dialog"));
+    const prev = d.getByRole("button", {
+      name: /Previous image|Imagen anterior/,
+    });
+    const next = d.getByRole("button", { name: /Next image|Imagen siguiente/ });
+    await expect(prev).toBeDisabled();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(d.getByRole("img", { name: "Earthrise" })).toBeVisible();
+    await userEvent.click(next);
+    await expect(d.getByRole("img", { name: "Lunar module" })).toBeVisible();
+    await userEvent.keyboard("{ArrowRight}{ArrowRight}");
+    await expect(next).toBeDisabled();
+    await expect(d.getByRole("img", { name: "The Blue Marble" })).toBeVisible();
+    await userEvent.click(prev);
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(prev).toBeDisabled();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(c.queryByRole("dialog")).toBeNull());
+    await expect(opener.closest("button")).toHaveFocus();
+    await userEvent.keyboard("{Enter}{ArrowRight}");
+    await expect(
+      within(await c.findByRole("dialog")).getByRole("img", {
+        name: "Lunar module",
+      }),
+    ).toBeVisible();
+    await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
+export const RepeatedImages: Story = {
+  args: {
+    source: [
+      photoLinks[0],
+      "`" + photoLinks[1] + "`",
+      "![Board](/drawings/7)",
+      photoLinks[0],
+      ...Array.from({ length: 250 }, () => "Field notes"),
+      photoLinks[2],
+    ].join("\n\n"),
+    resolve: photoURL,
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const second = (await c.findAllByRole("img", { name: "Earthrise" }))[1];
+    await userEvent.dblClick(second);
+    const d = within(await c.findByRole("dialog"));
+    await expect(d.getByText(/2 (of|de) 3/)).toBeVisible();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(d.getByRole("img", { name: "The Blue Marble" })).toBeVisible();
+    await expect(d.getByRole("link")).toHaveAttribute(
+      "download",
+      "The Blue Marble",
+    );
   },
 };
 

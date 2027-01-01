@@ -1,5 +1,6 @@
 import { syntaxTree } from "@codemirror/language";
-import type { Photo } from "./NoteImage";
+import { markdownLanguage } from "@codemirror/lang-markdown";
+import type { Gallery, Photo } from "./ImageViewer";
 import { StateEffect, type Range } from "@codemirror/state";
 import {
   Decoration,
@@ -46,6 +47,32 @@ class Attachment extends WidgetType {
   destroy(node: HTMLSpanElement) {
     this.hooks.unmount(node);
   }
+}
+
+// The editor only mounts visible widgets. Resolve the whole note on demand,
+// keeping separate occurrences even if the attachment URL is the same.
+export function documentPhotos(
+  view: EditorView,
+  element: HTMLElement,
+  resolve: ResolveImage,
+): Gallery {
+  const pos = view.posAtDOM(element);
+  const source = view.state.doc.toString();
+  const images: Photo[] = [];
+  let start = -1;
+  markdownLanguage.parser.parse(source).iterate({
+    enter({ name, from, to }) {
+      if (name !== "Image") return;
+      const match = imagePattern.exec(source.slice(from, to));
+      const url = match && resolve(match[2]);
+      if (match && typeof url === "string" && url) {
+        if (from === pos) start = images.length;
+        images.push({ url, alt: match[1] });
+      }
+      return false;
+    },
+  });
+  return { images, start };
 }
 
 class Figure extends WidgetType {
