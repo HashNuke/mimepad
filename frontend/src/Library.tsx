@@ -178,12 +178,27 @@ export function Library({
       if (!(e.target as Element).closest(`.${styles.pop}`)) setMenu(undefined);
     };
     const key = (e: KeyboardEvent) => {
-      if (input.current?.closest("[hidden]")) return;
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        input.current?.closest("[hidden]")
+      )
+        return;
       if (e.key === "Escape") setMenu(undefined);
-      if (panel?.active) return;
+      if (panel?.active || menu) return;
       if (
         !document.querySelector("dialog[open]") &&
-        (e.metaKey || e.ctrlKey) &&
+        !e.altKey &&
+        !e.shiftKey &&
+        (navigator.platform.includes("Mac")
+          ? e.metaKey && !e.ctrlKey
+          : e.ctrlKey && !e.metaKey) &&
+        !(
+          e.target instanceof Element &&
+          e.target.closest(
+            'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="textbox"],[role="menu"],.board',
+          )
+        ) &&
         e.key.toLowerCase() === "k" &&
         !create
       ) {
@@ -200,7 +215,7 @@ export function Library({
       document.removeEventListener("keydown", key);
       document.removeEventListener("click", close);
     };
-  }, [create, panel?.active]);
+  }, [create, panel?.active, menu]);
   const [trashOpen, showTrash] = useState(!!trashPreview?.initialOpen);
   const [trashQuery, searchTrash] = useState("");
   const [trashSort, sortTrash] = useState("Recently edited");
