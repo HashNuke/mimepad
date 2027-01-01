@@ -91,6 +91,26 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     let count = || db.one::<i64>("SELECT count(*) FROM note_attachments", []);
     a.0.create("work", None, "![x](/api/attachments/1)")?;
     assert_eq!(count()?, 1);
+    // Browser resizes are ordinary Markdown edits. Two occurrences still
+    // share one attachment, even after an MCP client removes one of them.
+    let first = r#"![x](/api/attachments/1 "Title"){width=360}"#;
+    let second = "![x](/api/attachments/1){width=240}";
+    command(
+        &a,
+        json!({"op":"save","kind":"note","id":1,"revision":1,
+        "content":format!("{first}\n{second}")}),
+    )?;
+    assert_eq!(count()?, 1);
+    assert_eq!(
+        a.0.read(1, 1, 2)?["content"],
+        format!("1\t{first}\n2\t{second}\n")
+    );
+    let patch = format!("*** Begin Patch\n@@\n-{first}\n {second}\n*** End Patch");
+    assert!(a.0.edit(1, 1, &patch).unwrap_err().is::<Conflict>());
+    a.0.edit(1, 2, &patch)?;
+    assert_eq!(a.read("notes", 1)?["content"], second);
+    assert!(crate::images::read(&b.0, 1).is_err());
+    assert_eq!(count()?, 1);
     a.0.create("work",None,"![x](https://elsewhere.example/api/attachments/1)\n`![y](/api/attachments/1)`\n![z](/api/attachments/1.png)")?;
     assert_eq!(count()?, 1);
     command(
@@ -123,8 +143,8 @@ async fn attachments_follow_owner_and_document_references() -> Result<()> {
     assert!(command(&b, other).is_err());
     a.0.edit(
         1,
-        1,
-        "*** Begin Patch\n@@\n-![x](/api/attachments/1)\n+removed\n*** End Patch",
+        3,
+        &format!("*** Begin Patch\n@@\n-{second}\n+removed\n*** End Patch"),
     )?;
     assert_eq!(count()?, 0);
     assert_eq!(

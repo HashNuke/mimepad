@@ -1,5 +1,6 @@
+import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, spyOn, userEvent, within } from "storybook/test";
+import { expect, spyOn, userEvent, waitFor, within } from "storybook/test";
 import { NoteImage } from "./NoteImage";
 import { photos } from "./noteImages.fixture";
 
@@ -7,6 +8,16 @@ const meta = {
   title: "MimePad/Notebook/components/NoteImage",
   component: NoteImage,
   args: { image: photos[0], gallery: () => ({ images: photos, start: 0 }) },
+  render: function Resizable(args) {
+    const [width, setWidth] = useState<number>();
+    return (
+      <NoteImage
+        {...args}
+        image={{ ...args.image, width }}
+        onResize={setWidth}
+      />
+    );
+  },
   decorators: [
     (Story) => (
       <div style={{ margin: 32 }}>
@@ -106,6 +117,7 @@ export const SmallImage: Story = {
       c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
       c.getByRole("link"),
       c.getByRole("button", { name: /Full screen|Pantalla completa/ }),
+      c.getByRole("slider"),
     ]) {
       const box = action.getBoundingClientRect();
       await expect(box.left).toBeGreaterThanOrEqual(0);
@@ -119,5 +131,13 @@ export const SmallImage: Story = {
         ),
       ).toBe(true);
     }
+    const handle = c.getByRole("slider");
+    await waitFor(() => expect(handle).toHaveAttribute("aria-valuenow", "32"));
+    handle.focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(photo.clientWidth).toBe(48);
+    await waitFor(() => expect(handle).toHaveAttribute("aria-valuenow", "48"));
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(photo.clientWidth).toBe(32);
   },
 };

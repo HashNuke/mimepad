@@ -28,3 +28,9 @@ export const photoNote = [
 ].join("\n\n");
 export const photoURL = (path: string) =>
   photos[Number(path.split("/").pop()) - 1]?.url;
+
+export const sizedPhotos = [
+  '![Earthrise](/api/attachments/1 "From orbit"){width=240}',
+  photoLinks[0] + "{width=210px}",
+  "Literal `{width=240}`",
+].join("\r\n\r\n");

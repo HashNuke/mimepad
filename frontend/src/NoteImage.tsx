@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, Copy, Maximize2 } from "lucide-react";
+import { Check, Copy, Maximize2, RotateCcw } from "lucide-react";
 import { IconButton } from "./Controls";
 import {
   DownloadImage,
@@ -12,7 +12,8 @@ import { useText } from "./i18n";
 import styles from "./NoteImage.module.css";
 
 type Props = {
-  image: Photo;
+  image: Photo & { width?: number };
+  onResize?: (width?: number) => void;
   gallery?: () => Gallery;
   onDismiss?: () => void;
   onMeasure?: () => void;
@@ -48,12 +49,21 @@ function articleGallery(img: HTMLImageElement) {
   };
 }
 
-export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
+export function NoteImage({
+  image,
+  gallery,
+  onDismiss,
+  onMeasure,
+  onResize,
+}: Props) {
   const t = useText();
   const button = useRef<HTMLButtonElement>(null);
   const photo = useRef<HTMLImageElement>(null);
   const [selected, select] = useState(false);
   const [viewer, open] = useState<Gallery>();
+  const [preview, size] = useState<number>();
+  const width = preview ?? image.width;
+  const [bounds, measure] = useState({ width: 0, height: 0, max: 0 });
   const [copy, setCopy] = useState<"idle" | "pending" | "done" | "error">(
     "idle",
   );
@@ -65,17 +75,43 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
   }
   const [failed, fail] = useState(false);
   const [attempt, retry] = useState(0);
-  const [small, setSmall] = useState(false);
+  const dragging = useRef<{
+    start: number;
+    x: number;
+    next?: number;
+    direction: number;
+  } | null>(null);
+  const [resizing, resize] = useState(false);
+  const title = image.alt || t("photo.image");
+  const min = Math.min(bounds.max, 32);
+  const setWidth = (w: number) => {
+    const next = Math.round(Math.min(bounds.max, Math.max(min, w)));
+    if (!next) return;
+    if (dragging.current) {
+      dragging.current.next = next;
+      size(next);
+    } else onResize?.(next);
+  };
   useLayoutEffect(() => {
     const el = button.current;
     if (!el) return;
-    const measure = () => setSmall(el.offsetWidth < 184);
-    const observer = new ResizeObserver(measure);
-    measure();
+    const container =
+      el.closest(".cm-line") ?? el.parentElement!.parentElement!;
+    const updateSize = () =>
+      measure({
+        width: el.offsetWidth,
+        height: el.offsetHeight,
+        max: container.clientWidth,
+      });
+    updateSize();
+    const observer = new ResizeObserver(() => {
+      updateSize();
+      onMeasure?.();
+    });
     observer.observe(el);
+    observer.observe(container);
     return () => observer.disconnect();
-  }, [failed]);
-  const title = image.alt || t("photo.image");
+  }, [onMeasure, failed]);
   useLayoutEffect(() => {
     if (!selected) return;
     const outside = (e: Event) => {
@@ -113,6 +149,15 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
       if (request === copyRequest.current) setCopy("error");
     }
   }
+  function finish(cancel: boolean) {
+    const drag = dragging.current;
+    if (!drag) return;
+    dragging.current = null;
+    resize(false);
+    size(undefined);
+    if (!cancel && drag.next !== undefined && drag.next !== drag.start)
+      onResize?.(drag.next);
+  }
   if (failed)
     return (
       <span
@@ -138,7 +183,8 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
     <span
       className={styles.frame}
       data-selected={selected}
-      data-small={small}
+      data-small={bounds.width < 184}
+      data-short={bounds.height < 80}
       contentEditable={false}
       onKeyDown={(e) => {
         if (viewer) return;
@@ -154,10 +200,12 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
         } else if (e.key === "Escape") {
           e.stopPropagation();
           e.preventDefault();
-
-          deselect();
-          button.current?.blur();
-          onDismiss?.();
+          if (dragging.current) finish(true);
+          else {
+            deselect();
+            button.current?.blur();
+            onDismiss?.();
+          }
         }
       }}
     >
@@ -182,26 +230,40 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
           src={image.url}
           alt={title}
           draggable={false}
+          style={width ? { width, maxHeight: "none" } : undefined}
           onError={() => fail(true)}
           onLoad={onMeasure}
         />
       </button>
       {selected && (
         <>
-          <span className={styles.tools}>
-            <IconButton
-              label={t("photo.copy")}
-              aria-disabled={copy === "pending"}
-              aria-busy={copy === "pending"}
-              onClick={() => void copyNow()}
-            >
-              {copy === "done" ? <Check /> : <Copy />}
-            </IconButton>
-            <DownloadImage image={image} />
-            <IconButton label={t("photo.full")} onClick={display}>
-              <Maximize2 />
-            </IconButton>
-          </span>
+          {!resizing && (
+            <span className={styles.tools}>
+              {onResize && width !== undefined && (
+                <IconButton
+                  label={t("photo.reset")}
+                  onClick={() => {
+                    onResize(undefined);
+                    button.current?.focus();
+                  }}
+                >
+                  <RotateCcw />
+                </IconButton>
+              )}
+              <IconButton
+                label={t("photo.copy")}
+                aria-disabled={copy === "pending"}
+                aria-busy={copy === "pending"}
+                onClick={() => void copyNow()}
+              >
+                {copy === "done" ? <Check /> : <Copy />}
+              </IconButton>
+              <DownloadImage image={image} />
+              <IconButton label={t("photo.full")} onClick={display}>
+                <Maximize2 />
+              </IconButton>
+            </span>
+          )}
           {copy === "done" && (
             <span className="sr" role="status">
               {t("photo.copied")}
@@ -211,6 +273,78 @@ export function NoteImage({ image, gallery, onDismiss, onMeasure }: Props) {
             <span className={styles.notice} role="alert">
               {t("photo.denied")}
             </span>
+          )}
+          {onResize && (
+            <>
+              {["nw", "ne", "sw", "se"].map((corner) => (
+                <span
+                  key={corner}
+                  className={styles.handle}
+                  data-corner={corner}
+                  role={corner === "se" ? "slider" : undefined}
+                  aria-label={corner === "se" ? t("photo.width") : undefined}
+                  aria-valuemin={corner === "se" ? min : undefined}
+                  aria-valuemax={corner === "se" ? bounds.max : undefined}
+                  aria-valuenow={corner === "se" ? bounds.width : undefined}
+                  aria-valuetext={
+                    corner === "se"
+                      ? t("photo.pixels", { width: bounds.width })
+                      : undefined
+                  }
+                  tabIndex={corner === "se" ? 0 : undefined}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0 || dragging.current) return;
+                    e.preventDefault();
+                    button.current?.focus({ preventScroll: true });
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    dragging.current = {
+                      start: bounds.width,
+                      x: e.clientX,
+                      direction: corner.endsWith("w") ? -1 : 1,
+                    };
+                    resize(true);
+                  }}
+                  onPointerMove={(e) => {
+                    const drag = dragging.current;
+                    if (
+                      !drag ||
+                      !e.currentTarget.hasPointerCapture(e.pointerId)
+                    )
+                      return;
+                    setWidth(
+                      drag.start + drag.direction * (e.clientX - drag.x),
+                    );
+                  }}
+                  onPointerUp={() => finish(false)}
+                  onPointerCancel={() => finish(true)}
+                  onLostPointerCapture={() => finish(true)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Home") setWidth(min);
+                    else if (e.key === "End") setWidth(bounds.max);
+                    else if (
+                      [
+                        "ArrowLeft",
+                        "ArrowRight",
+                        "ArrowUp",
+                        "ArrowDown",
+                      ].includes(e.key)
+                    )
+                      setWidth(
+                        (button.current?.offsetWidth ?? bounds.width) +
+                          (e.key === "ArrowLeft" || e.key === "ArrowDown"
+                            ? -16
+                            : 16),
+                      );
+                    else return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                />
+              ))}
+              <span className={styles.size}>
+                {bounds.width} × {bounds.height}
+              </span>
+            </>
           )}
         </>
       )}

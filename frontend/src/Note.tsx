@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useText } from "./i18n";
+import { remarkImageWidths } from "./imageWidths";
 import { NoteImage } from "./NoteImage";
 import { MarkdownEditor } from "./MarkdownEditor";
 import styles from "./Note.module.css";
@@ -40,7 +41,7 @@ export interface NoteProps {
 const ImageContext = createContext<Pick<NoteProps, "figure" | "resolveImage">>(
   {},
 );
-function ReadOnlyImage({ src, alt }: React.ComponentProps<"img">) {
+function ReadOnlyImage({ src, alt, width }: React.ComponentProps<"img">) {
   const { figure, resolveImage } = useContext(ImageContext);
 
   if (typeof src !== "string") return null;
@@ -61,7 +62,10 @@ function ReadOnlyImage({ src, alt }: React.ComponentProps<"img">) {
   const url =
     resolveImage?.(src) ?? (src.startsWith("/api/attachments/") ? src : "");
   return url ? (
-    <NoteImage key={url} image={{ url, alt: alt ?? "" }} />
+    <NoteImage
+      key={url}
+      image={{ url, alt: alt ?? "", width: width ? Number(width) : undefined }}
+    />
   ) : (
     <span>{alt}</span>
   );
@@ -124,7 +128,7 @@ export function Note({
     <div className={styles.prose}>
       <ImageContext.Provider value={{ figure, resolveImage }}>
         <Markdown
-          remarkPlugins={[gfm]}
+          remarkPlugins={[gfm, remarkImageWidths]}
           components={{
             a: ({ href, children, title }) => (
               <a
