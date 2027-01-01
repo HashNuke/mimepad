@@ -54,6 +54,74 @@ export const Source: Story = {
   },
 };
 export const Empty: Story = { args: { source: "" } };
+export const UndoRedo: Story = {
+  args: { source: "Share the draft", onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const body = c.getByRole("textbox");
+    const view = EditorView.findFromDOM(body)!;
+    const back = c.getByRole("button", { name: /^(Undo|Deshacer)$/ });
+    const forward = c.getByRole("button", { name: /^(Redo|Rehacer)$/ });
+    await expect(back).toBeDisabled();
+    await expect(forward).toBeDisabled();
+    view.focus();
+    view.dispatch({ selection: { anchor: 10, head: 15 } });
+    await userEvent.click(c.getByRole("button", { name: /^(Bold|Negrita)$/ }));
+    await expect(args.onChange).toHaveBeenLastCalledWith("Share the **draft**");
+    await expect(back).toBeEnabled();
+    await expect(forward).toBeDisabled();
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
+    );
+    await userEvent.click(back);
+    await expect(body).toHaveFocus();
+    await expect(args.onChange).toHaveBeenLastCalledWith(args.source);
+    await expect(view.state.selection.main).toMatchObject({ from: 10, to: 15 });
+    await expect(back).toBeDisabled();
+    await expect(forward).toBeEnabled();
+    forward.focus();
+    await userEvent.keyboard("{Enter}");
+    await expect(body).toHaveFocus();
+    await expect(args.onChange).toHaveBeenLastCalledWith("Share the **draft**");
+    await expect(args.onChange).toHaveBeenCalledTimes(3);
+    await expect(forward).toBeDisabled();
+  },
+};
+export const HistoryShortcuts: Story = {
+  args: { source: "Plan", onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const view = EditorView.findFromDOM(c.getByRole("textbox"))!;
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+    view.focus();
+    view.dispatch({ selection: { anchor: 4 } });
+    // CodeMirror groups adjacent typing and deletion into a single empty edit.
+    view.dispatch({
+      changes: { from: 4, insert: "x" },
+      userEvent: "input.type",
+    });
+    view.dispatch({
+      changes: { from: 4, to: 5 },
+      userEvent: "delete.backward",
+    });
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await expect(
+      c.getByRole("button", { name: /^(Undo|Deshacer)$/ }),
+    ).toBeDisabled();
+    await userEvent.keyboard("s");
+    await expect(view.state.doc.toString()).toBe("Plans");
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await expect(view.state.doc.toString()).toBe(args.source);
+    await userEvent.keyboard(`{${mod}>}{Shift>}z{/Shift}{/${mod}}`);
+    await expect(view.state.doc.toString()).toBe("Plans");
+    await userEvent.click(c.getByRole("button", { name: /^(Undo|Deshacer)$/ }));
+    await userEvent.keyboard("!");
+    await expect(view.state.doc.toString()).toBe("Plan!");
+    await expect(
+      c.getByRole("button", { name: /^(Redo|Rehacer)$/ }),
+    ).toBeDisabled();
+  },
+};
 const original =
   "---\r\ntitle: Notebook\r\n---\r\n\n__Keep__ user_id  \n\nEdit here.\r\n\r\n| A | B |\n|---|---|\n| a | b |\n\n[^1]: footnote\r\n";
 export const PreserveMarkdown: Story = {

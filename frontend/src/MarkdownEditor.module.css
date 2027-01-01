@@ -16,6 +16,12 @@
   overflow-x: auto;
   scrollbar-width: thin;
 }
+.divider {
+  flex: 0 0 1px;
+  height: 18px;
+  margin-inline: 5px;
+  background: var(--line);
+}
 .format .toggle {
   margin-left: auto;
 }
@@ -140,17 +146,28 @@
   vertical-align: -2px;
   margin-right: 6px;
 }
-@media (max-width: 780px) {
+@media (max-width: 840px) {
   .format {
     padding-inline: 12px;
+  }
+}
+@media (max-width: 780px) {
+  .format {
+    padding-inline: 8px;
     gap: 4px;
   }
   .tools {
     gap: 0;
   }
+  .divider {
+    margin-inline: 3px;
+  }
+  :global(.mp) .tools button.headingButton {
+    padding-inline: 3px;
+  }
   :global(.mp) .tools :global(button.icon) {
     width: 32px;
-    min-width: 32px;
+    min-width: 28px;
   }
 }
 

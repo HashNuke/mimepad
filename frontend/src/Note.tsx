@@ -220,6 +220,7 @@ function EditedDate({
         <span>{modified}</span>
       </button>
       <span id={id} hidden={!show} role="tooltip">
+        <span aria-hidden>{t("note.edited", { when: modified })}</span>
         {t("note.created", { when: created })}
       </span>
     </div>

@@ -61,10 +61,50 @@ export const Editing: Story = {
 export const Source: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.click(c.getByRole("button", { name: /^(Source|Código)$/ }));
+    await userEvent.click(
+      c.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
+    );
     await expect(
       c.getByRole("textbox", { name: /Markdown source|Código Markdown/ }),
     ).toBeVisible();
+  },
+};
+export const UndoRedo: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const body = c.getByRole("textbox", {
+      name: /Note body|Contenido de la nota/,
+    });
+    const editor = EditorView.findFromDOM(body)!;
+    const start = editor.state.doc.line(1).to;
+    editor.focus();
+    editor.dispatch({ selection: { anchor: start } });
+    await userEvent.keyboard(" today");
+    await expect(
+      await c.findByText(/^(Saved|Guardado)$/, {}, { timeout: 2500 }),
+    ).toBeInTheDocument();
+    editor.dispatch({ selection: { anchor: start + 1, head: start + 6 } });
+    await userEvent.click(c.getByRole("button", { name: /^(Bold|Negrita)$/ }));
+    await expect(editor.state.doc.line(1).text).toMatch(/\*\*today\*\*$/);
+    await userEvent.click(c.getByRole("button", { name: /^(Undo|Deshacer)$/ }));
+    await expect(editor.state.doc.line(1).text).toMatch(/ today$/);
+    await expect(body).toHaveFocus();
+    const drawing = await within(body).findByRole("button", {
+      name: "Sync architecture",
+    });
+    drawing.focus();
+    await expect(drawing).toHaveFocus();
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}{Shift>}z{/Shift}{/${mod}}`);
+    await expect(editor.state.doc.line(1).text).toMatch(/\*\*today\*\*$/);
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await expect(editor.state.doc.line(1).text).toMatch(/ today$/);
+    await expect(
+      c.getByRole("button", { name: /^(Undo|Deshacer)$/ }),
+    ).toBeEnabled();
+    await expect(
+      c.getByRole("button", { name: /^(Redo|Rehacer)$/ }),
+    ).toBeEnabled();
   },
 };
 export const NoteImages: Story = {
@@ -77,6 +117,31 @@ export const NoteImages: Story = {
     await expect(
       c.queryByRole("button", { name: /Next image|Imagen siguiente/ }),
     ).toBeNull();
+  },
+};
+export const ImageResizeHistory: Story = {
+  args: { photographs: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const image = await c.findByRole("img", { name: "Earthrise" });
+    await (image as HTMLImageElement).decode();
+    const initial = image.clientWidth;
+    await userEvent.click(image);
+    c.getByRole("slider").focus();
+    await userEvent.keyboard("{ArrowLeft}{Escape}");
+    await waitFor(() => expect(image.clientWidth).toBe(initial - 16));
+    await expect(c.queryByRole("slider")).toBeNull();
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+    await userEvent.click(c.getByRole("article"));
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await waitFor(() => expect(image.clientWidth).toBe(initial));
+    await userEvent.click(c.getByRole("article"));
+    await userEvent.keyboard(`{${mod}>}{Shift>}z{/Shift}{/${mod}}`);
+    await waitFor(() => expect(image.clientWidth).toBe(initial - 16));
+    await userEvent.click(c.getByRole("button", { name: /^(Undo|Deshacer)$/ }));
+    await waitFor(() => expect(image.clientWidth).toBe(initial));
+    await userEvent.click(c.getByRole("button", { name: /^(Redo|Rehacer)$/ }));
+    await waitFor(() => expect(image.clientWidth).toBe(initial - 16));
   },
 };
 export const FullScreenImages: Story = {
@@ -139,6 +204,50 @@ export const Refreshing: Story = {
 export const Offline: Story = { args: { status: "error" } };
 export const SaveFailed: Story = { args: { initial: "failed" } };
 export const Conflict: Story = { args: { initial: "conflict" } };
+export const UseLatest: Story = {
+  args: { initial: "conflict" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const body = c.getByRole("textbox", {
+      name: /Note body|Contenido de la nota/,
+    });
+    const editor = EditorView.findFromDOM(body)!;
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length } });
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+    const undoKey = `{${mod}>}z{/${mod}}`;
+    await userEvent.click(c.getByLabelText(/Note title|Título de la nota/));
+    await userEvent.keyboard(undoKey);
+    // Chrome can send a native undo to the last edited element even though
+    // the shortcut was pressed in a different field.
+    body.dispatchEvent(
+      new InputEvent("beforeinput", {
+        bubbles: true,
+        cancelable: true,
+        inputType: "historyUndo",
+      }),
+    );
+    await expect(editor.state.doc.length).toBe(0);
+    await userEvent.click(
+      c.getByRole("button", { name: /Compare versions|Comparar versiones/ }),
+    );
+    await userEvent.keyboard(undoKey);
+    await expect(editor.state.doc.length).toBe(0);
+    await userEvent.click(
+      c.getByRole("button", { name: /Use latest|Usar la última/ }),
+    );
+    const latest = editor.state.doc.toString();
+    await expect(latest).toContain("Use a separate queue for each account.");
+    editor.focus();
+    await userEvent.keyboard(undoKey);
+    await expect(editor.state.doc.toString()).toBe(latest);
+    await expect(
+      c.getByRole("button", { name: /^(Undo|Deshacer)$/ }),
+    ).toBeDisabled();
+    await expect(
+      c.getByRole("button", { name: /^(Redo|Rehacer)$/ }),
+    ).toBeDisabled();
+  },
+};
 export const CompareVersions: Story = {
   args: { initial: "conflict", compareOpen: true },
 };
@@ -153,6 +262,9 @@ export const ReadOnly: Story = {
     await expect(
       c.queryByRole("textbox", { name: /Note body|Contenido de la nota/ }),
     ).toBeNull();
+    await expect(
+      c.queryByRole("button", { name: /^(Undo|Redo|Deshacer|Rehacer)$/ }),
+    ).toBeNull();
   },
 };
 export const RetrySave: Story = {
@@ -160,7 +272,7 @@ export const RetrySave: Story = {
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await userEvent.click(
-      canvas.getByRole("button", { name: /^(Source|Código)$/ }),
+      canvas.getByRole("button", { name: /^(Source|Código)$/, pressed: false }),
     );
     const draft = canvas.getByRole("textbox", {
       name: /Markdown source|Código Markdown/,
@@ -175,6 +287,14 @@ export const RetrySave: Story = {
     await expect(
       await canvas.findByText(/^(Saved|Guardado)$/, {}, { timeout: 2000 }),
     ).toBeInTheDocument();
+    await expect(editor.state.doc.toString()).toContain("My local draft");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^(Undo|Deshacer)$/ }),
+    );
+    await expect(editor.state.doc.toString()).not.toContain("My local draft");
+    await userEvent.click(
+      canvas.getByRole("button", { name: /^(Redo|Rehacer)$/ }),
+    );
     await expect(editor.state.doc.toString()).toContain("My local draft");
   },
 };
@@ -393,7 +513,16 @@ export const Headings: Story = {
 export const CreatedDate: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement);
-    await userEvent.hover(c.getByRole("button", { name: /Edited|Editado/ }));
+    const attach = c.getByRole("button", {
+      name: /Attach image|Adjuntar imagen/,
+    });
+    const date = c.getByRole("button", { name: /Edited|Editado/ });
+    await document.fonts.ready;
+    if (window.innerWidth >= 360)
+      await expect(attach.getBoundingClientRect().right).toBeLessThanOrEqual(
+        date.getBoundingClientRect().left,
+      );
+    await userEvent.hover(date);
     await expect(await c.findByRole("tooltip")).toBeVisible();
   },
 };
