@@ -26,6 +26,17 @@ Each connection follows your current permissions. Leaving a workspace suspends a
 
 Use **Settings → MCP → Connected clients** to inspect and revoke individual connections. Hover over the connection time or focus it to see the UTC timestamp. Revoking a connection invalidates its tokens immediately. To change the selection, revoke the existing connection first, then reconnect. Approving a new connection leaves every earlier grant active.
 
+## Undo and redo
+
+Use **Undo** and **Redo** at the left of the Markdown toolbar. Each drag to resize an image counts as one edit. You can press Escape to deselect the image or click blank space and still use the shortcuts.
+
+| Action | Mac | Windows and Linux |
+| --- | --- | --- |
+| Undo | ⌘Z | Ctrl+Z |
+| Redo | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
+
+Live and Source share one history while the note stays open. Autosave keeps that history, and a new edit after Undo clears Redo. History starts fresh when you open another note, reload the page or replace your draft with different text using **Use latest**. When you edit the title or search field, the shortcuts apply to that field.
+
 ## Formatting shortcuts
 
 Use these shortcuts with focus in the note body. The link command selects the current destination when editing an inline link.
