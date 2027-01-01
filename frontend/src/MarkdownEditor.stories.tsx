@@ -300,3 +300,107 @@ export const CodeBlocks: Story = {
     await expect(view.state.doc.toString()).toBe(fenced);
   },
 };
+
+export const IndentLists: Story = {
+  args: { source: "- First\n- Second\n  - Child\n- Third" },
+  play: async ({ canvasElement, args }) => {
+    const view = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    view.focus();
+    view.dispatch({ selection: { anchor: view.state.doc.line(2).to } });
+    await userEvent.keyboard("{Tab}");
+    await expect(view.state.doc.toString()).toBe(
+      "- First\n  - Second\n    - Child\n- Third",
+    );
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect(view.state.doc.toString()).toBe(args.source);
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    await userEvent.keyboard("{Enter}");
+    await expect(view.state.doc.toString()).toBe(args.source + "\n- ");
+    await userEvent.keyboard("{Enter}");
+    await expect(view.state.doc.toString()).toBe(args.source + "\n");
+    await expect(view.contentDOM).toHaveFocus();
+  },
+};
+export const IndentParagraphs: Story = {
+  args: { source: "A line\nNext\n\n```\n  let value\n```" },
+  play: async ({ canvasElement }) => {
+    const view = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    view.focus();
+    view.dispatch({ selection: { anchor: 0, head: 8 } });
+    await userEvent.keyboard("{Tab}");
+    await expect(view.state.doc.toString()).toMatch(/^  A line\n  Next/);
+    undo(view);
+    view.dispatch({ selection: { anchor: 1 } });
+    await userEvent.keyboard("{Tab}");
+    await expect(view.state.doc.line(1).text).toBe("A  line");
+    await expect(view.state.selection.main.head).toBe(2);
+    view.dispatch({ selection: { anchor: view.state.doc.line(5).from } });
+    await userEvent.keyboard("{Tab}");
+    await expect(view.state.doc.line(5).text).toBe("    let value");
+    // CodeMirror uses the browser keyCode for its temporary focus mode.
+    const key = (key: string, keyCode: number) =>
+      view.contentDOM.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          keyCode,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    key("Escape", 27);
+    await expect(key("Tab", 9)).toBe(true);
+  },
+};
+export const ContinueTask: Story = {
+  args: { source: "- [x] Complete" },
+  play: async ({ canvasElement }) => {
+    const view = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    view.focus();
+    view.dispatch({ selection: { anchor: view.state.doc.length } });
+    await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+    await expect(view.state.doc.toString()).toBe("- [x] Complete\n  ");
+    undo(view);
+    await userEvent.keyboard("{Enter}");
+    await expect(view.state.doc.toString()).toBe("- [x] Complete\n- [ ] ");
+  },
+};
+export const IndentBoundaries: Story = {
+  args: { source: "- First\n- Second\n\n" },
+  play: async ({ canvasElement, args }) => {
+    const v = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    v.focus();
+    v.dispatch({ selection: { anchor: 3 } });
+    await userEvent.keyboard("{Tab}{Tab}");
+    await expect(v.state.doc.toString()).toBe(args.source);
+    v.dispatch({ selection: { anchor: 0, head: 11 } });
+    await userEvent.keyboard("{Tab}");
+    await expect(v.state.doc.toString()).toBe(args.source);
+    v.dispatch({ selection: { anchor: v.state.doc.length } });
+    await userEvent.keyboard("{Tab}A");
+    await expect(v.state.doc.toString()).toBe(args.source + "  A");
+  },
+};
+export const IndentNumbered: Story = {
+  args: { source: "9. one\n10. next\n11. third" },
+  play: async ({ canvasElement, args }) => {
+    const v = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    v.focus();
+    v.dispatch({ selection: { anchor: 7, head: v.state.doc.length } });
+    await userEvent.keyboard("{Tab}");
+    await expect(v.state.doc.toString()).toBe(
+      "9. one\n   10. next\n   11. third",
+    );
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect(v.state.doc.toString()).toBe(args.source);
+  },
+};
