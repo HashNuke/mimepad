@@ -37,11 +37,12 @@ import { useText } from "./i18n";
 import {
   livePreview,
   documentPhotos,
+  resizePhoto,
+  type InlinePhoto,
   refreshPreview,
   type ResolveImage,
 } from "./markdownPreview";
 import { NoteImage } from "./NoteImage";
-import type { Photo } from "./ImageViewer";
 import styles from "./MarkdownEditor.module.css";
 
 export interface EditorProps {
@@ -173,7 +174,12 @@ export function MarkdownEditor(props: EditorProps) {
     }
   }
   const [images, setImages] = useState<
-    { node: HTMLSpanElement; photo: Photo; view: EditorView; key: number }[]
+    {
+      node: HTMLSpanElement;
+      photo: InlinePhoto;
+      view: EditorView;
+      key: number;
+    }[]
   >([]);
   const serial = useRef(0);
   const mode = useRef(new Compartment());
@@ -273,7 +279,15 @@ export function MarkdownEditor(props: EditorProps) {
                 {
                   mount(node, photo, view) {
                     const item = { node, photo, view, key: serial.current++ };
-                    setImages((old) => [...old, item]);
+                    setImages((old) => {
+                      const index = old.findIndex(
+                        (entry) => entry.node === node,
+                      );
+                      if (index < 0) return [...old, item];
+                      return old.map((entry) =>
+                        entry.node === node ? { ...entry, photo } : entry,
+                      );
+                    });
                   },
                   unmount(node) {
                     setImages((old) =>
@@ -431,6 +445,11 @@ export function MarkdownEditor(props: EditorProps) {
           <NoteImage
             image={photo}
             gallery={() => documentPhotos(view, node, current.current.resolve)}
+            onResize={
+              photo.canResize
+                ? (width) => resizePhoto(view, node, width)
+                : undefined
+            }
             onDismiss={() => {
               view.dispatch({ selection: { anchor: view.posAtDOM(node) } });
               view.focus();

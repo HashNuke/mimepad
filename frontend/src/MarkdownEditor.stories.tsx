@@ -1,4 +1,9 @@
-import { photoLinks, photoNote, photoURL } from "./noteImages.fixture";
+import {
+  photoLinks,
+  photoNote,
+  photoURL,
+  sizedPhotos,
+} from "./noteImages.fixture";
 import { fenced } from "./codeBlocks.fixture";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -312,6 +317,89 @@ export const ImageSlideshow: Story = {
       }),
     ).toBeVisible();
     await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
+export const ImageResize: Story = {
+  args: {
+    source: photoLinks[0] + "\n\n" + photoLinks[0],
+    resolve: photoURL,
+    onChange: fn(),
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const [first, second] = await c.findAllByRole("img", { name: "Earthrise" });
+    await (first as HTMLImageElement).decode();
+    await (second as HTMLImageElement).decode();
+    await userEvent.click(first);
+    const initial = first.clientWidth;
+    const handle = c.getByRole("slider");
+    handle.focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(first.clientWidth).toBeLessThan(initial);
+    await expect(second.clientWidth).toBe(initial);
+    const resized =
+      photoLinks[0] + "{width=" + first.clientWidth + "}\n\n" + photoLinks[0];
+    await expect(args.onChange).toHaveBeenLastCalledWith(resized);
+    await expect(handle).toHaveFocus();
+    const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}z{/${mod}}`);
+    await waitFor(() => expect(first.clientWidth).toBe(initial));
+    await expect(args.onChange).toHaveBeenLastCalledWith(args.source);
+    await userEvent.keyboard(
+      mod === "Meta"
+        ? "{Meta>}{Shift>}z{/Shift}{/Meta}"
+        : "{Control>}y{/Control}",
+    );
+    await waitFor(() => expect(first.clientWidth).toBeLessThan(initial));
+    await expect(args.onChange).toHaveBeenLastCalledWith(resized);
+    await userEvent.click(first);
+    await userEvent.click(
+      c.getByRole("button", { name: /Reset size|Restablecer tamaño/ }),
+    );
+    await expect(first.clientWidth).toBe(initial);
+    await expect(args.onChange).toHaveBeenLastCalledWith(args.source);
+    await userEvent.click(first);
+    c.getByRole("slider").focus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    await expect(args.onChange).toHaveBeenCalledTimes(6);
+  },
+};
+export const SavedImageWidths: Story = {
+  args: { source: sizedPhotos, resolve: photoURL, onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const images = await c.findAllByRole("img", { name: "Earthrise" });
+    await expect(images).toHaveLength(2);
+    const [first, second] = images;
+    await waitFor(() => expect(first.clientWidth).toBe(240));
+    await expect(second.clientWidth).toBe(210);
+    await expect(first.closest(".cm-line")).not.toHaveTextContent(
+      "{width=240}",
+    );
+    await userEvent.click(second);
+    await userEvent.click(
+      c.getByRole("button", { name: /Reset size|Restablecer tamaño/ }),
+    );
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      sizedPhotos.replace("{width=210px}", ""),
+    );
+    await userEvent.click(first);
+    c.getByRole("slider").focus();
+    await userEvent.keyboard("{ArrowLeft}");
+    await expect(args.onChange).toHaveBeenLastCalledWith(
+      sizedPhotos
+        .replace("{width=210px}", "")
+        .replace("{width=240}", "{width=224}"),
+    );
+    await userEvent.dblClick(first);
+    await userEvent.keyboard("{ArrowRight}");
+    await expect(
+      within(await c.findByRole("dialog")).getByRole("img", {
+        name: "Earthrise",
+      }),
+    ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
   },
 };
 

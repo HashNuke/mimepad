@@ -73,9 +73,7 @@ export const NoteImages: Story = {
     const c = within(canvasElement);
     const image = await c.findByRole("img", { name: "Earthrise" });
     await userEvent.click(image);
-    await expect(
-      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
-    ).toBeVisible();
+    await expect(c.getByRole("slider")).toBeVisible();
     await expect(
       c.queryByRole("button", { name: /Next image|Imagen siguiente/ }),
     ).toBeNull();

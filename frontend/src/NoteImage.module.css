@@ -30,6 +30,7 @@
   outline-offset: 1px;
 }
 .tools,
+.size,
 .notice {
   position: absolute;
   background: var(--bg);
@@ -64,6 +65,56 @@
   white-space: normal;
   z-index: 2;
 }
+.size {
+  font-size: 12px;
+  padding: 6px 9px;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.handle {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+.handle::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  background: var(--bg);
+  border-radius: 3px;
+  border: 2px solid var(--accent);
+}
+.handle:focus-visible {
+  outline: none;
+}
+.handle:focus-visible::before {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.handle[data-corner^="n"] {
+  top: -13px;
+}
+.handle[data-corner^="s"] {
+  bottom: -13px;
+}
+.handle[data-corner$="e"] {
+  right: -13px;
+}
+.handle[data-corner$="w"] {
+  left: -13px;
+}
+.handle[data-corner="ne"],
+.handle[data-corner="sw"] {
+  cursor: nesw-resize;
+}
 .failed {
   display: inline-flex;
   align-items: center;
@@ -83,5 +134,14 @@
 .frame[data-small="true"] .tools {
   right: auto;
   left: 2px;
-  top: 2px;
+  top: 14px;
+}
+.frame[data-short="true"] .tools {
+  top: calc(100% + 14px);
+}
+.frame[data-short="true"] .size {
+  display: none;
+}
+.frame[data-small="true"] .size {
+  display: none;
 }

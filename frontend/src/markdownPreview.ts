@@ -1,3 +1,5 @@
+import { isolateHistory } from "@codemirror/commands";
+import { imageWidth } from "./imageWidths";
 import { syntaxTree } from "@codemirror/language";
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { Gallery, Photo } from "./ImageViewer";
@@ -16,10 +18,46 @@ type DrawingLink = { previewURL: string; label: string; open: () => void };
 export type ResolveImage = (path: string) => string | DrawingLink | undefined;
 
 const imagePattern =
-  /^!\[([^\]\n]*)\]\(((?:https?:\/\/[^/\s]+)?\/(?:drawings|w\/[\w-]+\/drawings|api\/(?:w\/\d+\/)?attachments)\/[\w.-]+)\)$/;
+  /^!\[([^\]\n]*)\]\(((?:https?:\/\/[^/\s]+)?\/(?:drawings|w\/[\w-]+\/drawings|api\/(?:w\/\d+\/)?attachments)\/[\w.-]+)(?:[ \t]+["'(].*["')])?\)$/;
+export type InlinePhoto = Photo & { width?: number; canResize: boolean };
+
+function widthAt(view: EditorView, from: number) {
+  const rest = view.state.sliceDoc(
+    from,
+    Math.min(from + 24, view.state.doc.length),
+  );
+  const size = imageWidth(rest);
+  return {
+    width: size?.width,
+    end: from + (size?.length ?? 0),
+    canResize: !!size || !rest.startsWith("{"),
+  };
+}
+
+export function resizePhoto(
+  view: EditorView,
+  element: HTMLElement,
+  width?: number,
+) {
+  const start = view.posAtDOM(element);
+  const image = syntaxTree(view.state).resolveInner(start + 1).parent;
+  if (image?.name !== "Image" || image.from !== start) return;
+  const current = widthAt(view, image.to);
+  if (!current.canResize || current.width === width) return;
+  view.dispatch({
+    changes: {
+      from: image.to,
+      to: current.end,
+      insert: width === undefined ? "" : "{width=" + width + "}",
+    },
+    annotations: isolateHistory.of("full"),
+    userEvent: "input.resize",
+  });
+}
+
 export type MountPhoto = (
   node: HTMLSpanElement,
-  photo: Photo,
+  photo: InlinePhoto,
   view: EditorView,
 ) => void;
 type PhotoHooks = {
@@ -29,20 +67,44 @@ type PhotoHooks = {
 
 class Attachment extends WidgetType {
   constructor(
-    readonly photo: Photo,
+    readonly photo: InlinePhoto,
     readonly hooks: PhotoHooks,
   ) {
     super();
   }
   eq(other: Attachment) {
     return (
-      this.photo.url === other.photo.url && this.photo.alt === other.photo.alt
+      this.photo.url === other.photo.url &&
+      this.photo.alt === other.photo.alt &&
+      this.photo.width === other.photo.width &&
+      this.photo.canResize === other.photo.canResize
     );
   }
   toDOM(view: EditorView) {
     const wrapper = document.createElement("span");
     this.hooks.mount(wrapper, this.photo, view);
     return wrapper;
+  }
+  ignoreEvent(event: Event) {
+    // Let the editor's history bindings work with a selected attachment.
+    return !(
+      event instanceof KeyboardEvent &&
+      event.type === "keydown" &&
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.isComposing &&
+      /^[zy]$/i.test(event.key)
+    );
+  }
+  updateDOM(node: HTMLSpanElement, view: EditorView, previous: this) {
+    // Preserve the focused control while the width changes or is undone.
+    if (
+      previous.photo.url !== this.photo.url ||
+      previous.photo.alt !== this.photo.alt
+    )
+      return false;
+    this.hooks.mount(node, this.photo, view);
+    return true;
   }
   destroy(node: HTMLSpanElement) {
     this.hooks.unmount(node);
@@ -216,10 +278,14 @@ function decorate(
         if (match) {
           const asset = resolve(match[2]);
           if (typeof asset === "string" && asset) {
+            const { width, end, canResize } = widthAt(view, b);
             ranges.push(
               Decoration.replace({
-                widget: new Attachment({ url: asset, alt: match[1] }, hooks),
-              }).range(a, b),
+                widget: new Attachment(
+                  { url: asset, alt: match[1], width, canResize },
+                  hooks,
+                ),
+              }).range(a, end),
             );
           } else if (
             asset &&

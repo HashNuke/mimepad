@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fenced } from "./codeBlocks.fixture";
 import { expect, fn, userEvent, within, waitFor } from "storybook/test";
 import { useEffect, useState } from "react";
-import { photoNote, photoURL } from "./noteImages.fixture";
+import { photoNote, photoURL, sizedPhotos } from "./noteImages.fixture";
 import { Note } from "./Note";
 const meta = {
   title: "MimePad/Notebook/components/Note",
@@ -96,5 +96,24 @@ export const MissingImage: Story = {
     await userEvent.keyboard("{ArrowRight}");
     await expect(await d.findByRole("alert")).toBeVisible();
     await expect(d.getByText(/2 (of|de) 3/)).toBeVisible();
+  },
+};
+
+export const SavedImageWidths: Story = {
+  args: { source: sizedPhotos, resolveImage: photoURL, state: "readonly" },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const [first, second] = await c.findAllByRole("img", { name: "Earthrise" });
+    await waitFor(() => expect(first.clientWidth).toBe(240));
+    await expect(second.clientWidth).toBe(210);
+    await expect(c.getByRole("article")).not.toHaveTextContent("{width=210px}");
+    await expect(
+      c.getByText("{width=240}", { selector: "code" }),
+    ).toBeVisible();
+    await userEvent.click(first);
+    await expect(c.queryByRole("slider")).toBeNull();
+    await expect(
+      c.queryByRole("button", { name: /Reset size|Restablecer tamaño/ }),
+    ).toBeNull();
   },
 };
