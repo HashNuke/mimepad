@@ -1,4 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
+import type { Photo } from "./NoteImage";
 import { StateEffect, type Range } from "@codemirror/state";
 import {
   Decoration,
@@ -13,11 +14,45 @@ export const refreshPreview = StateEffect.define<null>();
 type DrawingLink = { previewURL: string; label: string; open: () => void };
 export type ResolveImage = (path: string) => string | DrawingLink | undefined;
 
+const imagePattern =
+  /^!\[([^\]\n]*)\]\(((?:https?:\/\/[^/\s]+)?\/(?:drawings|w\/[\w-]+\/drawings|api\/(?:w\/\d+\/)?attachments)\/[\w.-]+)\)$/;
+export type MountPhoto = (
+  node: HTMLSpanElement,
+  photo: Photo,
+  view: EditorView,
+) => void;
+type PhotoHooks = {
+  mount: MountPhoto;
+  unmount: (node: HTMLSpanElement) => void;
+};
+
+class Attachment extends WidgetType {
+  constructor(
+    readonly photo: Photo,
+    readonly hooks: PhotoHooks,
+  ) {
+    super();
+  }
+  eq(other: Attachment) {
+    return (
+      this.photo.url === other.photo.url && this.photo.alt === other.photo.alt
+    );
+  }
+  toDOM(view: EditorView) {
+    const wrapper = document.createElement("span");
+    this.hooks.mount(wrapper, this.photo, view);
+    return wrapper;
+  }
+  destroy(node: HTMLSpanElement) {
+    this.hooks.unmount(node);
+  }
+}
+
 class Figure extends WidgetType {
   constructor(
     readonly url: string,
     readonly alt: string,
-    readonly link?: DrawingLink,
+    readonly link: DrawingLink,
   ) {
     super();
   }
@@ -35,20 +70,14 @@ class Figure extends WidgetType {
     img.alt = this.alt;
     img.className = styles.figure;
     img.onload = () => view.requestMeasure();
-    if (this.link) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = styles.drawing;
-      button.setAttribute("aria-label", this.link.label);
-      button.title = this.link.label;
-      button.onclick = this.link.open;
-      button.append(img);
-      return button;
-    }
-    return img;
-  }
-  ignoreEvent() {
-    return !!this.link;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = styles.drawing;
+    button.setAttribute("aria-label", this.link.label);
+    button.title = this.link.label;
+    button.onclick = this.link.open;
+    button.append(img);
+    return button;
   }
 }
 class Task extends WidgetType {
@@ -92,6 +121,7 @@ const marks: Record<string, string> = {
 function decorate(
   view: EditorView,
   resolve: ResolveImage,
+  hooks: PhotoHooks,
   link?: (path: string) => string | undefined,
 ) {
   const { state } = view;
@@ -155,20 +185,27 @@ function decorate(
           );
       }
       if (name === "Image") {
-        const match =
-          /^!\[([^\]\n]*)\]\(((?:https?:\/\/[^/\s]+)?\/(?:drawings|w\/[\w-]+\/drawings|api\/(?:w\/\d+\/)?attachments)\/[\w.-]+)\)$/.exec(
-            state.sliceDoc(a, b),
-          );
-        if (match && !selected(a, b)) {
+        const match = imagePattern.exec(state.sliceDoc(a, b));
+        if (match) {
           const asset = resolve(match[2]);
-          const link = typeof asset === "string" ? undefined : asset;
-          const url = typeof asset === "string" ? asset : asset?.previewURL;
-          if (url)
+          if (typeof asset === "string" && asset) {
             ranges.push(
               Decoration.replace({
-                widget: new Figure(url, match[1], link),
+                widget: new Attachment({ url: asset, alt: match[1] }, hooks),
               }).range(a, b),
             );
+          } else if (
+            asset &&
+            typeof asset !== "string" &&
+            asset.previewURL &&
+            !selected(a, b)
+          ) {
+            ranges.push(
+              Decoration.replace({
+                widget: new Figure(asset.previewURL, match[1], asset),
+              }).range(a, b),
+            );
+          }
         }
         return false;
       }
@@ -213,13 +250,14 @@ function decorate(
 }
 export function livePreview(
   resolve: ResolveImage,
+  hooks: PhotoHooks,
   link?: (path: string) => string | undefined,
 ) {
   return ViewPlugin.fromClass(
     class {
       decorations;
       constructor(view: EditorView) {
-        this.decorations = decorate(view, resolve, link);
+        this.decorations = decorate(view, resolve, hooks, link);
       }
       update(update: ViewUpdate) {
         if (
@@ -232,10 +270,19 @@ export function livePreview(
             tr.effects.some((e) => e.is(refreshPreview)),
           )
         ) {
-          this.decorations = decorate(update.view, resolve, link);
+          this.decorations = decorate(update.view, resolve, hooks, link);
         }
       }
     },
-    { decorations: (p) => p.decorations },
+    {
+      decorations: (p) => p.decorations,
+      provide: (plugin) =>
+        EditorView.atomicRanges.of(
+          (view) =>
+            view.plugin(plugin)?.decorations.update({
+              filter: (_a, _b, d) => d.spec.widget instanceof Attachment,
+            }) ?? Decoration.none,
+        ),
+    },
   );
 }

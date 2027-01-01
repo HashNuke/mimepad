@@ -67,6 +67,20 @@ export const Source: Story = {
     ).toBeVisible();
   },
 };
+export const NoteImages: Story = {
+  args: { photographs: true },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const image = await c.findByRole("img", { name: "Earthrise" });
+    await userEvent.click(image);
+    await expect(
+      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
+    ).toBeVisible();
+    await expect(
+      c.queryByRole("button", { name: /Next image|Imagen siguiente/ }),
+    ).toBeNull();
+  },
+};
 export const Drawing: Story = { args: { drawing: true } };
 export const InsertTable: Story = { args: { drawing: true, insert: true } };
 export const Search: Story = { args: { query: "sync" } };

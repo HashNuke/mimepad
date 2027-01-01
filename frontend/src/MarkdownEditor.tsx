@@ -39,6 +39,8 @@ import {
   refreshPreview,
   type ResolveImage,
 } from "./markdownPreview";
+import { NoteImage, type Photo } from "./NoteImage";
+
 import styles from "./MarkdownEditor.module.css";
 
 export interface EditorProps {
@@ -169,6 +171,10 @@ export function MarkdownEditor(props: EditorProps) {
       if (pending.current === request) pending.current = null;
     }
   }
+  const [images, setImages] = useState<
+    { node: HTMLSpanElement; photo: Photo; view: EditorView; key: number }[]
+  >([]);
+  const serial = useRef(0);
   const mode = useRef(new Compartment());
   const current = useRef(props);
   const value = useRef(props.source);
@@ -263,6 +269,17 @@ export function MarkdownEditor(props: EditorProps) {
               tablePreview(view.hasFocus),
               livePreview(
                 (path) => current.current.resolve(path),
+                {
+                  mount(node, photo, view) {
+                    const item = { node, photo, view, key: serial.current++ };
+                    setImages((old) => [...old, item]);
+                  },
+                  unmount(node) {
+                    setImages((old) =>
+                      old.filter((item) => item.node !== node),
+                    );
+                  },
+                },
                 (path) => current.current.link?.(path),
               ),
             ],
@@ -408,6 +425,20 @@ export function MarkdownEditor(props: EditorProps) {
         </span>
       )}
       {props.renderDocument ? props.renderDocument(body) : body}
+      {images.map(({ node, photo, view, key }) =>
+        createPortal(
+          <NoteImage
+            image={photo}
+            onDismiss={() => {
+              view.dispatch({ selection: { anchor: view.posAtDOM(node) } });
+              view.focus();
+            }}
+            onMeasure={() => view.requestMeasure()}
+          />,
+          node,
+          key,
+        ),
+      )}
     </>
   );
 }
