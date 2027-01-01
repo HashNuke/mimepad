@@ -194,6 +194,12 @@ export const AccountMenu: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.queryByText("MimePad v1.1.0")).toBeNull();
     await userEvent.click(canvas.getByRole("button", { name: /Mira Patel/ }));
+    const settings = canvas.getByRole("button", { name: /Settings|Ajustes/ });
+    settings.focus();
+    const mod = navigator.platform.includes("Mac") ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}k{/${mod}}`);
+    await new Promise(requestAnimationFrame);
+    await expect(settings).toHaveFocus();
     const version = canvas.getByText("MimePad v1.1.0");
     await expect(version).toBeVisible();
     await expect(version.getBoundingClientRect().bottom).toBeLessThanOrEqual(
@@ -2123,5 +2129,52 @@ export const SecretKeepListPosition: Story = {
       c.getByText("Winter walk").closest("button")!.parentElement,
     ).toBe(list);
     if (list.clientHeight) await expect(list.scrollTop).toBe(position);
+  },
+};
+
+export const EditorShortcuts: Story = {
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    const editor = c.getByRole("textbox", {
+      name: /Note body|Contenido de la nota/,
+    });
+    const view = EditorView.findFromDOM(editor)!;
+    const library = c.getByPlaceholderText(
+      /Search documents|Buscar documentos/,
+    );
+    const before = view.state.doc.toString();
+    const line = view.state.doc.line(1);
+    view.focus();
+    view.dispatch({ selection: { anchor: 4 } });
+    const ctrlK = async () => {
+      await userEvent.keyboard("{Control>}k{/Control}");
+      await new Promise(requestAnimationFrame);
+    };
+    await ctrlK();
+    await expect(editor).toHaveFocus();
+    await expect(view.state.doc.toString()).toBe(
+      before.slice(0, 4) + before.slice(line.to),
+    );
+    await expect(library).toHaveValue("");
+    await ctrlK();
+    await expect(view.state.doc.toString()).toBe(
+      before.slice(0, 4) + before.slice(line.to + 1),
+    );
+    view.dispatch({ selection: { anchor: 1, head: 3 } });
+    await ctrlK();
+    await expect(view.state.doc.toString()).toBe(
+      before[0] + before[3] + before.slice(line.to + 1),
+    );
+    const title = c.getByDisplayValue("Offline sync strategy");
+    title.focus();
+    await ctrlK();
+    await expect(title).toHaveFocus();
+    title.blur();
+    const mod = navigator.platform.includes("Mac") ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}{Shift>}k{/Shift}{/${mod}}`);
+    await new Promise(requestAnimationFrame);
+    await expect(library).not.toHaveFocus();
+    await userEvent.keyboard(`{${mod}>}k{/${mod}}`);
+    await waitFor(() => expect(library).toHaveFocus());
   },
 };

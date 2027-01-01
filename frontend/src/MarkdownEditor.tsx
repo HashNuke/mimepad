@@ -10,7 +10,12 @@ import {
 } from "react";
 import { Compartment, Transaction, type ChangeSet } from "@codemirror/state";
 import { EditorView, keymap, placeholder } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  deleteToLineEnd,
+  history,
+  historyKeymap,
+} from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
   CodeXml,
@@ -178,6 +183,7 @@ export function MarkdownEditor(props: EditorProps) {
         EditorView.lineWrapping,
         mode.current.of([]),
         keymap.of([
+          { key: "Ctrl-k", run: deleteToLineEnd, preventDefault: true },
           {
             key: "Mod-b",
             run: (v) => {
