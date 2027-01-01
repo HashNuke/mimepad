@@ -1,3 +1,4 @@
+import { editorIndent } from "./editorIndent";
 import { tablePreview } from "./markdownTables";
 import { Menu } from "@base-ui/react/menu";
 import { createPortal } from "react-dom";
@@ -175,6 +176,7 @@ export function MarkdownEditor(props: EditorProps) {
       extensions: [
         markdown({ base: markdownLanguage }),
         history(),
+        editorIndent,
         EditorView.lineWrapping,
         mode.current.of([]),
         keymap.of([
