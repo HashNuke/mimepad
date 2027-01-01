@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0 - 2027-01-01
+
+- Use **Undo** and **Redo** on the Markdown toolbar or press ⌘Z and ⌘⇧Z on Mac. On Windows and Linux, use Ctrl+Z and Ctrl+Shift+Z or Ctrl+Y.
+- Undo an image resize in one step, even after pressing Escape or clicking blank space. Editing the title or search field leaves the note body alone.
+- Live and Source share the open note’s history across autosaves and retries. Switching notes, reloading the page or replacing a draft with different text starts a fresh history.
+- On narrow phones, tap the clock to see when the note was created and last edited.
+
 ## 1.6.5 - 2027-01-01
 
 - In the note body, Ctrl+K deletes the selection or clears from the cursor to the end of the line. Focus stays in the editor.
