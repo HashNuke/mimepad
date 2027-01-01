@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fenced } from "./codeBlocks.fixture";
-import { expect, fn } from "storybook/test";
+import { expect, fn, userEvent, within, waitFor } from "storybook/test";
+import { useEffect, useState } from "react";
+import { photoNote, photoURL } from "./noteImages.fixture";
 import { Note } from "./Note";
 const meta = {
   title: "MimePad/Notebook/components/Note",
@@ -43,5 +45,46 @@ export const CodeBlocks: Story = {
     await expect(getComputedStyle(blocks[0]).backgroundColor).toBe(
       "rgba(0, 0, 0, 0)",
     );
+  },
+};
+
+export const ReadOnlyImages: Story = {
+  args: { source: photoNote, resolveImage: photoURL, state: "readonly" },
+  render: function Refresh(args) {
+    const [modified, refresh] = useState(args.modified);
+    useEffect(() => {
+      const update = () => refresh("Dec 20, 2026");
+      window.addEventListener("focus", update);
+      return () => window.removeEventListener("focus", update);
+    }, []);
+    return (
+      <Note {...args} modified={modified} resolveImage={(s) => photoURL(s)} />
+    );
+  },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    await userEvent.click(await c.findByRole("img", { name: "Earthrise" }));
+
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(c.getByText(/Dec 20/)).toBeInTheDocument());
+    await expect(
+      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
+    ).toBeVisible();
+    await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
+export const MissingImage: Story = {
+  args: {
+    source: photoNote,
+    resolveImage: (path) => (path.endsWith("/2") ? "data:," : photoURL(path)),
+    state: "readonly",
+  },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement);
+    await c.findByRole("alert");
+    await expect(
+      c.getByRole("button", { name: /Retry|Reintentar/ }),
+    ).toBeVisible();
   },
 };

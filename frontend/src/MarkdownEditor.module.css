@@ -28,6 +28,11 @@
   padding-top: 2px;
   color: var(--body);
 }
+.live :global(.cm-scroller):has([data-note-photo]) {
+  /* Leave room for keyboard focus outlines and drag targets at the edges. */
+  margin: -14px;
+  padding: 14px;
+}
 .live :global(.cm-scroller) {
   font: var(--note-text);
   letter-spacing: normal;

@@ -37,6 +37,7 @@ import {
   type Scope,
   type SaveState,
 } from "./types";
+import { photoNote, photoURL } from "./noteImages.fixture";
 import { docs, folders, markdown, csv } from "./fixtures";
 import { diagram, thumbnail } from "./scene.fixture";
 
@@ -61,6 +62,7 @@ const sampleTrash: TrashEntry[] = docs.slice(0, 5).map((doc, i) => {
   };
 });
 export type Demo = {
+  photographs?: boolean;
   secret?: SecretScene;
   nested?: "deep" | "collapsed" | "expanded" | "loading" | "error";
   paginated?: boolean;
@@ -100,6 +102,7 @@ export type Demo = {
   pane?: "page" | "nav" | "list";
 };
 export function Workspace({
+  photographs,
   secret,
   nested,
   deleted,
@@ -153,6 +156,18 @@ export function Workspace({
   const saved = memory?.snapshot;
   const [items, setItems] = useState(
     saved?.items ??
+      (photographs
+        ? [
+            {
+              ...docs[0],
+              title: "The Apollo photographs",
+              folder: "Research",
+              snippet:
+                "For the opening spread, pair the curve of the lunar horizon with the blue of the Earth.",
+            },
+            ...docs.slice(1),
+          ]
+        : undefined) ??
       (nested === "deep"
         ? deepDocs
         : paginated
@@ -223,7 +238,7 @@ export function Workspace({
   const term = search.trim().toLowerCase();
   const [drafts, setDrafts] = useState<Record<string, string>>(
     saved?.drafts ?? {
-      "note-7": markdown,
+      "note-7": photographs ? photoNote : markdown,
     },
   );
   const candidates =
@@ -566,7 +581,9 @@ export function Workspace({
           return src;
         }}
         resolveImage={(src) =>
-          uploads.get(src) ?? (src.startsWith("/api/attachments/") ? src : "")
+          uploads.get(src) ??
+          (photographs ? photoURL(src) : undefined) ??
+          (src.startsWith("/api/attachments/") ? src : "")
         }
       />
     );

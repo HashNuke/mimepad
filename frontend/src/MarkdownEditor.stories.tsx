@@ -1,3 +1,4 @@
+import { photoNote, photoURL } from "./noteImages.fixture";
 import { fenced } from "./codeBlocks.fixture";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, fn, userEvent, waitFor, within } from "storybook/test";
@@ -14,7 +15,7 @@ const meta = {
     source: example,
     onChange: fn(),
     onImage: (): string | Promise<string> => "/api/attachments/1",
-    resolve: () => undefined,
+    resolve: (() => undefined) as import("./markdownPreview").ResolveImage,
   },
   decorators: [
     (Story) => (
@@ -264,6 +265,25 @@ const table = [
   "| **North** | Alex | 42 | 39 | -3 | 93% | 78 | A\\|B |",
   "| South | | 10 | 10 | 0 | 100% | 20 | `user_id` |",
 ].join("\r\n");
+export const ImageSelection: Story = {
+  args: { source: photoNote, resolve: photoURL, onChange: fn() },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const image = await c.findByRole("img", { name: "Earthrise" });
+    await userEvent.click(image);
+    await expect(image).toBeVisible();
+    await expect(
+      c.getByRole("button", { name: /Copy image|Copiar imagen/ }),
+    ).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect(
+      c.queryByRole("button", { name: /Copy image|Copiar imagen/ }),
+    ).toBeNull();
+    await expect(c.getByRole("textbox")).toHaveFocus();
+    await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
 export const Tables: Story = {
   args: {
     source: [table, "Totals", table, "~~~\nA | B\n---|---\n~~~"].join(

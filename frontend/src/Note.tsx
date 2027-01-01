@@ -1,5 +1,12 @@
-import { useId, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  useState,
+  type ReactNode,
+} from "react";
 import { useText } from "./i18n";
+import { NoteImage } from "./NoteImage";
 import { MarkdownEditor } from "./MarkdownEditor";
 import styles from "./Note.module.css";
 
@@ -29,6 +36,35 @@ export interface NoteProps {
   figure?: (
     src: string,
   ) => { label: string; previewURL: string; open: () => void } | undefined;
+}
+const ImageContext = createContext<Pick<NoteProps, "figure" | "resolveImage">>(
+  {},
+);
+function ReadOnlyImage({ src, alt }: React.ComponentProps<"img">) {
+  const { figure, resolveImage } = useContext(ImageContext);
+
+  if (typeof src !== "string") return null;
+  const item = figure?.(src);
+  if (item)
+    return (
+      <button className={styles.figure} onClick={item.open}>
+        <span className={styles.preview}>
+          <img src={item.previewURL || undefined} alt={alt ?? item.label} />
+        </span>
+        <span className={styles.caption}>
+          <PenTool />
+          {item.label}
+          <ArrowUpRight />
+        </span>
+      </button>
+    );
+  const url =
+    resolveImage?.(src) ?? (src.startsWith("/api/attachments/") ? src : "");
+  return url ? (
+    <NoteImage key={url} image={{ url, alt: alt ?? "" }} />
+  ) : (
+    <span>{alt}</span>
+  );
 }
 export function Note({
   title,
@@ -86,57 +122,38 @@ export function Note({
     );
   return renderDocument(
     <div className={styles.prose}>
-      <Markdown
-        remarkPlugins={[gfm]}
-        components={{
-          a: ({ href, children, title }) => (
-            <a
-              href={
-                href && Object.hasOwn(links ?? {}, href) ? links?.[href] : href
-              }
-              title={title}
-            >
-              {children}
-            </a>
-          ),
-          img: ({ src, alt }) => {
-            if (typeof src !== "string") return null;
-            const item = figure?.(src);
-            if (item)
-              return (
-                <button className={styles.figure} onClick={item.open}>
-                  <span className={styles.preview}>
-                    <img
-                      src={item.previewURL || undefined}
-                      alt={alt ?? item.label}
-                    />
-                  </span>
-                  <span className={styles.caption}>
-                    <PenTool />
-                    {item.label}
-                    <ArrowUpRight />
-                  </span>
-                </button>
-              );
-            const url =
-              resolveImage?.(src) ??
-              (src.startsWith("/api/attachments/") ? src : "");
-            return url ? <img src={url} alt={alt ?? ""} /> : <span>{alt}</span>;
-          },
-          input: ({ checked }) => (
-            <span
-              className={styles.task}
-              role="checkbox"
-              aria-checked={!!checked}
-              aria-disabled="true"
-            >
-              {checked && <Check />}
-            </span>
-          ),
-        }}
-      >
-        {source}
-      </Markdown>
+      <ImageContext.Provider value={{ figure, resolveImage }}>
+        <Markdown
+          remarkPlugins={[gfm]}
+          components={{
+            a: ({ href, children, title }) => (
+              <a
+                href={
+                  href && Object.hasOwn(links ?? {}, href)
+                    ? links?.[href]
+                    : href
+                }
+                title={title}
+              >
+                {children}
+              </a>
+            ),
+            img: ReadOnlyImage,
+            input: ({ checked }) => (
+              <span
+                className={styles.task}
+                role="checkbox"
+                aria-checked={!!checked}
+                aria-disabled="true"
+              >
+                {checked && <Check />}
+              </span>
+            ),
+          }}
+        >
+          {source}
+        </Markdown>
+      </ImageContext.Provider>
     </div>,
   );
 }
