@@ -26,6 +26,7 @@ import {
   ImagePlus,
 } from "lucide-react";
 import { IconButton, DocumentActionSlot, Skeleton } from "./Controls";
+import { changeList, editLink, formatKeys } from "./editorFormat";
 import { useText } from "./i18n";
 import {
   livePreview,
@@ -70,7 +71,7 @@ function applyChanges(source: string, changes: ChangeSet) {
   return output + source.slice(last);
 }
 function headingPrefix(text: string) {
-  return /^#{1,6}(?=\s|$)/.exec(text)?.[0] ?? "";
+  return /^ {0,3}(#{1,6})(?=\s|$)/.exec(text)?.[1] ?? "";
 }
 function changeHeading(view: EditorView, level: number) {
   const { doc, selection } = view.state;
@@ -80,12 +81,14 @@ function changeHeading(view: EditorView, level: number) {
   for (let i = doc.lineAt(from).number; i <= last; i++) {
     const line = doc.line(i);
     if (line.length === 0 && from !== to) continue;
+    const indent = /^ {0,3}/.exec(line.text)![0].length;
     const old = headingPrefix(line.text);
     const len =
-      old.length + Number(!!old && /[ \t]/.test(line.text[old.length] ?? ""));
+      old.length +
+      Number(!!old && /[ \t]/.test(line.text[indent + old.length] ?? ""));
     changes.push({
-      from: line.from,
-      to: line.from + len,
+      from: line.from + indent,
+      to: line.from + indent + len,
       insert: level ? "#".repeat(level) + " " : "",
     });
   }
@@ -176,6 +179,7 @@ export function MarkdownEditor(props: EditorProps) {
         markdown({ base: markdownLanguage }),
         history(),
         EditorView.lineWrapping,
+        formatKeys(changeHeading),
         mode.current.of([]),
         keymap.of([
           {
@@ -342,7 +346,15 @@ export function MarkdownEditor(props: EditorProps) {
               label={name}
               key={name}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => format(editor.current!, a, b)}
+              onClick={() => {
+                if (Icon === List || Icon === ListChecks)
+                  changeList(
+                    editor.current!,
+                    Icon === List ? "bullet" : "task",
+                  );
+                else if (Icon === Link2) editLink(editor.current!);
+                else format(editor.current!, a, b);
+              }}
             >
               <Icon />
             </IconButton>
