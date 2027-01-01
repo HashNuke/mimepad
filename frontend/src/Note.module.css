@@ -230,7 +230,8 @@
   width: 14px;
   height: 14px;
 }
-.edited button span:last-child {
+.edited button span:last-child,
+.edited [role="tooltip"] span {
   display: none;
 }
 .edited [role="tooltip"] {
@@ -252,5 +253,22 @@
   }
   .edited button span:last-child {
     display: inline;
+  }
+}
+@media (max-width: 460px) {
+  .edited button span:last-child {
+    display: none;
+  }
+  :global(.mp) .edited button {
+    width: 32px;
+    min-height: 36px;
+  }
+  :global(.mp) .edited svg {
+    display: block;
+    width: 17px;
+    height: 17px;
+  }
+  .edited [role="tooltip"] span {
+    display: block;
   }
 }

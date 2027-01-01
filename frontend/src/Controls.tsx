@@ -1,4 +1,5 @@
 import styles from "./Controls.module.css";
+import { historyShortcuts } from "./historyShortcuts";
 import { useText } from "./i18n";
 import {
   createContext,
@@ -15,6 +16,8 @@ import {
   CloudCheck,
   AlertCircle,
   LockKeyhole,
+  Undo2,
+  Redo2,
 } from "lucide-react";
 import type { SaveState } from "./types";
 export function Brand() {
@@ -56,6 +59,40 @@ export function IconButton({
       title={label}
       {...props}
     />
+  );
+}
+export function HistoryControls({
+  onUndo,
+  onRedo,
+}: {
+  onUndo?: () => void;
+  onRedo?: () => void;
+}) {
+  const t = useText();
+  const { undo, redo } = historyShortcuts;
+  return (
+    <>
+      <IconButton
+        label={t("shared.undo")}
+        title={`${t("shared.undo")} (${undo.hint})`}
+        aria-keyshortcuts={undo.keys}
+        disabled={!onUndo}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onUndo}
+      >
+        <Undo2 />
+      </IconButton>
+      <IconButton
+        label={t("shared.redo")}
+        title={`${t("shared.redo")} (${redo.hint})`}
+        aria-keyshortcuts={redo.keys}
+        disabled={!onRedo}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={onRedo}
+      >
+        <Redo2 />
+      </IconButton>
+    </>
   );
 }
 export function Modal({

@@ -85,17 +85,6 @@ class Attachment extends WidgetType {
     this.hooks.mount(wrapper, this.photo, view);
     return wrapper;
   }
-  ignoreEvent(event: Event) {
-    // Let the editor's history bindings work with a selected attachment.
-    return !(
-      event instanceof KeyboardEvent &&
-      event.type === "keydown" &&
-      (event.ctrlKey || event.metaKey) &&
-      !event.altKey &&
-      !event.isComposing &&
-      /^[zy]$/i.test(event.key)
-    );
-  }
   updateDOM(node: HTMLSpanElement, view: EditorView, previous: this) {
     // Preserve the focused control while the width changes or is undone.
     if (

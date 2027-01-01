@@ -26,6 +26,17 @@ Each connection follows your current permissions. Leaving a workspace suspends a
 
 Use **Settings → MCP → Connected clients** to inspect and revoke individual connections. Hover over the connection time or focus it to see the UTC timestamp. Revoking a connection invalidates its tokens immediately. To change the selection, revoke the existing connection first, then reconnect. Approving a new connection leaves every earlier grant active.
 
+## Undo and redo
+
+Use **Undo** and **Redo** at the left of the Markdown toolbar. Each drag to resize an image counts as one edit. You can press Escape to deselect the image or click blank space and still use the shortcuts.
+
+| Action | Mac | Windows and Linux |
+| --- | --- | --- |
+| Undo | ⌘Z | Ctrl+Z |
+| Redo | ⌘⇧Z | Ctrl+Shift+Z or Ctrl+Y |
+
+Live and Source share one history while the note stays open. Autosave keeps that history, and a new edit after Undo clears Redo. History starts fresh when you open another note, reload the page or replace your draft with different text using **Use latest**. When you edit the title or search field, the shortcuts apply to that field.
+
 ## Formatting shortcuts
 
 Use these shortcuts with focus in the note body. The link command selects the current destination when editing an inline link.
@@ -131,17 +142,17 @@ For a source checkout, install Node.js 24 and run `npm ci --ignore-scripts` in `
 
 ### Install a release
 
-Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.6.5 archives are `mimepad-v1.6.5-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.6.5-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
+Download the archive for your machine and `SHA256SUMS` from the same [GitHub release](https://github.com/HashNuke/mimepad/releases). For example, the v1.7.0 archives are `mimepad-v1.7.0-x86_64-unknown-linux-gnu.tar.gz` for Linux x86-64 and `mimepad-v1.7.0-aarch64-apple-darwin.tar.gz` for Apple Silicon macOS. Substitute the tag you downloaded in the commands below.
 
 In a clean download directory, run the pair of commands for your system. Stop if the checksum does not report **OK**.
 
 ```sh
 # Linux x86-64
-archive=mimepad-v1.6.5-x86_64-unknown-linux-gnu.tar.gz
+archive=mimepad-v1.7.0-x86_64-unknown-linux-gnu.tar.gz
 grep -F "  $archive" SHA256SUMS | sha256sum -c -
 
 # macOS Apple Silicon
-archive=mimepad-v1.6.5-aarch64-apple-darwin.tar.gz
+archive=mimepad-v1.7.0-aarch64-apple-darwin.tar.gz
 grep -F "  $archive" SHA256SUMS | shasum -a 256 -c -
 ```
 
@@ -225,4 +236,4 @@ Review changes on Fridays. Publish when there are user-facing changes and ship u
 2. Add a dated section at the top of CHANGELOG.md, such as `## 1.1.0 - 2026-12-19`. Commit the notes and version bump, then push to main.
 3. Run `bin/release` from clean main to create the annotated local tag. Push the exact tag printed by the script to start publication.
 
-GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1, 1.4.2, 1.5.0, 1.6.0 and 1.6.5 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.
+GitHub Actions runs formatting, Clippy, and tests for pull requests and main. Release tags run the same checks, build Linux x86-64 and macOS Apple Silicon binaries, and publish the archives and SHA-256 checksums in GitHub Releases. Versions 1.0.0, 1.1.0, 1.2.0, 1.4.0, 1.4.1, 1.4.2, 1.5.0, 1.6.0, 1.6.5 and 1.7.0 ship on GitHub only. For other tags, a separate job publishes the same tagged package to crates.io using the repository secret `CARGO_REGISTRY_TOKEN`. The first upload requires a crates.io token that can publish a new crate. If one destination fails, use **Re-run failed jobs** on the release workflow after fixing the issue.

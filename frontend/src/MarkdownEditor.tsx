@@ -1,3 +1,4 @@
+import { historyAction } from "./historyShortcuts";
 import { editorIndent } from "./editorIndent";
 import { tablePreview } from "./markdownTables";
 import { Menu } from "@base-ui/react/menu";
@@ -16,6 +17,10 @@ import {
   deleteToLineEnd,
   history,
   historyKeymap,
+  redo,
+  redoDepth,
+  undo,
+  undoDepth,
 } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
@@ -31,7 +36,12 @@ import {
   Link2,
   ImagePlus,
 } from "lucide-react";
-import { IconButton, DocumentActionSlot, Skeleton } from "./Controls";
+import {
+  HistoryControls,
+  IconButton,
+  DocumentActionSlot,
+  Skeleton,
+} from "./Controls";
 import { changeList, editLink, formatKeys } from "./editorFormat";
 import { useText } from "./i18n";
 import {
@@ -134,6 +144,8 @@ export function MarkdownEditor(props: EditorProps) {
   const [raw, setRaw] = useState(!!props.initialSourceMode);
   const toolbar = useRef<HTMLDivElement>(null);
   const [level, setLevel] = useState(0);
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const host = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const editor = useRef<EditorView | null>(null);
@@ -183,6 +195,7 @@ export function MarkdownEditor(props: EditorProps) {
   >([]);
   const serial = useRef(0);
   const mode = useRef(new Compartment());
+  const historySlot = useRef(new Compartment());
   const current = useRef(props);
   const value = useRef(props.source);
   const label = t(raw ? "note.source" : "note.editor");
@@ -191,12 +204,50 @@ export function MarkdownEditor(props: EditorProps) {
     current.current = props;
   });
   useLayoutEffect(() => {
+    function ownsHistory(view: EditorView, target: EventTarget | null) {
+      const doc = view.dom.ownerDocument;
+      if (
+        !(target instanceof HTMLElement) ||
+        doc.querySelector('dialog[open], [role="menu"]') ||
+        !view.dom.getClientRects().length
+      )
+        return false;
+      // Include non-editable widgets and blank space on the page. Other
+      // editors, text fields and library controls own their own shortcuts.
+      if (
+        view.dom.contains(target) ||
+        target === doc.body ||
+        target === doc.documentElement
+      )
+        return true;
+      if (
+        target.isContentEditable ||
+        target.closest('input, textarea, select, [role="textbox"]')
+      )
+        return false;
+      return (
+        toolbar.current?.contains(target) ||
+        view.dom.closest("main")?.contains(target)
+      );
+    }
+
     const view = new EditorView({
       parent: host.current!,
       doc: value.current,
       extensions: [
         markdown({ base: markdownLanguage }),
-        history(),
+        // The browser can target the last edit after focus has moved. Filter
+        // native history events before CodeMirror's own beforeinput handler.
+        EditorView.domEventHandlers({
+          beforeinput(event, view) {
+            return (
+              (event.inputType === "historyUndo" ||
+                event.inputType === "historyRedo") &&
+              !ownsHistory(view, view.dom.ownerDocument.activeElement)
+            );
+          },
+        }),
+        historySlot.current.of(history()),
         editorIndent,
         EditorView.lineWrapping,
         formatKeys(changeHeading),
@@ -218,7 +269,9 @@ export function MarkdownEditor(props: EditorProps) {
             },
           },
           ...defaultKeymap,
-          ...historyKeymap,
+          // Selection history stays in the writing surface. The open note
+          // handles undo and redo for edits, including its inline widgets.
+          ...historyKeymap.filter(({ run }) => run !== undo && run !== redo),
         ]),
         EditorView.domEventHandlers({
           paste(e, v) {
@@ -229,6 +282,8 @@ export function MarkdownEditor(props: EditorProps) {
           },
         }),
         EditorView.updateListener.of((update) => {
+          setCanUndo(undoDepth(update.state) > 0);
+          setCanRedo(redoDepth(update.state) > 0);
           if (
             !update.docChanged ||
             update.transactions.some((tr) => tr.isUserEvent("external"))
@@ -244,8 +299,18 @@ export function MarkdownEditor(props: EditorProps) {
       ],
     });
     editor.current = view;
+    const doc = view.dom.ownerDocument;
+    function noteHistory(event: KeyboardEvent) {
+      const action = historyAction(event);
+      if (!action || !ownsHistory(view, event.target)) return;
+      event.preventDefault();
+      if (action === "undo") undo(view);
+      else redo(view);
+    }
+    doc.addEventListener("keydown", noteHistory);
     if (!value.current) view.focus();
     return () => {
+      doc.removeEventListener("keydown", noteHistory);
       pending.current = null;
       view.destroy();
       editor.current = null;
@@ -258,11 +323,15 @@ export function MarkdownEditor(props: EditorProps) {
     retry.current = null;
     setUpload("idle");
     value.current = props.source;
+    // A replacement draft starts a fresh history. Mapping previous deletions
+    // through the replacement could insert discarded text into the new version.
     view.dispatch({
       changes: { from: 0, to: view.state.doc.length, insert: value.current },
+      effects: historySlot.current.reconfigure([]),
       userEvent: "external",
       annotations: Transaction.addToHistory.of(false),
     });
+    view.dispatch({ effects: historySlot.current.reconfigure(history()) });
   }, [props.source]);
   useLayoutEffect(() => {
     const view = editor.current!;
@@ -318,6 +387,11 @@ export function MarkdownEditor(props: EditorProps) {
       <CodeXml />
     </IconButton>
   );
+  function applyHistory(command: typeof undo) {
+    const view = editor.current!;
+    command(view);
+    view.focus();
+  }
   const buttons = [
     [t("note.bold"), Bold, "**", "**"],
     [t("note.italic"), Italic, "*", "*"],
@@ -336,6 +410,11 @@ export function MarkdownEditor(props: EditorProps) {
         aria-label={t("note.format")}
       >
         <div className={styles.tools}>
+          <HistoryControls
+            onUndo={canUndo ? () => applyHistory(undo) : undefined}
+            onRedo={canRedo ? () => applyHistory(redo) : undefined}
+          />
+          <span className={styles.divider} aria-hidden />
           <Menu.Root
             modal={false}
             onOpenChange={(open) => {
