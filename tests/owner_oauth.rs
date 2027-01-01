@@ -1061,6 +1061,17 @@ async fn notebook_browser_sessions() -> Result<()> {
             .status(),
         422
     );
+    send(
+        id,
+        json!({"kind":"role","value":"newcomer","role":"viewer"}),
+    )
+    .await?
+    .error_for_status()?;
+    let image = private_image_urls(&client, &origin, cookie, account, id).await?;
+    send(id, json!({"kind":"remove","value":"newcomer"}))
+        .await?
+        .error_for_status()?;
+    hidden_image(client.get(&image).header("Cookie", account)).await?;
     assert_eq!(
         client
             .delete(&session)
@@ -1083,6 +1094,7 @@ async fn notebook_browser_sessions() -> Result<()> {
         logout().header("Origin", &origin).send().await?.status(),
         204
     );
+    hidden_image(client.get(&image).header("Cookie", cookie)).await?;
     assert_eq!(current().send().await?.status(), 401);
     let relogin = client
         .post(&session)
@@ -1097,6 +1109,82 @@ async fn notebook_browser_sessions() -> Result<()> {
         0
     );
     Ok(())
+}
+
+async fn hidden_image(request: reqwest::RequestBuilder) -> Result<()> {
+    let response = request.send().await?;
+    assert_eq!(response.status(), 404);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert!(response.bytes().await?.is_empty());
+    Ok(())
+}
+
+async fn private_image_urls(
+    client: &Client,
+    origin: &str,
+    owner: &str,
+    viewer: &str,
+    team: i64,
+) -> Result<String> {
+    let png = base64::engine::general_purpose::STANDARD.decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    )?;
+    let form = [
+        b"--test\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".as_slice(),
+        &png, b"\r\n--test--\r\n",
+    ].concat();
+    let post = |url: String| {
+        client
+            .post(url)
+            .header("Origin", origin)
+            .header("Cookie", owner)
+    };
+    let upload = |root: String| {
+        post(format!("{root}/attachments"))
+            .header("Content-Type", "multipart/form-data; boundary=test")
+            .body(form.clone())
+            .send()
+    };
+    let read = |url: &str, cookie: &str| client.get(url).header("Cookie", cookie);
+    let personal = upload(format!("{origin}/api"))
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let legacy = format!("{origin}/api/attachments/{}", personal["attachment_id"]);
+    for url in [legacy.as_str(), personal["url"].as_str().unwrap()] {
+        hidden_image(client.get(url)).await?;
+        hidden_image(read(url, viewer)).await?;
+        let response = read(url, owner).send().await?.error_for_status()?;
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.bytes().await?, png);
+    }
+    let root = format!("{origin}/api/w/{team}");
+    let file = upload(root.clone())
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    let url = file["url"].as_str().unwrap();
+    hidden_image(read(url, viewer)).await?;
+    let change = |body: Value| post(format!("{root}/library")).json(&body).send();
+    let note = change(json!({"op":"create","kind":"note","folder":"Photos","title":"Shared"}))
+        .await?
+        .error_for_status()?
+        .json::<Value>()
+        .await?;
+    change(
+        json!({"op":"save","kind":"note","id":note["id"],"revision":1,
+        "content":format!("![Photo]({url})")}),
+    )
+    .await?
+    .error_for_status()?;
+    hidden_image(client.get(url)).await?;
+    let response = read(url, viewer).send().await?.error_for_status()?;
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["content-type"], "image/png");
+    assert_eq!(response.bytes().await?, png);
+    Ok(url.to_owned())
 }
 
 async fn library_workflow(client: &Client, origin: &str, cookie: &str) -> Result<()> {
