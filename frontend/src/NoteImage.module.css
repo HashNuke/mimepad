@@ -2,6 +2,8 @@
   position: relative;
   display: inline-block;
   vertical-align: middle;
+  /* Two stacked images leave room for the outline and 13px of handle overhang. */
+  margin-block: 8px;
   max-width: 100%;
   line-height: 1;
   font-family: "Inter Variable", sans-serif;

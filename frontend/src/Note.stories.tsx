@@ -2,7 +2,12 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { fenced } from "./codeBlocks.fixture";
 import { expect, fn, userEvent, within, waitFor } from "storybook/test";
 import { useEffect, useState } from "react";
-import { photoNote, photoURL, sizedPhotos } from "./noteImages.fixture";
+import {
+  photoLinks,
+  photoNote,
+  photoURL,
+  sizedPhotos,
+} from "./noteImages.fixture";
 import { Note } from "./Note";
 const meta = {
   title: "MimePad/Notebook/components/Note",
@@ -116,4 +121,44 @@ export const SavedImageWidths: Story = {
       c.queryByRole("button", { name: /Reset size|Restablecer tamaño/ }),
     ).toBeNull();
   },
+};
+
+export const StackedImages: Story = {
+  args: { source: photoLinks.slice(0, 2).join("\n"), resolveImage: photoURL },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement);
+    const first = await c.findByRole("img", { name: "Earthrise" });
+    const next = await c.findByRole("img", { name: "Lunar module" });
+    await (first as HTMLImageElement).decode();
+    await (next as HTMLImageElement).decode();
+    const before = next.getBoundingClientRect().top;
+    await userEvent.click(first);
+    const selected = c.getByRole("button", {
+      name: "Earthrise",
+      pressed: true,
+    });
+    const ring = getComputedStyle(selected);
+    const bottom =
+      selected.getBoundingClientRect().bottom +
+      parseFloat(ring.outlineOffset) +
+      parseFloat(ring.outlineWidth);
+    const top = next.getBoundingClientRect().top;
+    await expect(top).toBe(before);
+    await expect(top).toBeGreaterThan(bottom);
+    if (args.state !== "readonly") {
+      await expect(
+        c.getByRole("slider").getBoundingClientRect().bottom,
+      ).toBeLessThanOrEqual(top);
+    }
+    await expect(args.onChange).not.toHaveBeenCalled();
+  },
+};
+
+export const StackedReadOnlyImages: Story = {
+  args: {
+    source: photoLinks.slice(0, 2).join("  \n"),
+    resolveImage: photoURL,
+    state: "readonly",
+  },
+  play: StackedImages.play,
 };
