@@ -85,6 +85,103 @@ export const ToggleTask: Story = {
   },
 };
 
+export const FormatShortcuts: Story = {
+  args: { source: "Alpha\nBeta" },
+  play: async ({ canvasElement, args }) => {
+    const view = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    const mac = navigator.platform.includes("Mac");
+    const mod = mac ? "Meta" : "Control";
+    const press = async (key: string, modifier?: string) => {
+      await userEvent.keyboard(
+        `{${mod}>}${modifier ? "{" + modifier + ">}" : ""}${key}${modifier ? "{/" + modifier + "}" : ""}{/${mod}}`,
+      );
+    };
+    view.focus();
+    const selectAll = () =>
+      view.dispatch({ selection: { anchor: 0, head: view.state.doc.length } });
+    await press("2", "Alt");
+    await expect(view.state.doc.line(1).text).toBe("## Alpha");
+    await press("0", "Alt");
+    await expect(view.state.doc.toString()).toBe(args.source);
+    selectAll();
+    await press("8", "Shift");
+    await expect(view.state.doc.toString()).toBe("- Alpha\n- Beta");
+    selectAll();
+    await press("7", "Shift");
+    await expect(view.state.doc.toString()).toBe("1. Alpha\n2. Beta");
+    selectAll();
+    await press("9", "Shift");
+    await expect(view.state.doc.toString()).toBe("- [ ] Alpha\n- [ ] Beta");
+    view.dispatch({ selection: { anchor: 7 } });
+    await press("{Enter}", "Alt");
+    await expect(view.state.doc.toString()).toBe("- [x] Alpha\n- [ ] Beta");
+    view.dispatch({ selection: { anchor: 6, head: 11 } });
+    await press("k", mac ? undefined : "Alt");
+    await expect(view.state.doc.line(1).text).toBe("- [x] [Alpha](https://)");
+    await expect(
+      view.state.sliceDoc(
+        view.state.selection.main.from,
+        view.state.selection.main.to,
+      ),
+    ).toBe("https://");
+    await press("k", mac ? undefined : "Alt");
+    await expect(view.state.doc.line(1).text).toBe("- [x] [Alpha](https://)");
+  },
+};
+export const FormatExistingMarkdown: Story = {
+  args: {
+    source:
+      "[text]()\n\n[label][ref]\n\n[ref]: /notes/1\n\n- parent\n  - child\n- sibling",
+  },
+  play: async ({ canvasElement, args }) => {
+    const v = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    v.focus();
+    const mac = navigator.platform.includes("Mac");
+    const link = () =>
+      userEvent.keyboard(
+        mac ? "{Meta>}k{/Meta}" : "{Control>}{Alt>}k{/Alt}{/Control}",
+      );
+    const ordered = () =>
+      userEvent.keyboard(
+        mac
+          ? "{Meta>}{Shift>}7{/Shift}{/Meta}"
+          : "{Control>}{Shift>}7{/Shift}{/Control}",
+      );
+    v.dispatch({ selection: { anchor: 3 } });
+    await link();
+    await expect(v.state.doc.toString()).toBe(args.source);
+    await expect(v.state.selection.main.head).toBe(7);
+    v.dispatch({ selection: { anchor: 14 } });
+    await link();
+    await expect(v.state.doc.toString()).toBe(args.source);
+    const parent = args.source.indexOf("parent");
+    v.dispatch({ selection: { anchor: parent } });
+    await ordered();
+    await expect(v.state.doc.toString()).toBe(args.source);
+    v.dispatch({ selection: { anchor: parent, head: v.state.doc.length } });
+    await ordered();
+    await expect(v.state.doc.toString()).toBe(args.source);
+  },
+};
+export const IndentedHeading: Story = {
+  args: { source: "  ## Alpha" },
+  play: async ({ canvasElement }) => {
+    const v = EditorView.findFromDOM(
+      within(canvasElement).getByRole("textbox"),
+    )!;
+    v.focus();
+    const mod = navigator.platform.includes("Mac") ? "Meta" : "Control";
+    await userEvent.keyboard(`{${mod}>}{Alt>}1{/Alt}{/${mod}}`);
+    await expect(v.state.doc.toString()).toBe("  # Alpha");
+    await userEvent.keyboard(`{${mod}>}{Alt>}0{/Alt}{/${mod}}`);
+    await expect(v.state.doc.toString()).toBe("  Alpha");
+  },
+};
+
 export const ReplaceHeading: Story = {
   args: { onChange: fn() },
   play: async ({ canvasElement, args }) => {

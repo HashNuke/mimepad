@@ -26,6 +26,19 @@ Each connection follows your current permissions. Leaving a workspace suspends a
 
 Use **Settings → MCP → Connected clients** to inspect and revoke individual connections. Hover over the connection time or focus it to see the UTC timestamp. Revoking a connection invalidates its tokens immediately. To change the selection, revoke the existing connection first, then reconnect. Approving a new connection leaves every earlier grant active.
 
+## Formatting shortcuts
+
+Use these shortcuts with focus in the note body. The link command selects the current destination when editing an inline link.
+
+| Action | Mac | Windows and Linux |
+| --- | --- | --- |
+| Insert or edit a link | ⌘K | Ctrl+Alt+K |
+| Paragraph or heading 1–6 | ⌘⌥0 through ⌘⌥6 | Ctrl+Alt+0 through Ctrl+Alt+6 |
+| Numbered list, bullets or checklist | ⌘⇧7, ⌘⇧8 or ⌘⇧9 | Ctrl+Shift+7, Ctrl+Shift+8 or Ctrl+Shift+9 |
+| Check or uncheck a task | ⌘⌥Enter | Ctrl+Alt+Enter |
+
+List formatting works on single-line items and plain paragraphs. Complex items with nested lists or continuation lines keep their Markdown structure. Use Source for those edits.
+
 ## Configuration
 
 [Legacy setup instructions for 1.2.0](https://github.com/HashNuke/mimepad/blob/v1.2.0/docs/guide.md#accounts-and-upgrades)
